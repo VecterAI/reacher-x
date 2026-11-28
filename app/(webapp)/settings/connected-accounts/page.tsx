@@ -15,6 +15,28 @@ import {
   ConnectedAccountsListWithErrorHint,
   LinkedInConnectNoticeDialog,
 } from "@/features/linked-accounts/ui/components";
+import {
+  connectAdditionalAccount,
+  disconnectManagedAccount,
+  useCollaborationPrototype,
+} from "@/features/collaboration/lib/store";
+import { ConnectedAccountsMultiList } from "@/features/collaboration/ui";
+import { formatConnectedRelativeLabel } from "@/features/linked-accounts/lib/connectedRelativeLabel";
+import { Button } from "@/shared/ui/components/Button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/shared/ui/components/DropdownMenu";
+import {
+  AddIcon,
+  FilledLinkedinIcon,
+  FilledTwitterIcon,
+} from "@/shared/ui/components/icons";
+import { toast } from "sonner";
 import { useXAccountConnection } from "@/features/linked-accounts/hooks/useXAccountConnection";
 import { useLinkedInAccountConnection } from "@/features/linked-accounts/hooks/useLinkedInAccountConnection";
 import { useQueryWithStatus } from "@/shared/hooks";
@@ -23,6 +45,7 @@ import { TextShimmer } from "@/shared/ui/components/TextShimmer";
 export default function ConnectedAccountsPage() {
   const { isAuthenticated, isLoading: convexLoading } = useConvexAuth();
   const { user, loading: workosLoading } = useWorkosAuth();
+  const collaboration = useCollaborationPrototype();
   const searchParams = useSearchParams();
   const [linkedInDialogOpen, setLinkedInDialogOpen] = React.useState(false);
 
@@ -100,29 +123,81 @@ export default function ConnectedAccountsPage() {
 
   return (
     <PageLayout className="flex max-w-none flex-col overflow-hidden border-none">
-      <PageHeader title="Connected accounts" />
+      <PageHeader
+        title="Connected accounts"
+        actions={
+          collaboration.active &&
+          collaboration.currentMember?.role !== "viewer" ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button type="button" variant="ghost" size="xs">
+                  <AddIcon className="fill-current" />
+                  Add
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuLabel>↳ Menu</DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onSelect={() => {
+                    connectAdditionalAccount("twitter");
+                    toast.success("Connected another X account");
+                  }}
+                >
+                  <FilledTwitterIcon className="text-foreground size-4" />
+                  X/Twitter
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={() => {
+                    connectAdditionalAccount("linkedin");
+                    toast.success("Connected another LinkedIn account");
+                  }}
+                >
+                  <FilledLinkedinIcon className="text-foreground size-4" />
+                  LinkedIn
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : undefined
+        }
+      />
       <div className="scroll-fade min-h-0 min-w-0 flex-1 overflow-y-auto">
         <PageContent className="mx-4 mt-4 max-w-lg min-w-0 pb-4">
           <ConnectedAccountsListWithErrorHint statusError={statusError}>
-            {!userUnavailable && (
-              <ConnectedAccountsList
-                loading={pageLoading}
-                googleEmail={googleEmail}
-                googleConnectedAt={googleConnectedAt}
-                isGoogleConnected={isGoogleConnected}
-                xStatus={xStatus}
-                linkedinStatus={linkedinStatus}
-                onConnectX={handleConnectX}
-                onDisconnectX={handleDisconnectX}
-                onConnectLinkedIn={() => setLinkedInDialogOpen(true)}
-                onDisconnectLinkedIn={handleDisconnectLinkedIn}
-                onRetryLinkedIn={
-                  linkedInStatusError && linkedinStatus?.status === "connecting"
-                    ? () => void retryLinkedInConnection()
-                    : undefined
-                }
-              />
-            )}
+            {!userUnavailable &&
+              (collaboration.active ? (
+                <ConnectedAccountsMultiList
+                  googleEmail={googleEmail}
+                  googleConnectedLabel={
+                    isGoogleConnected
+                      ? formatConnectedRelativeLabel(googleConnectedAt)
+                      : "Not connected"
+                  }
+                  accounts={collaboration.state.accounts}
+                  currentMember={collaboration.currentMember}
+                  onConnectAccount={connectAdditionalAccount}
+                  onDisconnectAccount={disconnectManagedAccount}
+                />
+              ) : (
+                <ConnectedAccountsList
+                  loading={pageLoading}
+                  googleEmail={googleEmail}
+                  googleConnectedAt={googleConnectedAt}
+                  isGoogleConnected={isGoogleConnected}
+                  xStatus={xStatus}
+                  linkedinStatus={linkedinStatus}
+                  onConnectX={handleConnectX}
+                  onDisconnectX={handleDisconnectX}
+                  onConnectLinkedIn={() => setLinkedInDialogOpen(true)}
+                  onDisconnectLinkedIn={handleDisconnectLinkedIn}
+                  onRetryLinkedIn={
+                    linkedInStatusError &&
+                    linkedinStatus?.status === "connecting"
+                      ? () => void retryLinkedInConnection()
+                      : undefined
+                  }
+                />
+              ))}
           </ConnectedAccountsListWithErrorHint>
           {isUpdatingAccount && !userUnavailable ? (
             <p className="text-muted-foreground text-xs" role="status">

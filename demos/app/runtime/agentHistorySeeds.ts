@@ -31,6 +31,13 @@ import { getWorkspaceUseCase } from "@/shared/lib/workspaceUseCases";
 import { getStringProperty } from "@/convex/lib/typeGuards";
 import { buildDemoIntroduction } from "./scenarioPlanHelpers";
 import portraitSource from "./portraitAssets.json";
+import {
+  COLLAB_AVATARS,
+  registerTeamThread,
+  registerThreadMessageAuthor,
+  TEAM_GROUP_THREAD_BASE_ID,
+  type ThreadMessageAuthor,
+} from "@/features/collaboration/lib/store";
 
 const portraits: Record<string, { path: string }> = portraitSource;
 
@@ -420,18 +427,27 @@ function seedWorkspaceHistory(
       text: string;
       metadata?: ReturnType<typeof mentionMetadata>;
       parts?: Parameters<AgentServices["append"]>[4];
+      author?: ThreadMessageAuthor;
     }>
   ) => {
     agent.seedThreadContext(scopedThreadId, workspace._id);
+    const authorIds: string[] = [];
     messages.forEach((message) => {
-      agent.append(
+      const appended = agent.append(
         scopedThreadId,
         message.role,
         message.text,
         message.metadata,
         message.parts
       );
+      if (message.author) {
+        registerThreadMessageAuthor(appended.messageId, message.author);
+        authorIds.push(message.author.memberId);
+      }
     });
+    if (authorIds.length > 0) {
+      registerTeamThread(scopedThreadId, authorIds);
+    }
     const stored = agent.threads.get(scopedThreadId);
     if (!stored) return;
     const threadBase = base - hoursAgo * HOUR_MS;
@@ -1338,6 +1354,123 @@ function seedWorkspaceHistory(
         {
           type: "text",
           text: `Solid week: 128 new ${entityLower} checked, 46 matched your criteria, 12 contacted, 5 replies, and the reply rate improved about 9%. ${firstName(person.displayName)}'s plan draft is still waiting on your review, and ${firstName(second.displayName)} just got a comment from your account.`,
+        },
+      ],
+      text: "",
+    },
+  ]);
+
+  // 8. Multi-user group thread showing teammates collaborating with △ Agent.
+  const mayaAuthor: ThreadMessageAuthor = {
+    memberId: "mem_maya",
+    name: "Maya Chen",
+    role: "owner",
+    avatarUrl: COLLAB_AVATARS.maya,
+  };
+  const alexAuthor: ThreadMessageAuthor = {
+    memberId: "mem_alex",
+    name: "Alex Rivera",
+    role: "editor",
+    avatarUrl: COLLAB_AVATARS.alex,
+  };
+  const priyaAuthor: ThreadMessageAuthor = {
+    memberId: "mem_priya",
+    name: "Priya Nair",
+    role: "viewer",
+    avatarUrl: COLLAB_AVATARS.priya,
+  };
+  const teamDraftRequestId = `demo_team_draft_${workspaceIndex}`;
+  const teamDmText = `Hey ${firstName(person.displayName)}, loved your recent work. We are hiring a founding engineer and would love to chat for 15 mins this week.`;
+  historyActionRequests.set(teamDraftRequestId, {
+    actionRequestId: teamDraftRequestId,
+    actionKey: person.platform === "linkedin" ? "send_linkedin_dm" : "send_dm",
+    title:
+      person.platform === "linkedin" ? "LinkedIn message draft" : "X DM draft",
+    description: "From @maya_demo · Waiting for Maya Chen's approval.",
+    status: "pending_approval",
+    platform: person.platform,
+    content: teamDmText,
+    sourceContext: "Drafted by Alex via Agent for Maya's approval.",
+  });
+  seed(threadId(TEAM_GROUP_THREAD_BASE_ID), 0.25, [
+    {
+      role: "user",
+      author: mayaAuthor,
+      text: `Shortlist our top ${entityLower} and draft a short note to @${person.displayName} in my voice.`,
+      metadata: mentionMetadata([person]),
+    },
+    {
+      role: "assistant",
+      parts: [
+        {
+          type: "text",
+          text: `Pulled **${person.displayName}** and **${second.displayName}** as your strongest matches this week. Here is a first draft for ${firstName(person.displayName)} using \`@maya_demo\`'s writing style:\n\n> Hey ${firstName(person.displayName)}, saw your recent posts and liked how practical your approach is. Would love to connect for 15 mins this week.`,
+        },
+      ],
+      text: "",
+    },
+    {
+      role: "user",
+      author: alexAuthor,
+      text: `Make it a bit more direct and mention we are hiring a founding engineer. Queue it from @maya_demo for Maya's approval.`,
+    },
+    {
+      role: "assistant",
+      parts: [
+        {
+          type: "tool-socialAction",
+          toolCallId: `demo_team_group_dm_${workspaceIndex}`,
+          state: "output-available",
+          input: {
+            action:
+              person.platform === "linkedin" ? "send_linkedin_dm" : "send_dm",
+            targetUserId: person.externalId,
+            text: teamDmText,
+          },
+          output: {
+            success: true,
+            executed: false,
+            pendingApproval: true,
+            actionKey:
+              person.platform === "linkedin" ? "send_linkedin_dm" : "send_dm",
+            artifact: createDmDraftArtifact({
+              platform: person.platform,
+              prospectId: person._id,
+              actionRequestId: teamDraftRequestId,
+              title:
+                person.platform === "linkedin"
+                  ? "LinkedIn message draft"
+                  : "X DM draft",
+              message: "From @maya_demo · Waiting for Maya Chen's approval.",
+              status: "pending_approval",
+              draftContent: teamDmText,
+            }),
+          },
+        },
+        {
+          type: "text",
+          text: `Updated and queued from \`@maya_demo\`. Maya can approve it directly here or in Notifications.`,
+        },
+      ],
+      text: "",
+    },
+    {
+      role: "user",
+      author: priyaAuthor,
+      text: `Strong pick. ${firstName(person.displayName)}'s recent thread is a clear signal.`,
+    },
+    {
+      role: "user",
+      author: mayaAuthor,
+      text: `Thanks both. Before I send, how does @${second.displayName} compare on hands-on systems craft?`,
+      metadata: mentionMetadata([second]),
+    },
+    {
+      role: "assistant",
+      parts: [
+        {
+          type: "text",
+          text: `${firstName(person.displayName)} goes deeper on UI performance and interactive architecture, while ${firstName(second.displayName)} has stronger end-to-end product delivery. Worth reaching out to both this week.`,
         },
       ],
       text: "",

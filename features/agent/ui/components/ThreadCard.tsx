@@ -10,6 +10,11 @@ import { formatRelativeTime } from "@/shared/lib/utils";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/components/Button";
 import { Badge } from "@/shared/ui/components/Badge";
+import { AvatarStack } from "@/shared/ui/components/AvatarStack";
+import {
+  getEffectiveThreadVisibility,
+  useCollaborationPrototype,
+} from "@/features/collaboration/lib/store";
 import { DeleteIcon, QuickPhrasesIcon } from "@/shared/ui/components/icons";
 import {
   AlertDialog,
@@ -59,6 +64,37 @@ export function ThreadCard({
   // 3. Default fallback
   const displayTitle = matchPreview ?? firstMessage ?? "New conversation";
 
+  const collaboration = useCollaborationPrototype();
+  const isCollabViewer =
+    collaboration.active && collaboration.currentMember?.role === "viewer";
+  const threadVisibility =
+    collaboration.active && collaboration.isShared
+      ? getEffectiveThreadVisibility(
+          thread._id,
+          collaboration.state,
+          collaboration.teamThreads
+        )
+      : undefined;
+  const threadParticipantIds =
+    collaboration.active &&
+    collaboration.isShared &&
+    threadVisibility === "shared"
+      ? (collaboration.teamThreads[thread._id] ?? [])
+      : [];
+  const threadParticipants =
+    threadVisibility === "shared"
+      ? (threadParticipantIds.length > 1
+          ? threadParticipantIds
+              .map((id) =>
+                collaboration.state.members.find((member) => member.id === id)
+              )
+              .filter((member): member is NonNullable<typeof member> =>
+                Boolean(member)
+              )
+          : collaboration.state.members
+        ).map((member) => ({ name: member.name, avatarUrl: member.avatarUrl }))
+      : [];
+
   const timeAgo = formatRelativeTime(
     new Date(thread._creationTime).toISOString()
   );
@@ -98,49 +134,63 @@ export function ThreadCard({
             {timeAgo}
           </time>
           {isActive && <Badge variant="outline">Current</Badge>}
+          {threadParticipants.length > 1 ? (
+            <AvatarStack
+              size="sm"
+              maxVisible={3}
+              className="ml-auto -space-x-1"
+              participants={threadParticipants}
+            />
+          ) : threadVisibility === "private" ? (
+            <span className="text-muted-foreground ml-auto text-xs">
+              Private
+            </span>
+          ) : null}
         </div>
       </div>
 
-      <AlertDialog>
-        <AlertDialogTrigger asChild>
-          <Button
-            variant="outline"
-            size="xsIcon"
-            disabled={isDeleting}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <DeleteIcon className="fill-current" />
-          </Button>
-        </AlertDialogTrigger>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete thread?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This will permanently delete this conversation. This action cannot
-              be undone.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel
-              size="xs"
+      {!isCollabViewer ? (
+        <AlertDialog>
+          <AlertDialogTrigger asChild>
+            <Button
+              variant="outline"
+              size="xsIcon"
               disabled={isDeleting}
               onClick={(e) => e.stopPropagation()}
             >
-              Cancel
-            </AlertDialogCancel>
-            <AlertDialogAction
-              size="xs"
-              disabled={isDeleting}
-              onClick={(e) => {
-                e.stopPropagation();
-                onDelete();
-              }}
-            >
-              {isDeleting ? "Deleting..." : "Delete"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+              <DeleteIcon className="fill-current" />
+            </Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Delete thread?</AlertDialogTitle>
+              <AlertDialogDescription>
+                This will permanently delete this conversation. This action
+                cannot be undone.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel
+                size="xs"
+                disabled={isDeleting}
+                onClick={(e) => e.stopPropagation()}
+              >
+                Cancel
+              </AlertDialogCancel>
+              <AlertDialogAction
+                size="xs"
+                disabled={isDeleting}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDelete();
+                }}
+              >
+                {isDeleting ? "Deleting..." : "Delete"}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      ) : null}
     </article>
   );
 }

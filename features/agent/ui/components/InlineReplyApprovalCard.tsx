@@ -24,6 +24,7 @@ import type {
 import { toFallbackTweetFromSummary } from "@/shared/lib/twitter/ui";
 import { X_POST_WEIGHTED_MAX } from "@/shared/lib/twitter/xPostTextLimit";
 import { TweetSkeleton } from "@/features/webapp/ui/components/tweet";
+import { useCollaborationPrototype } from "@/features/collaboration/lib/store";
 
 const PREVIEW_TOOLBAR_CONFIG: ToolbarConfig = {
   showBold: false,
@@ -135,6 +136,9 @@ export function InlineReplyApprovalCard({
   className,
 }: InlineReplyApprovalCardProps) {
   const { connectionStatus, currentUser } = useViewerXComposerIdentity();
+  const collaboration = useCollaborationPrototype();
+  const isViewer =
+    collaboration.active && collaboration.currentMember?.role === "viewer";
 
   const sourceTweetId =
     sourcePostRef?.postId ?? sourcePostSummary?.ref.postId ?? targetTweetId;
@@ -267,39 +271,45 @@ export function InlineReplyApprovalCard({
           </>
         }
         trailing={
-          <>
-            {isPendingApproval && onReject ? (
-              <Button
-                variant="ghost"
-                size="xs"
-                disabled={pendingAction !== null}
-                onClick={() => void onReject()}
-              >
-                {pendingAction === "reject" ? "Rejecting..." : "Reject"}
-              </Button>
-            ) : null}
-            {isPendingApproval && onApprove ? (
-              <Button
-                size="xs"
-                disabled={pendingAction !== null}
-                onClick={() => void onApprove()}
-              >
-                {pendingAction === "approve" ? "Approving..." : "Approve"}
-              </Button>
-            ) : null}
-            {!isPendingApproval && canOpenPanel ? (
-              <>
-                <Button variant="outline" size="xs" onClick={onOpenPanel}>
-                  {reviewButtonLabel}
+          isViewer ? (
+            <span className="text-muted-foreground text-xs">
+              {isPendingApproval ? "Waiting for owner" : "View only"}
+            </span>
+          ) : (
+            <>
+              {isPendingApproval && onReject ? (
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  disabled={pendingAction !== null}
+                  onClick={() => void onReject()}
+                >
+                  {pendingAction === "reject" ? "Rejecting..." : "Reject"}
                 </Button>
-              </>
-            ) : null}
-            {canOpenPanel ? (
-              <Button variant="outline" size="xsIcon" onClick={onOpenPanel}>
-                <OpenInNewIcon className="fill-current" />
-              </Button>
-            ) : null}
-          </>
+              ) : null}
+              {isPendingApproval && onApprove ? (
+                <Button
+                  size="xs"
+                  disabled={pendingAction !== null}
+                  onClick={() => void onApprove()}
+                >
+                  {pendingAction === "approve" ? "Approving..." : "Approve"}
+                </Button>
+              ) : null}
+              {!isPendingApproval && canOpenPanel ? (
+                <>
+                  <Button variant="outline" size="xs" onClick={onOpenPanel}>
+                    {reviewButtonLabel}
+                  </Button>
+                </>
+              ) : null}
+              {canOpenPanel ? (
+                <Button variant="outline" size="xsIcon" onClick={onOpenPanel}>
+                  <OpenInNewIcon className="fill-current" />
+                </Button>
+              ) : null}
+            </>
+          )
         }
       />
     </div>

@@ -30,6 +30,8 @@ interface ProspectCardFooterProps {
   qualificationScore?: number;
   finance?: string;
   location?: string;
+  /** Optional pinned slot rendered at the right edge outside the horizontal badge scroll. */
+  pinnedEndSlot?: React.ReactNode;
   /** Whether the parent card is being hovered - triggers animation */
   isHovered?: boolean;
 }
@@ -41,6 +43,7 @@ export function ProspectCardFooter({
   qualificationScore,
   finance,
   location,
+  pinnedEndSlot,
   isHovered = false,
 }: ProspectCardFooterProps) {
   const { entitySingular } = useActiveUseCaseLabels();
@@ -52,7 +55,8 @@ export function ProspectCardFooter({
     qualificationPresentation.showCardBadge ||
     qualificationScore !== undefined ||
     Boolean(finance) ||
-    Boolean(location);
+    Boolean(location) ||
+    Boolean(pinnedEndSlot);
 
   // Track hover transitions to trigger animation on enter only
   const [animationKey, setAnimationKey] = React.useState(0);
@@ -83,8 +87,8 @@ export function ProspectCardFooter({
   if (!hasBadges) return null;
 
   return (
-    <footer className="overflow-hidden">
-      <div className="scroll-fade-x flex scrollbar-none items-center gap-2 overflow-x-auto [overflow-y:clip]">
+    <footer className="flex min-w-0 items-center gap-2 overflow-hidden">
+      <div className="scroll-fade-x flex min-w-0 flex-1 scrollbar-none items-center gap-2 overflow-x-auto [overflow-y:clip]">
         <ProspectOutreachProgressBadge
           planGenerationStatus={planGenerationStatus}
           progress={outreachProgress}
@@ -140,6 +144,7 @@ export function ProspectCardFooter({
           </Badge>
         )}
       </div>
+      {pinnedEndSlot ? <div className="shrink-0">{pinnedEndSlot}</div> : null}
     </footer>
   );
 }

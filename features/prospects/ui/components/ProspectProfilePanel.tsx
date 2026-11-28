@@ -49,6 +49,11 @@ import {
   UI_PREVIEW_ACTIVITY,
   UI_PREVIEW_INTERACTIONS,
 } from "../../lib/uiPreviewData";
+import {
+  toggleProspectAssignee,
+  useCollaborationPrototype,
+} from "@/features/collaboration/lib/store";
+import { ProspectAssigneeField } from "@/features/collaboration/ui";
 
 export interface ProspectProfileData {
   id: string;
@@ -162,6 +167,13 @@ export function ProspectProfilePanel({
   const isMobile = useIsMobile();
   const isUiPreview = mode === "ui_preview";
   const isReadOnlyPreview = mode !== "default";
+  const collaboration = useCollaborationPrototype();
+  const isCollabShared = collaboration.active && collaboration.isShared;
+  const isCollabViewer =
+    collaboration.active && collaboration.currentMember?.role === "viewer";
+  const prospectAssignees = prospect?.id
+    ? (collaboration.state.prospectAssignees[prospect.id] ?? [])
+    : [];
 
   // Handle pain point click - push evidence panel
   const handlePainClick = (painPoint: PainPoint) => {
@@ -491,6 +503,18 @@ export function ProspectProfilePanel({
                         onQualificationSourcesClick={
                           handleQualificationSourcesClick
                         }
+                        ownerSlot={
+                          isCollabShared && prospect.id ? (
+                            <ProspectAssigneeField
+                              members={collaboration.state.members}
+                              assignees={prospectAssignees}
+                              readOnly={isCollabViewer}
+                              onToggleMember={(memberId) =>
+                                toggleProspectAssignee(prospect.id, memberId)
+                              }
+                            />
+                          ) : undefined
+                        }
                       />
                     </section>
 
@@ -526,7 +550,7 @@ export function ProspectProfilePanel({
                       platform={prospect.platform || "twitter"}
                       evidencePosts={relevantActivityPosts}
                       discoverySource={prospect.discoverySource}
-                      readOnly={isReadOnlyPreview}
+                      readOnly={isReadOnlyPreview || isCollabViewer}
                     />
                   </TabsContent>
 
@@ -535,7 +559,7 @@ export function ProspectProfilePanel({
                     <YourInteractionsTab
                       prospectId={prospect.id}
                       platform={prospect.platform || "twitter"}
-                      readOnly={isReadOnlyPreview}
+                      readOnly={isReadOnlyPreview || isCollabViewer}
                       syncEnabled={activeTab === "interactions"}
                       previewInteractions={
                         isUiPreview ? UI_PREVIEW_INTERACTIONS : undefined

@@ -9,13 +9,23 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuPortal,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/shared/ui/components/DropdownMenu";
+import {
+  Avatar,
+  AvatarFallback,
+  AvatarImage,
+} from "@/shared/ui/components/Avatar";
 import { Button } from "@/shared/ui/components/Button";
 import {
   ArchiveIcon,
   ChangeHistoryIcon,
+  CheckIcon,
   ContentCopyIcon,
   IosShareIcon,
   MailIcon,
@@ -35,6 +45,14 @@ interface ProspectCardMenuViewProps {
   statusOptions: ProspectStatusMenuOption[];
   isPreviewMode: boolean;
   isOnboardingPreview: boolean;
+  readOnly?: boolean;
+  assignableMembers?: Array<{
+    id: string;
+    name: string;
+    avatarUrl?: string;
+    assigned: boolean;
+  }>;
+  onToggleAssignee?: (memberId: string) => void;
   dmEligibility: { enabled: boolean; reasonLabel?: string };
   handleOpenAgentPanel: React.MouseEventHandler;
   handleViewProfile: React.MouseEventHandler;
@@ -58,6 +76,9 @@ export function ProspectCardMenuView({
   statusOptions,
   isPreviewMode,
   isOnboardingPreview,
+  readOnly = false,
+  assignableMembers,
+  onToggleAssignee,
   dmEligibility,
   handleOpenAgentPanel,
   handleViewProfile,
@@ -105,6 +126,49 @@ export function ProspectCardMenuView({
           <PersonIcon className="fill-current" aria-hidden />
           View profile
         </DropdownMenuItem>
+        {assignableMembers &&
+        assignableMembers.length > 0 &&
+        onToggleAssignee ? (
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger onClick={(e) => e.stopPropagation()}>
+              <PersonIcon className="fill-current" aria-hidden />
+              Assign
+            </DropdownMenuSubTrigger>
+            <DropdownMenuPortal>
+              <DropdownMenuSubContent onClick={(e) => e.stopPropagation()}>
+                <DropdownMenuLabel>↳ Menu</DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                {assignableMembers.map((member) => (
+                  <DropdownMenuItem
+                    key={member.id}
+                    onSelect={(event) => {
+                      event.preventDefault();
+                      onToggleAssignee(member.id);
+                    }}
+                  >
+                    <Avatar className="size-4 shrink-0">
+                      {member.avatarUrl ? (
+                        <AvatarImage src={member.avatarUrl} alt={member.name} />
+                      ) : null}
+                      <AvatarFallback className="text-[8px]">
+                        {member.name.charAt(0).toUpperCase()}
+                      </AvatarFallback>
+                    </Avatar>
+                    <span className="min-w-0 flex-1 truncate">
+                      {member.name}
+                    </span>
+                    {member.assigned ? (
+                      <CheckIcon
+                        className="ml-auto size-3.5 shrink-0 fill-current"
+                        aria-hidden
+                      />
+                    ) : null}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuSubContent>
+            </DropdownMenuPortal>
+          </DropdownMenuSub>
+        ) : null}
         {!isPreviewMode ? (
           <DropdownMenuItem onClick={handleShareProfile}>
             <IosShareIcon className="fill-current" aria-hidden />
@@ -112,26 +176,28 @@ export function ProspectCardMenuView({
           </DropdownMenuItem>
         ) : null}
 
-        {!isPreviewMode ? <DropdownMenuSeparator /> : null}
+        {!isPreviewMode && !readOnly ? <DropdownMenuSeparator /> : null}
 
         {/* Status options - exclude current status */}
-        {statusOptions
-          .filter((opt) => opt.value !== status)
-          .map((opt) => (
-            <DropdownMenuItem
-              key={opt.value}
-              disabled={isPreviewMode || status === "archived"}
-              title={
-                status === "archived"
-                  ? "Unarchive to change status"
-                  : undefined
-              }
-              onClick={(e) => handleStatusChange(e, opt.value)}
-            >
-              {opt.icon}
-              {opt.label}
-            </DropdownMenuItem>
-          ))}
+        {!readOnly
+          ? statusOptions
+              .filter((opt) => opt.value !== status)
+              .map((opt) => (
+                <DropdownMenuItem
+                  key={opt.value}
+                  disabled={isPreviewMode || status === "archived"}
+                  title={
+                    status === "archived"
+                      ? "Unarchive to change status"
+                      : undefined
+                  }
+                  onClick={(e) => handleStatusChange(e, opt.value)}
+                >
+                  {opt.icon}
+                  {opt.label}
+                </DropdownMenuItem>
+              ))
+          : null}
 
         <DropdownMenuSeparator />
 
@@ -174,7 +240,7 @@ export function ProspectCardMenuView({
         </DropdownMenuItem>
 
         {/* Archive / Unarchive */}
-        {status !== "archived" ? (
+        {!readOnly && status !== "archived" ? (
           <>
             <DropdownMenuSeparator />
             <DropdownMenuItem disabled={isPreviewMode} onClick={handleArchive}>
@@ -182,7 +248,7 @@ export function ProspectCardMenuView({
               Archive
             </DropdownMenuItem>
           </>
-        ) : (
+        ) : !readOnly ? (
           <>
             <DropdownMenuSeparator />
             <DropdownMenuItem
@@ -193,7 +259,7 @@ export function ProspectCardMenuView({
               Unarchive
             </DropdownMenuItem>
           </>
-        )}
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );

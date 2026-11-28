@@ -5,6 +5,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { getCurrentUTCTimestamp } from "@/shared/lib/utils/time/timeUtils";
 import type { createAppFixtures } from "./appFixtures";
 import type { LocalClient } from "./LocalClient";
+import { registerCurrentMemberMessageAuthor } from "@/features/collaboration/lib/store";
 
 export type AgentMessage = FunctionReturnType<
   typeof api.chat.listThreadMessages
@@ -145,6 +146,7 @@ export function registerAgentServices(
         prospectId,
       });
     const result = append(threadId, "user", prompt, metadata);
+    registerCurrentMemberMessageAuthor(threadId, result.messageId);
     const request = {
       threadId,
       prompt,

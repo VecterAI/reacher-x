@@ -27,6 +27,9 @@ import {
   PlanActionMenu,
   getOutreachPlanStatusLabel,
 } from "@/features/prospects/ui/components/outreach-plan";
+import { getProspectDisplayData } from "@/features/prospects/lib/getProspectDisplayData";
+import { usePlanCollaboration } from "@/features/collaboration/lib/usePlanCollaboration";
+import { PlanCollaborationBar } from "@/features/collaboration/ui";
 import { cn } from "@/shared/lib/utils";
 import type {
   TwitterPostRef,
@@ -101,11 +104,43 @@ export function AgentPlanPanel({
   const isResumable =
     plan?.status === "paused" || plan?.status === "blocked_auth";
   const resolvedThreadId = currentThreadId ?? plan?.threadId ?? null;
+  const planPlatform =
+    planData?.readiness?.requiredPlatforms?.[0] === "twitter" ||
+    prospectQuery.data?.platform === "twitter"
+      ? "twitter"
+      : "linkedin";
+  const prospectDisplay = prospectQuery.data
+    ? getProspectDisplayData(prospectQuery.data)
+    : undefined;
+  const planCollab = usePlanCollaboration({
+    planId: plan?._id,
+    platform: planPlatform,
+    prospectId,
+    prospectName:
+      prospectDisplay?.displayName || prospectQuery.data?.displayName,
+    prospectHandle: prospectQuery.data?.socialProfiles?.twitter?.username
+      ? `@${prospectQuery.data.socialProfiles.twitter.username}`
+      : prospectQuery.data?.socialProfiles?.linkedin?.username
+        ? `@${prospectQuery.data.socialProfiles.linkedin.username}`
+        : undefined,
+    prospectAvatarUrl: prospectDisplay?.avatarUrl,
+  });
+  const isEditorApprovalRequired =
+    planCollab.active &&
+    !planCollab.isViewer &&
+    planCollab.sendBehavior.kind === "approval_required";
 
   const handleApprovePlan = useCallback(async () => {
     if (!plan) return;
+    if (isEditorApprovalRequired) {
+      planCollab.requestPlanApproval(plan.strategy.rationale);
+      return;
+    }
+    if (planCollab.pendingPlanDraft && planCollab.canApprovePendingDraft) {
+      planCollab.approvePendingPlanDraft();
+    }
     await approvePlan({ planId: plan._id });
-  }, [approvePlan, plan]);
+  }, [approvePlan, isEditorApprovalRequired, plan, planCollab]);
 
   const handlePausePlan = useCallback(async () => {
     if (!plan) return;
@@ -142,12 +177,21 @@ export function AgentPlanPanel({
       taskId: string;
       type: "comment" | "dm" | "react";
     }) => {
+      if (isEditorApprovalRequired) {
+        const targetTask = tasks.find((item) => item._id === taskId);
+        planCollab.requestTaskApproval({
+          taskId,
+          description: targetTask?.description ?? "Outreach task",
+          content: targetTask?.content,
+        });
+        return;
+      }
       await approveTask({
         taskId: taskId as Id<"outreachTasks">,
         expectedType: type,
       });
     },
-    [approveTask]
+    [approveTask, isEditorApprovalRequired, planCollab, tasks]
   );
 
   return (
@@ -164,12 +208,16 @@ export function AgentPlanPanel({
           titleSuffix={
             plan ? (
               <Badge variant="outline" className="text-xs font-normal">
-                {getOutreachPlanStatusLabel(plan.status, canStart)}
+                {planCollab.pendingPlanDraft && isDraft
+                  ? planCollab.approverFirstName
+                    ? `Waiting for ${planCollab.approverFirstName}`
+                    : "Waiting approval"
+                  : getOutreachPlanStatusLabel(plan.status, canStart)}
               </Badge>
             ) : null
           }
           actions={
-            plan ? (
+            plan && !planCollab.isViewer ? (
               <div className="flex items-center gap-1">
                 {(isDraft || canStart || isResumable) &&
                 planData?.readiness.missingPlatforms.length ? (
@@ -178,14 +226,25 @@ export function AgentPlanPanel({
                     disabled={headerPlanActionsDisabled}
                   />
                 ) : (
-                  (isDraft || canStart) && (
+                  (isDraft || canStart) &&
+                  !(
+                    isEditorApprovalRequired &&
+                    Boolean(planCollab.pendingPlanDraft)
+                  ) && (
                     <Button
                       size="xs"
                       variant="secondary"
                       onClick={handleApprovePlan}
                       disabled={headerPlanActionsDisabled}
                     >
-                      {canStart ? "Start" : "Approve"}
+                      {isEditorApprovalRequired
+                        ? "Request approval"
+                        : planCollab.pendingPlanDraft &&
+                            planCollab.canApprovePendingDraft
+                          ? "Approve plan"
+                          : canStart
+                            ? "Start"
+                            : "Approve"}
                     </Button>
                   )
                 )}
@@ -262,9 +321,29 @@ export function AgentPlanPanel({
                 tasks={tasks}
                 prospectId={prospectId}
                 threadId={plan.threadId}
-                onApproveTask={handleApproveTask}
-                onViewTask={onViewTask}
+                taskMode={planCollab.isViewer ? "readonly" : undefined}
+                showTaskActions={!planCollab.isViewer}
+                onApproveTask={
+                  planCollab.isViewer ? undefined : handleApproveTask
+                }
+                onViewTask={planCollab.isViewer ? undefined : onViewTask}
                 actionsDisabled={prospectArchived}
+                collaborationSlot={
+                  planCollab.showAccountControls ||
+                  planCollab.pendingPlanDraft ? (
+                    <PlanCollaborationBar
+                      accounts={planCollab.platformAccounts}
+                      selectedAccountId={planCollab.selectedAccount?.id}
+                      onSelectAccount={planCollab.onSelectAccount}
+                      currentMember={planCollab.currentMember}
+                      members={planCollab.members}
+                      sendBehavior={planCollab.sendBehavior}
+                      pendingPlanDraft={planCollab.pendingPlanDraft}
+                      isPendingDraftAuthor={planCollab.isPendingDraftAuthor}
+                      onWithdrawPlanApproval={planCollab.withdrawPlanApproval}
+                    />
+                  ) : undefined
+                }
                 className="mt-4 rounded-none border-none"
               />
             )}

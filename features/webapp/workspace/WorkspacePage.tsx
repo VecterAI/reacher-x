@@ -90,8 +90,26 @@ import {
   ChangeHistoryIcon,
   DeleteIcon,
   EditIcon,
+  GroupIcon,
   MoreHorizIcon,
 } from "@/shared/ui/components/icons";
+import {
+  connectAdditionalAccount,
+  removeWorkspaceMember,
+  revokePendingInvite,
+  setAccountSharingMode,
+  setInviteLinkEnabled,
+  setInviteLinkRole,
+  setShareDialogOpen,
+  setWorkspaceDefaultAccount,
+  updateWorkspaceMemberCapabilities,
+  updateWorkspaceMemberRole,
+  useCollaborationPrototype,
+} from "@/features/collaboration/lib/store";
+import {
+  WorkspaceAccountsPanel,
+  WorkspaceMembersPanel,
+} from "@/features/collaboration/ui";
 import { cn } from "@/shared/lib/utils";
 import {
   AGENT_GENERATED_PROFILE_LABEL,
@@ -195,9 +213,35 @@ export default function WorkspacePage() {
     error: authError,
   } = useAuth();
 
-  const [activeTab, setActiveTab] = useState<"details" | "profiles" | "agent">(
-    "details"
-  );
+  const [activeTab, setActiveTab] = useState<
+    "details" | "profiles" | "agent" | "people" | "accounts"
+  >("details");
+  const collaboration = useCollaborationPrototype();
+  const canEditWorkspaceInCollab =
+    !collaboration.active ||
+    collaboration.currentMember?.role === "owner" ||
+    Boolean(collaboration.currentMember?.capabilities.canEditSettings);
+  const canDeleteWorkspaceInCollab =
+    !collaboration.active || collaboration.currentMember?.role === "owner";
+
+  const showPeopleTab = collaboration.active && collaboration.isShared;
+  const showAccountsTab =
+    collaboration.active &&
+    (collaboration.isShared ||
+      collaboration.state.accounts.filter(
+        (acc) =>
+          (acc.platform === "twitter" || acc.platform === "linkedin") &&
+          acc.ownerMemberId === collaboration.currentMember?.id
+      ).length > 2);
+
+  useEffect(() => {
+    if (
+      (activeTab === "people" && !showPeopleTab) ||
+      (activeTab === "accounts" && !showAccountsTab)
+    ) {
+      setActiveTab("details");
+    }
+  }, [activeTab, showAccountsTab, showPeopleTab]);
   const [isEditing, setIsEditing] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [autonomyConfirmationOpen, setAutonomyConfirmationOpen] =
@@ -629,52 +673,70 @@ export default function WorkspacePage() {
                   </div>
                 ) : (
                   <div className="flex items-center gap-1">
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      onClick={handleStartEditing}
-                    >
-                      <EditIcon className="fill-current" />
-                      Edit
-                    </Button>
-                    <DropdownMenu modal={false}>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          size="xsIcon"
-                          variant="outline"
-                          aria-label="Workspace menu"
-                        >
-                          <MoreHorizIcon className="fill-muted-foreground" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="min-w-48">
-                        <DropdownMenuLabel>↳ Menu</DropdownMenuLabel>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem
-                          onSelect={() => openMenuDialog(setDeleteOpen)}
-                        >
-                          <DeleteIcon className="fill-current" />
-                          Delete
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem
-                          disabled={!canCreateWorkspace}
-                          title={
-                            !canCreateWorkspace
-                              ? workspaceCreationBlockedReason
-                              : undefined
-                          }
-                          onClick={() => {
-                            if (canCreateWorkspace) {
-                              void requestNewWorkspace();
+                    {canEditWorkspaceInCollab ? (
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        onClick={handleStartEditing}
+                      >
+                        <EditIcon className="fill-current" />
+                        Edit
+                      </Button>
+                    ) : null}
+                    {collaboration.active ||
+                    canDeleteWorkspaceInCollab ||
+                    canCreateWorkspace ? (
+                      <DropdownMenu modal={false}>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            size="xsIcon"
+                            variant="outline"
+                            aria-label="Workspace menu"
+                          >
+                            <MoreHorizIcon className="fill-muted-foreground" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="min-w-48">
+                          <DropdownMenuLabel>↳ Menu</DropdownMenuLabel>
+                          <DropdownMenuSeparator />
+                          {collaboration.active ? (
+                            <DropdownMenuItem
+                              onSelect={() => setShareDialogOpen(true)}
+                            >
+                              <GroupIcon className="fill-current" />
+                              Invite people
+                            </DropdownMenuItem>
+                          ) : null}
+                          <DropdownMenuItem
+                            disabled={!canCreateWorkspace}
+                            title={
+                              !canCreateWorkspace
+                                ? workspaceCreationBlockedReason
+                                : undefined
                             }
-                          }}
-                        >
-                          <AddIcon className="fill-current" />
-                          New workspace
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                            onClick={() => {
+                              if (canCreateWorkspace) {
+                                void requestNewWorkspace();
+                              }
+                            }}
+                          >
+                            <AddIcon className="fill-current" />
+                            New workspace
+                          </DropdownMenuItem>
+                          {canDeleteWorkspaceInCollab ? (
+                            <>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem
+                                onSelect={() => openMenuDialog(setDeleteOpen)}
+                              >
+                                <DeleteIcon className="fill-current" />
+                                Delete
+                              </DropdownMenuItem>
+                            </>
+                          ) : null}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    ) : null}
                   </div>
                 )
               ) : null
@@ -686,7 +748,9 @@ export default function WorkspacePage() {
               className="flex min-h-0 flex-1 flex-col overflow-hidden"
               value={activeTab}
               onValueChange={(v) =>
-                setActiveTab(v as "details" | "profiles" | "agent")
+                setActiveTab(
+                  v as "details" | "profiles" | "agent" | "people" | "accounts"
+                )
               }
             >
               <div className="border-border shrink-0 border-b">
@@ -701,6 +765,16 @@ export default function WorkspacePage() {
                     <TabsTrigger value="agent" variant="underline">
                       Agent
                     </TabsTrigger>
+                    {showPeopleTab ? (
+                      <TabsTrigger value="people" variant="underline">
+                        People
+                      </TabsTrigger>
+                    ) : null}
+                    {showAccountsTab ? (
+                      <TabsTrigger value="accounts" variant="underline">
+                        Accounts
+                      </TabsTrigger>
+                    ) : null}
                   </TabsList>
                 </div>
               </div>
@@ -1082,6 +1156,43 @@ export default function WorkspacePage() {
                         />
                       </section>
                     </TabsContent>
+
+                    {showPeopleTab ? (
+                      <TabsContent value="people" className="mt-0">
+                        <WorkspaceMembersPanel
+                          currentMember={collaboration.currentMember}
+                          members={collaboration.state.members}
+                          pendingInvites={collaboration.state.pendingInvites}
+                          inviteLink={collaboration.state.inviteLink}
+                          onOpenInvite={() => setShareDialogOpen(true)}
+                          onRevokeInvite={revokePendingInvite}
+                          onToggleInviteLink={setInviteLinkEnabled}
+                          onSetInviteLinkRole={setInviteLinkRole}
+                          onUpdateMemberRole={updateWorkspaceMemberRole}
+                          onUpdateMemberCapabilities={
+                            updateWorkspaceMemberCapabilities
+                          }
+                          onRemoveMember={removeWorkspaceMember}
+                        />
+                      </TabsContent>
+                    ) : null}
+
+                    {showAccountsTab ? (
+                      <TabsContent value="accounts" className="mt-0">
+                        <WorkspaceAccountsPanel
+                          accounts={collaboration.state.accounts}
+                          workspaceDefaultAccountIds={
+                            collaboration.state.workspaceDefaultAccountIds
+                          }
+                          currentMember={collaboration.currentMember}
+                          members={collaboration.state.members}
+                          isSharedWorkspace={collaboration.isShared}
+                          onConnectAccount={connectAdditionalAccount}
+                          onSetWorkspaceDefault={setWorkspaceDefaultAccount}
+                          onSetSharingMode={setAccountSharingMode}
+                        />
+                      </TabsContent>
+                    ) : null}
                   </div>
                 </PageContent>
               </PageScrollArea>

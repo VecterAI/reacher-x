@@ -23,6 +23,7 @@ import { registerAccountServices } from "./accountServices";
 import { registerNotificationServices } from "./notificationServices";
 import { registerProfileServices } from "./profileServices";
 import { registerOutreachStory } from "./scenarios/outreach";
+import { registerCollaborationStory } from "./collaborationStory";
 import { seedAgentHistory } from "./agentHistorySeeds";
 
 /** One local service graph per mounted app; stories vary only their seed data. */
@@ -56,6 +57,7 @@ export function createAppServices(scenario?: BlogDemoId) {
   registerSetupStory(client, state, agent, workspaceServices);
   registerBatchStory(client, state, agent);
   registerOutreachStory(agent, state);
+  registerCollaborationStory(agent);
   seedAgentHistory(client, agent, state);
   return { ...services, state, agent, reporting, planLifecycle };
 }
