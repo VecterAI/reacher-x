@@ -183,14 +183,16 @@ These are Convex deployment variables.
 
 ### LinkedIn
 
-| Variable                 | Purpose                                                                                        |
-| ------------------------ | ---------------------------------------------------------------------------------------------- |
-| `TREG_API_KEY`           | `treg.to` team/agent API key for LinkedIn discovery, profile, company, post, and comment reads |
-| `LINKEDIN_DATA_PROVIDER` | Optional override: `treg` or `linkdapi` (defaults to `treg` when `TREG_API_KEY` is set)        |
-| `LINKDAPI_API_KEY`       | Legacy/fallback LinkdAPI key for LinkedIn discovery, profile, company, post, and comment reads |
-| `UNIPILE_API_KEY`        | Connected-account messaging and LinkedIn actions                                               |
-| `UNIPILE_BASE_URL`       | Unipile API base URL/DSN                                                                       |
-| `UNIPILE_WEBHOOK_SECRET` | Validates Unipile webhook requests                                                             |
+| Variable                                    | Purpose                                                                                                     |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `TREG_API_KEY`                              | `treg.to` team/agent API key for LinkedIn discovery, profile, company, post, and comment reads              |
+| `LINKEDIN_DATA_PROVIDER`                    | Optional override: `treg` or `linkdapi` (defaults to `treg` when `TREG_API_KEY` is set)                     |
+| `LINKDAPI_API_KEY`                          | Legacy/fallback LinkdAPI key for LinkedIn discovery, profile, company, post, and comment reads              |
+| `LINKEDIN_EVIDENCE_FRESHNESS_HOURS`         | Optional hours to reuse stored LinkedIn qualification/enrichment evidence before live reads (default: `24`) |
+| `LINKEDIN_FINANCE_KEYWORD_SEARCH_MAX_CALLS` | Optional per-prospect cap on enrichment finance keyword post-search calls (`0` disables; default: `3`)      |
+| `UNIPILE_API_KEY`                           | Connected-account messaging and LinkedIn actions                                                            |
+| `UNIPILE_BASE_URL`                          | Unipile API base URL/DSN                                                                                    |
+| `UNIPILE_WEBHOOK_SECRET`                    | Validates Unipile webhook requests                                                                          |
 
 These are Convex deployment variables. `treg.to` (or LinkdAPI when selected) is the LinkedIn read plane; Unipile is the connected-account auth/write plane.
 

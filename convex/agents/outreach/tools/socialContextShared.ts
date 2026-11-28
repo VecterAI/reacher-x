@@ -31,6 +31,11 @@ import {
 } from "../../../integrations/linkedin/profileIdentity";
 import { isLinkdApiNoDataMessage } from "../../../integrations/linkedin/linkdapiClient";
 import {
+  canReuseStoredLinkedInPosts,
+  getStoredLinkedInEvidenceFetchedAt,
+  resolveLinkedInEvidenceFreshnessMs,
+} from "../../../lib/linkedinEvidenceReuseCore";
+import {
   extractProspectThreadContext,
   MISSING_PROSPECT_SELECTION_MESSAGE,
 } from "./helpers";
@@ -1017,55 +1022,45 @@ async function fetchLinkedInProfile(
   }
 }
 
-async function fetchLinkedInPosts(
+export async function fetchLinkedInPosts(
   ctx: ToolContext,
   prospect: ProspectDoc
 ): Promise<NormalizedSocialPost[]> {
+  const storedFetchedAt = getStoredLinkedInEvidenceFetchedAt({
+    qualificationEvidenceFetchedAt: prospect.qualificationEvidenceFetchedAt,
+    enrichmentEvidenceFetchedAt: prospect.enrichmentEvidenceFetchedAt,
+  });
+  const freshnessMs = resolveLinkedInEvidenceFreshnessMs(
+    process.env.LINKEDIN_EVIDENCE_FRESHNESS_HOURS
+  );
+
+  if (
+    canReuseStoredLinkedInPosts({
+      fetchedAt: storedFetchedAt,
+      evidencePosts: prospect.evidencePosts,
+      nowMs: getCurrentUTCTimestamp(),
+      freshnessMs,
+    })
+  ) {
+    return dedupePosts(
+      sortPostsDescending(
+        (prospect.evidencePosts as unknown[])
+          .map((post) => normalizeLinkedInPost(post))
+          .filter((post): post is NormalizedSocialPost => post !== null)
+      )
+    );
+  }
+
   const identity = resolveLinkedInProspectProfileIdentifiers(prospect);
   let liveProfileUrn: string | undefined;
   let profileResolutionError: string | undefined;
 
-  if (identity.username) {
-    const profileResult = await ctx.runAction(
-      internal.integrations.linkedin.getProfile.getProfile,
-      {
-        username: identity.username,
-        includeContactInfo: false,
-      }
-    );
-    if (profileResult.success && profileResult.profile) {
-      liveProfileUrn = profileResult.profile.urn;
-    } else if (
-      profileResult.error &&
-      !isLinkdApiNoDataMessage(profileResult.error)
-    ) {
-      profileResolutionError = profileResult.error;
-    }
-  }
-
-  const urnCandidates = buildLinkedInProfileQueryUrnCandidates([
-    liveProfileUrn,
-    identity.profileUrn,
-  ]);
-  if (urnCandidates.length === 0) {
-    if (profileResolutionError) {
-      throw new Error(profileResolutionError);
-    }
-    return [];
-  }
-
-  for (const urn of urnCandidates) {
-    const result = await ctx.runAction(
-      internal.integrations.linkedin.getProfilePosts.getProfilePostsInternal,
-      { urn, maxPosts: 20 }
-    );
-    if (result.unavailableReason === "profile_data_unavailable") {
-      continue;
-    }
-
-    return dedupePosts(
+  const normalizePostsResult = (
+    posts: LinkedInProfilePost[]
+  ): NormalizedSocialPost[] =>
+    dedupePosts(
       sortPostsDescending(
-        result.posts
+        posts
           .map((post: LinkedInProfilePost) =>
             normalizeLinkedInPost({
               id: post.urn,
@@ -1093,6 +1088,62 @@ async function fetchLinkedInPosts(
           )
       )
     );
+
+  // Try the stored profile URN first before spending an extra getProfile call.
+  const initialUrns = buildLinkedInProfileQueryUrnCandidates([
+    identity.profileUrn,
+  ]);
+  for (const urn of initialUrns) {
+    const result = await ctx.runAction(
+      internal.integrations.linkedin.getProfilePosts.getProfilePostsInternal,
+      { urn, maxPosts: 20 }
+    );
+    if (result.unavailableReason === "profile_data_unavailable") {
+      continue;
+    }
+
+    return normalizePostsResult(result.posts);
+  }
+
+  if (identity.username) {
+    const profileResult = await ctx.runAction(
+      internal.integrations.linkedin.getProfile.getProfile,
+      {
+        username: identity.username,
+        includeContactInfo: false,
+      }
+    );
+    if (profileResult.success && profileResult.profile) {
+      liveProfileUrn = profileResult.profile.urn;
+    } else if (
+      profileResult.error &&
+      !isLinkdApiNoDataMessage(profileResult.error)
+    ) {
+      profileResolutionError = profileResult.error;
+    }
+  }
+
+  const fallbackUrns = buildLinkedInProfileQueryUrnCandidates([
+    liveProfileUrn,
+  ]).filter((urn) => !initialUrns.includes(urn));
+
+  if (initialUrns.length === 0 && fallbackUrns.length === 0) {
+    if (profileResolutionError) {
+      throw new Error(profileResolutionError);
+    }
+    return [];
+  }
+
+  for (const urn of fallbackUrns) {
+    const result = await ctx.runAction(
+      internal.integrations.linkedin.getProfilePosts.getProfilePostsInternal,
+      { urn, maxPosts: 20 }
+    );
+    if (result.unavailableReason === "profile_data_unavailable") {
+      continue;
+    }
+
+    return normalizePostsResult(result.posts);
   }
 
   if (profileResolutionError) {
@@ -1101,7 +1152,7 @@ async function fetchLinkedInPosts(
 
   console.warn("[SocialContext] LinkedIn recent posts are unavailable", {
     prospectId: String(prospect._id),
-    attemptedIdentityCount: urnCandidates.length,
+    attemptedIdentityCount: initialUrns.length + fallbackUrns.length,
   });
   return [];
 }

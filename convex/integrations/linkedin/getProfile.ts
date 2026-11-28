@@ -6,9 +6,13 @@
 import { internalAction } from "../../lib/functionBuilders";
 import { v } from "convex/values";
 import { logger } from "../../../shared/lib/logger";
+import { extractLinkedInUsername } from "../../../shared/lib/utils/url/socialProfiles";
 import { requestLinkdApiData } from "./linkdapiClient";
 import { isTregLinkedInProvider } from "./providerConfig";
-import { fetchTregLinkedInProfile } from "./tregOperations";
+import {
+  fetchTregLinkedInContactInfo,
+  fetchTregLinkedInProfile,
+} from "./tregOperations";
 const linkedInProfileLogger = logger.withScope("LinkedInGetProfile");
 
 // ============================================================================
@@ -75,6 +79,13 @@ export interface LinkedInContactInfo {
 export interface ProfileResult {
   success: boolean;
   profile?: LinkedInProfile;
+  contactInfo?: LinkedInContactInfo;
+  error?: string;
+}
+
+/** Contact-info-only result */
+export interface ContactInfoResult {
+  success: boolean;
   contactInfo?: LinkedInContactInfo;
   error?: string;
 }
@@ -164,6 +175,81 @@ export const getProfile = internalAction({
         "Profile fetch failed",
         { username: args.username, urn: args.urn },
         error instanceof Error ? error : new Error(String(errorMessage))
+      );
+      return {
+        success: false,
+        error: errorMessage,
+      };
+    }
+  },
+});
+
+/**
+ * Fetch ONLY LinkedIn contact info without re-fetching `/profile/full`.
+ * Supports both `treg.to` (`treg.people.enrich`) and LinkdAPI
+ * (`/api/v1/profile/contact-info`).
+ */
+export const getContactInfo = internalAction({
+  args: {
+    username: v.optional(v.string()),
+    urn: v.optional(v.string()),
+    profileUrl: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<ContactInfoResult> => {
+    const resolvedUsername =
+      args.username?.trim() ||
+      (args.profileUrl ? extractLinkedInUsername(args.profileUrl) : undefined);
+
+    if (!resolvedUsername && !args.urn?.trim() && !args.profileUrl?.trim()) {
+      return {
+        success: false,
+        error: "Either username, urn, or profileUrl must be provided",
+      };
+    }
+
+    try {
+      if (isTregLinkedInProvider()) {
+        const contactInfo = await fetchTregLinkedInContactInfo(ctx, {
+          username: resolvedUsername,
+          urn: args.urn,
+          profileUrl: args.profileUrl,
+        });
+        return {
+          success: true,
+          contactInfo,
+        };
+      }
+
+      if (!resolvedUsername) {
+        return {
+          success: false,
+          error:
+            "LinkedIn username is required to fetch contact info from LinkdAPI",
+        };
+      }
+
+      const contactInfo = await requestLinkdApiData<LinkedInContactInfo>(ctx, {
+        path: "/api/v1/profile/contact-info",
+        query: {
+          username: resolvedUsername,
+        },
+        consumer: `linkedin.getProfileContactInfo:${resolvedUsername}`,
+      });
+
+      return {
+        success: true,
+        contactInfo,
+      };
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error ? error.message : "Unknown error";
+      linkedInProfileLogger.warn(
+        "Standalone contact info fetch failed",
+        {
+          username: resolvedUsername,
+          urn: args.urn,
+        },
+        error
       );
       return {
         success: false,
