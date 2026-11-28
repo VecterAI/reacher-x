@@ -25,6 +25,36 @@ export const PEOPLE_PER_BUCKET = 30;
 export const CONTACT_KINDS = ["email", "phone"] as const;
 export type ContactKind = (typeof CONTACT_KINDS)[number];
 
+/** A LinkedIn profile URL in its one stored form; anything else is returned unchanged, so it fails validation. */
+export function normalizeLinkedInUrl(value: unknown) {
+  if (typeof value !== "string") return value;
+  try {
+    const url = new URL(value.trim());
+    const host = url.hostname.toLowerCase();
+    const slug = /^\/in\/([^/]+)\/?$/.exec(url.pathname)?.[1];
+    if (
+      (host === "linkedin.com" || host.endsWith(".linkedin.com")) &&
+      /^https?:$/.test(url.protocol) &&
+      slug
+    )
+      return `https://www.linkedin.com/in/${decodeURIComponent(slug).toLowerCase()}`;
+  } catch {
+    // Not a URL: left for validation to refuse.
+  }
+  return value;
+}
+
+/** A company domain lowercased, without scheme, "www." or path. */
+export function normalizeDomain(value: unknown) {
+  if (typeof value !== "string") return value;
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .replace(/^www\./, "")
+    .replace(/[/?#].*$/, "");
+}
+
 const text = z.string().trim().min(1).max(300);
 const nullableText = text.nullable().default(null);
 
@@ -38,22 +68,35 @@ export const personSchema = z.strictObject({
   fullName: text,
   firstName: nullableText,
   lastName: nullableText,
-  linkedinUrl: z
-    .string()
-    .regex(/^https:\/\/(?:www\.)?linkedin\.com\/in\/[^/?#\s]+\/?$/)
-    .nullable()
-    .default(null),
-  xHandle: z
-    .string()
-    .regex(/^[A-Za-z0-9_]{1,15}$/)
-    .nullable()
-    .default(null),
+  // Stored in one form, https://www.linkedin.com/in/<slug>, whatever form
+  // the source used (http, no www, a country host, query, trailing slash).
+  linkedinUrl: z.preprocess(
+    normalizeLinkedInUrl,
+    z
+      .string()
+      .regex(/^https:\/\/www\.linkedin\.com\/in\/[^/?#\s]+$/)
+      .nullable()
+      .default(null)
+  ),
+  xHandle: z.preprocess(
+    (value) =>
+      typeof value === "string" ? value.trim().replace(/^@/, "") : value,
+    z
+      .string()
+      .regex(/^[A-Za-z0-9_]{1,15}$/)
+      .nullable()
+      .default(null)
+  ),
   company: nullableText,
-  companyDomain: z
-    .string()
-    .regex(/^(?:[a-z0-9-]+\.)+[a-z]{2,}$/)
-    .nullable()
-    .default(null),
+  // Lowercased, without a scheme, "www." or path, so it compares with email domains.
+  companyDomain: z.preprocess(
+    normalizeDomain,
+    z
+      .string()
+      .regex(/^(?:[a-z0-9-]+\.)+(?:[a-z]{2,}|xn--[a-z0-9-]+)$/)
+      .nullable()
+      .default(null)
+  ),
   title: nullableText,
   location: nullableText,
 });

@@ -3,7 +3,7 @@ import test from "node:test";
 import { PersonalDataError } from "../../core/analysis/publish";
 import {
   assertContactAggregateOnly,
-  renderContactReport,
+  contactPersonalDataFindings,
 } from "../../contact-enrichment/analysis/report";
 import { dryRun } from "../../contact-enrichment/dryRun/dryRun";
 import {
@@ -15,6 +15,7 @@ import {
   syntheticAnchors,
   syntheticPeople,
 } from "../../contact-enrichment/dryRun/synthetic";
+import { personSchema } from "../../contact-enrichment/setup/schema";
 
 // Synthetic data only; nothing leaves the process.
 test("the dry run covers every provider and both kinds, and its report holds totals only", async () => {
@@ -51,38 +52,53 @@ test("the dry run covers every provider and both kinds, and its report holds tot
   assert.deepEqual((await dryRun()).report, report);
 });
 
-test("the report refuses emails, phone numbers, links, personal fields and unapproved values", async () => {
-  const { report } = await dryRun();
+test("the report refuses emails, phone numbers, links, personal fields, free-text run IDs and unapproved values", async () => {
+  const { report, markdown } = await dryRun();
   const refused = (patch: (copy: Record<string, unknown>) => void) => {
     const copy = structuredClone(report) as unknown as Record<string, unknown>;
     patch(copy);
     assert.throws(() => assertContactAggregateOnly(copy), PersonalDataError);
   };
+  // The run ID has one fixed shape, so no name, email or date fits in it.
+  for (const runId of [
+    "ce-p001@company-1.test",
+    "ce-synthetic-person",
+    "ce-2026-11-29-1200",
+  ])
+    refused((copy) => {
+      copy.runId = runId;
+    });
+  assert.equal(
+    assertContactAggregateOnly({ ...report, runId: "ce-0123456789ab-pilot" })
+      .runId,
+    "ce-0123456789ab-pilot"
+  );
   refused((copy) => {
-    copy.runId = "ce-p001@company-1.test";
-  });
-  refused((copy) => {
-    (copy.metrics as Record<string, unknown>[])[0]!.providerId =
-      "+44 7700 900123";
-  });
-  refused((copy) => {
-    (copy.metrics as Record<string, unknown>[])[0]!.providerId =
-      "https://www.linkedin.com/in/synthetic-001";
-  });
-  refused((copy) => {
-    // A name in a free-text field: the schema has none, so it is refused.
+    // No free-text field exists, so a name cannot be added.
     copy.note = "Synthetic Person 001";
   });
   refused((copy) => {
     (copy.people as Record<string, unknown>).email = 1;
   });
-  assert.throws(
-    () =>
-      renderContactReport({
-        ...report,
-        runId: "ce-call-447700900123",
-      }),
-    PersonalDataError
+  // The scan itself, on any string: emails, phone numbers and links.
+  for (const leak of [
+    "write to p001@company-1.test",
+    "call +44 7700 900123",
+    "call 07700 900123",
+    "see https://www.linkedin.com/in/synthetic-001",
+    "linkedin.com/in/synthetic-001",
+  ])
+    assert.ok(
+      contactPersonalDataFindings({ text: "", cell: leak }).length > 0,
+      leak
+    );
+  // The rendered report is clean, and large figures do not read as phones.
+  assert.deepEqual(contactPersonalDataFindings(markdown, "markdown"), []);
+  assert.deepEqual(
+    contactPersonalDataFindings(
+      "| Context.dev 24,000 | $12,345.67 | 1,234.5s |"
+    ),
+    []
   );
 });
 
@@ -127,16 +143,70 @@ test("the frozen draw takes 30 per bucket, spreads sub-types in proportion, and 
     ]).map((person) => person.id),
     ["ce-a", pool[1]!.id]
   );
-  const drawn = stratifiedDataset(pool, 7);
+  // A larger founder bucket: 25 founders and 15 creators, 30 to draw.
+  const founderBucket = Array.from({ length: 40 }, (_, i) => ({
+    ...pool[30]!,
+    // Numeric endings: the synthetic world derives contacts from them.
+    id: `ce-syn-${200 + i}`,
+    personaSubType: i < 25 ? "founder" : "creator",
+    linkedinUrl: `https://www.linkedin.com/in/synthetic-fc-${i}`,
+  }));
+  const larger = [
+    ...pool.filter(
+      (person) => person.personaBucket !== "founder_creator_candidate"
+    ),
+    ...founderBucket,
+  ];
+  const drawn = stratifiedDataset(larger, 7);
   assert.equal(drawn.length, 120);
-  const founders = drawn.filter(
-    (person) => person.personaSubType === "founder"
-  ).length;
-  const creators = drawn.filter(
-    (person) => person.personaSubType === "creator"
-  ).length;
-  assert.deepEqual([founders, creators], [20, 10]);
-  assert.deepEqual(stratifiedDataset(pool, 7), drawn);
+  const subTypes = (people: typeof drawn) => [
+    people.filter((person) => person.personaSubType === "founder").length,
+    people.filter((person) => person.personaSubType === "creator").length,
+  ];
+  // 18.75 and 11.25 by share: the larger remainder gets the extra place.
+  assert.deepEqual(subTypes(drawn), [19, 11]);
+  assert.deepEqual(stratifiedDataset(larger, 7), drawn);
+  const other = stratifiedDataset(larger, 8);
+  assert.deepEqual(subTypes(other), [19, 11]);
+  assert.notDeepEqual(
+    other.map((person) => person.id),
+    drawn.map((person) => person.id)
+  );
+  // One person under different LinkedIn URL forms is one person.
+  const forms = [
+    "https://linkedin.com/in/Synthetic-Same",
+    "http://uk.linkedin.com/in/synthetic-same/?trk=feed",
+    "https://www.LinkedIn.com/in/synthetic-same/",
+  ].map((url, i) =>
+    personSchema.parse({ ...pool[0]!, id: `ce-form-${i}`, linkedinUrl: url })
+  );
+  assert.deepEqual(
+    [...new Set(forms.map((person) => person.linkedinUrl))],
+    ["https://www.linkedin.com/in/synthetic-same"]
+  );
+  assert.equal(dedupePeople(forms).length, 1);
+  assert.equal(
+    personSchema.parse({ ...pool[60]!, xHandle: "@Synthetic_060" }).xHandle,
+    "Synthetic_060"
+  );
+  assert.equal(
+    personSchema.parse({
+      ...pool[0]!,
+      companyDomain: "https://www.Company-1.test/about",
+    }).companyDomain,
+    "company-1.test"
+  );
+  // A bad record stops the draw, naming its position and field, never its value.
+  assert.throws(
+    () =>
+      stratifiedDataset(
+        [...larger, { ...pool[0]!, linkedinUrl: "not a url" }],
+        7
+      ),
+    (error: Error) =>
+      /record 130: linkedinUrl/.test(error.message) &&
+      !error.message.includes("not a url")
+  );
   assert.throws(
     () => stratifiedDataset(pool.slice(1), 7),
     /linkedin_b2b has 29 people; it needs 30/

@@ -21,13 +21,18 @@ import {
  * stay in ignored local storage; only the SHA-256 goes into the manifest.
  */
 
-const identityKeys = (person: Person) => [
-  ...(person.linkedinUrl
-    ? [`li:${person.linkedinUrl.toLowerCase().replace(/\/$/, "")}`]
-    : []),
-  ...(person.xHandle ? [`x:${person.xHandle.toLowerCase()}`] : []),
-  ...(!person.linkedinUrl && !person.xHandle ? [`id:${person.id}`] : []),
-];
+// The profile slug and the handle, case-insensitive, so one person under two
+// URL forms is still one person.
+const identityKeys = (person: Person) => {
+  const slug = person.linkedinUrl
+    ? /\/in\/([^/?#]+)/.exec(person.linkedinUrl)?.[1]?.toLowerCase()
+    : undefined;
+  const keys = [
+    ...(slug ? [`li:${slug}`] : []),
+    ...(person.xHandle ? [`x:${person.xHandle.toLowerCase()}`] : []),
+  ];
+  return keys.length ? keys : [`id:${person.id}`];
+};
 
 /**
  * Drops repeats of the same person, keeping the first. Records that share a
@@ -92,9 +97,20 @@ export function stratifiedDataset(
   seed: number,
   perBucket = PEOPLE_PER_BUCKET
 ) {
-  const people = dedupePeople(
-    candidates.map((item) => personSchema.parse(item))
+  const parsed = candidates.map((item) => personSchema.safeParse(item));
+  const invalid = parsed.flatMap((result, index) =>
+    result.success
+      ? []
+      : [
+          `record ${index}: ${result.error.issues.map((issue) => issue.path.join(".")).join(", ")}`,
+        ]
   );
+  // Field names and positions only, never values.
+  if (invalid.length)
+    throw new Error(
+      `${invalid.length} record(s) do not match the input schema: ${invalid.slice(0, 10).join("; ")}`
+    );
+  const people = dedupePeople(parsed.map((result) => result.data!));
   return PERSONA_BUCKETS.flatMap((bucket, index) => {
     const inBucket = people.filter((person) => person.personaBucket === bucket);
     if (inBucket.length < perBucket)
