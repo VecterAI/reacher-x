@@ -495,68 +495,18 @@ function DmDraftArtifactCard({
   );
   const platform =
     liveActionRequestData?.platform ?? props.platform ?? "twitter";
-  const liveStatus = liveActionRequestData?.status ?? props.status;
   const liveDraftContent =
     liveActionRequestData?.content ?? props.draftContent ?? null;
 
-  if (platform === "linkedin") {
-    return (
-      <div className="bg-muted/30 space-y-3 rounded-lg border p-3">
-        <div className="space-y-1">
-          <p className="text-sm font-medium">{props.title}</p>
-          {props.message ? (
-            <p className="text-muted-foreground text-xs">{props.message}</p>
-          ) : null}
-          {liveDraftContent ? (
-            <p className="bg-background/80 rounded-md border px-2 py-1 text-xs whitespace-pre-wrap">
-              {liveDraftContent}
-            </p>
-          ) : null}
-        </div>
-
-        <InlineFeatureStrip
-          leading={
-            <>
-              <div className="border-border rounded-md border p-1">
-                <ChangeHistoryIcon className="text-foreground size-4 fill-current" />
-              </div>
-              <span className="text-sm font-medium">
-                {liveStatus === "completed"
-                  ? "LinkedIn result →"
-                  : "Review LinkedIn draft →"}
-              </span>
-            </>
-          }
-          trailing={
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={() => {
-                onOpenPanel?.({
-                  kind: "dm",
-                  platform: "linkedin",
-                  prospectId: props.prospectId,
-                  actionRequestId: props.actionRequestId,
-                  draftText: liveDraftContent ?? undefined,
-                });
-              }}
-            >
-              {liveStatus === "completed" ? "Open result" : "Review"}
-            </Button>
-          }
-        />
-      </div>
-    );
-  }
-
   return (
     <InlineDmPreviewCard
+      platform={platform}
       prospectId={props.prospectId}
       actionRequestId={props.actionRequestId}
       onOpenPanel={() => {
         onOpenPanel?.({
           kind: "dm",
-          platform: "twitter",
+          platform,
           prospectId: props.prospectId,
           actionRequestId: props.actionRequestId,
           draftText: liveDraftContent ?? undefined,
