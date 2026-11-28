@@ -191,3 +191,47 @@ test("percentiles interpolate and are null without values", () => {
   assert.equal(percentile([4, 1, 3, 2], 0.5), 2.5);
   assert.equal(percentile([1, 2, 3, 4, 5], 0.95), 4.8);
 });
+
+test("credits stay per provider in a chain, and never decide a ranking except as a tie-break", () => {
+  const billed = (
+    providerId: string,
+    personId: string,
+    credits: number
+  ): LookupOutcome => ({
+    ...outcome(providerId, personId, "found", 0),
+    costUsd: 0,
+    credits,
+  });
+  const outcomes = [
+    billed("renidly", p1, 5),
+    billed("clay", p1, 1),
+    billed("renidly", p2, 5),
+    billed("clay", p2, 1),
+    outcome("apollo", p1, "found", 0.026),
+    outcome("apollo", p2, "found", 0.026),
+  ];
+  const contacts = [
+    graded("clay", p2, 0, "verified_deliverable"),
+    graded("renidly", p1, 0, "verified_deliverable"),
+    graded("apollo", p1, 0, "verified_deliverable"),
+    graded("apollo", p2, 0, "verified_deliverable"),
+  ];
+  const run = (chain: string[]) =>
+    simulateChain({
+      chain,
+      kind: "email",
+      level: "strict",
+      personIds: [p1, p2],
+      outcomes,
+      graded: contacts,
+    });
+  const both = run(["clay", "renidly"]);
+  // p1: Clay finds nothing verified, so Renidly runs; p2 stops at Clay.
+  assert.deepEqual(both.creditsByProvider, { clay: 2, renidly: 5 });
+  assert.equal(both.costUsd, 0);
+  // Same coverage: a chain whose cost is all in dollars beats one with
+  // credits, even though the credits look free in dollars.
+  const [, best] = recommend([run(["apollo"]), both, run(["apollo", "clay"])]);
+  assert.deepEqual(best!.chain, ["apollo", "clay"]);
+  assert.deepEqual(best!.creditsByProvider, {});
+});

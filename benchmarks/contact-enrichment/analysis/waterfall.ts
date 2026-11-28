@@ -24,9 +24,10 @@ export type ChainResult = Readonly<{
   // that take different people compare on the same base.
   coverage: ProportionEstimate;
   // Spend of every step actually called: a step runs only when the earlier
-  // ones found no verified contact.
+  // ones found no verified contact. Credits are each provider's own unit, so
+  // they are kept per provider and never added across providers.
   costUsd: number;
-  credits: number;
+  creditsByProvider: Readonly<Record<string, number>>;
   costPerHitUsd: number | null;
   // Mean time per person through the steps called, in order.
   meanLatencyMs: number | null;
@@ -71,7 +72,7 @@ export function simulateChain(args: {
   let eligible = 0;
   let hits = 0;
   let costUsd = 0;
-  let credits = 0;
+  const creditsByProvider: Record<string, number> = {};
   let latency = 0;
   for (const personId of args.personIds) {
     let applicable = false;
@@ -81,7 +82,9 @@ export function simulateChain(args: {
       if (!step || step.status === "not_applicable") continue;
       applicable = true;
       costUsd += step.costUsd ?? 0;
-      credits += step.credits ?? 0;
+      if (step.credits)
+        creditsByProvider[providerId] =
+          (creditsByProvider[providerId] ?? 0) + step.credits;
       latency += step.latencyMs;
       if (verifiedBest.has(key)) {
         hits += 1;
@@ -97,28 +100,36 @@ export function simulateChain(args: {
     eligible,
     coverage: wilson(hits, args.personIds.length),
     costUsd,
-    credits,
+    creditsByProvider,
     costPerHitUsd: hits > 0 && costUsd > 0 ? costUsd / hits : null,
     meanLatencyMs: eligible ? latency / eligible : null,
   };
 }
 
+const creditProviders = (result: ChainResult) =>
+  Object.keys(result.creditsByProvider).length;
+
 /**
- * The best chain of each length: most people with a verified contact, then
- * lowest cash cost, then fewest credits.
+ * Whether `a` ranks above `b`: more people with a verified contact, then
+ * fewer providers billed in credits, then lower cash cost. Credits have no
+ * dollar rate yet, so a chain that uses them has a cost that cannot be
+ * compared; counting them as free would favour them, so a chain whose whole
+ * cost is known in dollars ranks first among equals.
  */
+function better(a: ChainResult, b: ChainResult) {
+  if (a.coverage.successes !== b.coverage.successes)
+    return a.coverage.successes > b.coverage.successes;
+  if (creditProviders(a) !== creditProviders(b))
+    return creditProviders(a) < creditProviders(b);
+  return a.costUsd < b.costUsd;
+}
+
+/** The best chain of each length (see `better`); the first wins a full tie. */
 export function recommend(results: readonly ChainResult[]) {
   const byLength = new Map<number, ChainResult>();
   for (const result of results) {
     const current = byLength.get(result.chain.length);
-    if (
-      !current ||
-      result.coverage.successes > current.coverage.successes ||
-      (result.coverage.successes === current.coverage.successes &&
-        (result.costUsd < current.costUsd ||
-          (result.costUsd === current.costUsd &&
-            result.credits < current.credits)))
-    )
+    if (!current || better(result, current))
       byLength.set(result.chain.length, result);
   }
   return [...byLength.entries()]

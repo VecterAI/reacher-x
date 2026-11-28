@@ -63,13 +63,19 @@ const chainRow = z.strictObject({
   eligible: count,
   coverage: estimate,
   costUsd: amount,
-  credits: amount,
+  // Each provider's own credits; never added across providers.
+  creditsByProvider: z.array(z.strictObject({ providerId, credits: amount })),
   costPerHitUsd: amount.nullable(),
   meanLatencyMs: amount.nullable(),
 });
 
+// "ce-dry-run", or a frozen plan's digest prefix and the step, so a run ID
+// cannot carry a name, a date or any other free text.
+export const CONTACT_RUN_ID =
+  /^ce-(?:dry-run|[a-f0-9]{12}-(?:smoke|pilot|main))$/;
+
 export const contactReportSchema = z.strictObject({
-  runId: z.string().regex(/^ce-[a-z0-9-]{1,60}$/),
+  runId: z.string().regex(CONTACT_RUN_ID),
   mode: z.enum(["dry-run", "live"]),
   people: z.strictObject({
     total: count,
@@ -96,6 +102,9 @@ const PHONE_TEXT = /\+?\d(?:[\s().-]?\d){6,}/;
 export function contactPersonalDataFindings(value: unknown, path = "$") {
   const findings = personalDataFindings(value, path);
   const scan = (item: unknown, at: string): void => {
+    // The run ID's fixed shape (CONTACT_RUN_ID) already rules out personal
+    // data; its digest part can hold long digit runs.
+    if (at === `${path}.runId`) return;
     if (typeof item === "string") {
       if (PHONE_TEXT.test(item)) findings.push(`${at}: phone-like text`);
     } else if (Array.isArray(item))
@@ -144,7 +153,9 @@ export function buildContactReport(args: {
       eligible: row.eligible,
       coverage: row.coverage,
       costUsd: row.costUsd,
-      credits: row.credits,
+      creditsByProvider: Object.entries(row.creditsByProvider).map(
+        ([id, credits]) => ({ providerId: id, credits })
+      ),
       costPerHitUsd: row.costPerHitUsd,
       meanLatencyMs: row.meanLatencyMs,
     })),
@@ -159,15 +170,22 @@ const ci = (value: ProportionEstimate) =>
   value.interval
     ? ` (${(100 * value.interval.lower).toFixed(0)}-${(100 * value.interval.upper).toFixed(0)}%)`
     : "";
+// Whole numbers with thousands separators, so no figure reads as a phone number.
+const whole = (value: number) => Math.round(value).toLocaleString("en-US");
+const fixed = (value: number, digits: number) =>
+  value.toLocaleString("en-US", {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
 const money = (value: number | null) =>
-  value === null ? "-" : `$${value.toFixed(value < 1 ? 3 : 2)}`;
+  value === null ? "-" : `$${fixed(value, value < 1 ? 3 : 2)}`;
 const ms = (value: number | null) =>
-  value === null ? "-" : `${(value / 1000).toFixed(1)}s`;
+  value === null ? "-" : `${fixed(value / 1000, 1)}s`;
 /** Cash per hit, credits per hit, or both for a provider billed in both. */
 const perHit = (usd: number | null, credits: number | null) =>
   [
     ...(usd !== null ? [money(usd)] : []),
-    ...(credits !== null ? [`${credits.toFixed(0)} credits`] : []),
+    ...(credits !== null ? [`${whole(credits)} credits`] : []),
   ].join(" + ") || "-";
 const label = (id: string) => PROVIDERS.find((item) => item.id === id)!.label;
 
@@ -186,7 +204,7 @@ export function renderContactReport(input: ContactReport) {
   const lines = [
     `# Contact enrichment: ${report.runId}${report.mode === "dry-run" ? " (dry run, synthetic data)" : ""}`,
     "",
-    `People: ${report.people.total} (${PERSONA_BUCKETS.map((bucket) => `${bucket} ${report.people.byBucket[bucket] ?? 0}`).join(", ")}), anchors ${report.people.anchors}. Verifier checks: ${report.verifierChecks.emailChecks} emails, ${report.verifierChecks.phoneChecks} phones (each unique string once).`,
+    `People: ${whole(report.people.total)} (${PERSONA_BUCKETS.map((bucket) => `${bucket} ${whole(report.people.byBucket[bucket] ?? 0)}`).join(", ")}), anchors ${whole(report.people.anchors)}. Verifier checks: ${whole(report.verifierChecks.emailChecks)} emails, ${whole(report.verifierChecks.phoneChecks)} phones (each unique string once).`,
   ];
   for (const kind of CONTACT_KINDS) {
     lines.push(
@@ -208,8 +226,8 @@ export function renderContactReport(input: ContactReport) {
         spec.label,
         PROVIDER_CATEGORIES[spec.category],
         spec.transport === "treg" ? "treg.to" : "direct",
-        String(strict.eligible),
-        String(strict.notApplicable),
+        whole(strict.eligible),
+        whole(strict.notApplicable),
         `${pct(strict.hitRate)}${ci(strict.hitRate)}`,
         pct(inclusive.hitRate),
         ...(kind === "email"
@@ -218,7 +236,7 @@ export function renderContactReport(input: ContactReport) {
                 const row = find(spec.id, kind, type, "strict");
                 return row ? pct(row.hitRate) : "-";
               }),
-              String(strict.otherDomainHits),
+              whole(strict.otherDomainHits),
             ]
           : []),
         pct(strict.precision),
@@ -228,18 +246,23 @@ export function renderContactReport(input: ContactReport) {
       ];
       lines.push(`| ${cells.join(" | ")} |`);
     }
+    if (kind === "email")
+      lines.push(
+        "",
+        "Work and Personal use each provider's best address of that type, so together they can exceed the overall hit rate, which uses its best address of any type. Other domain counts hits at neither the person's company domain nor a consumer mailbox."
+      );
   }
   lines.push(
     "",
     "## Waterfall (offline, no extra spend)",
     "",
-    "The best chain of each length: most people with a verified contact (over everyone in the dataset), then lowest cost. A step runs only when the earlier ones found nothing verified.",
+    "The best chain of each length: most people with a verified contact (over everyone in the dataset), then fewest providers billed in credits, then lowest cash cost. A step runs only when the earlier ones found nothing verified. Credits are each provider's own unit and have no dollar rate yet, so they are listed per provider, never added up, and never counted as free.",
     "",
-    "| Kind | Steps | Chain | Coverage | Cash cost | Credits | Cost per hit | Mean time |",
+    "| Kind | Steps | Chain | Coverage | Cash cost | Credits used | Cash per hit | Mean time |",
     "| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |",
     ...report.waterfall.map(
       (row) =>
-        `| ${row.kind} | ${row.chain.length} | ${row.chain.map(label).join(" → ")} | ${pct(row.coverage)} | ${money(row.costUsd)} | ${row.credits} | ${perHit(row.costPerHitUsd, row.coverage.successes && row.credits ? row.credits / row.coverage.successes : null)} | ${ms(row.meanLatencyMs)} |`
+        `| ${row.kind} | ${row.chain.length} | ${row.chain.map(label).join(" → ")} | ${pct(row.coverage)} | ${money(row.costUsd)} | ${row.creditsByProvider.map((item) => `${label(item.providerId)} ${whole(item.credits)}`).join(", ") || "-"} | ${money(row.costPerHitUsd)} | ${ms(row.meanLatencyMs)} |`
     ),
     "",
     "## Ground-truth anchors: wrong-person contacts",
@@ -248,13 +271,16 @@ export function renderContactReport(input: ContactReport) {
     "| --- | --- | ---: |",
     ...report.anchors.map(
       (row) =>
-        `| ${label(row.providerId)} | ${row.kind} | ${row.falsePositives.successes} / ${row.falsePositives.trials} |`
+        `| ${label(row.providerId)} | ${row.kind} | ${whole(row.falsePositives.successes)} / ${whole(row.falsePositives.trials)} |`
     ),
     "",
     "Method: hit rates leave out people a provider cannot take (N/A). Every contact is checked by neutral verifiers, never by the provider's own flags. A carrier lookup shows an active line, not who owns it; the anchors measure ownership. Context.dev is live web research, not a contact database. Clay is a multi-provider waterfall. treg.to adds its own latency and sets those providers' prices."
   );
   const markdown = lines.join("\n");
-  const leaked = contactPersonalDataFindings(markdown, "markdown");
+  const leaked = contactPersonalDataFindings(
+    markdown.replaceAll(report.runId, "ce-run"),
+    "markdown"
+  );
   if (leaked.length)
     throw new PersonalDataError(
       `Contact report refused: ${leaked.slice(0, 10).join("; ")}`
