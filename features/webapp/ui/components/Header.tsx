@@ -48,6 +48,7 @@ import {
   FolderCopyIcon,
   FolderIcon,
   FramePersonIcon,
+  GroupIcon,
   HomeIcon,
   LightModeIcon,
   LogoutIcon,
@@ -55,8 +56,27 @@ import {
   ManageAccountsIcon,
   LockIcon,
   NotificationsIcon,
+  PersonIcon,
+  RefreshIcon,
   UpgradeIcon,
 } from "@/shared/ui/components/icons";
+import { AvatarStack } from "@/shared/ui/components/AvatarStack";
+import {
+  inviteMemberByEmail,
+  PRESET_META,
+  removeWorkspaceMember,
+  resetCollaborationPreset,
+  revokePendingInvite,
+  setInviteLinkEnabled,
+  setInviteLinkRole,
+  setShareDialogOpen,
+  switchCollaborationPreset,
+  updateWorkspaceMemberCapabilities,
+  updateWorkspaceMemberRole,
+  useCollaborationPrototype,
+} from "@/features/collaboration/lib/store";
+import { formatRoleLabel } from "@/features/collaboration/lib/types";
+import { ShareWorkspaceDialog } from "@/features/collaboration/ui";
 import AnimatedNumber from "@/shared/ui/components/AnimatedNumber";
 import { SidebarTrigger } from "@/shared/ui/components/Sidebar";
 import {
@@ -192,8 +212,18 @@ export function Header({
   const plan = planQuery.data;
   const workspaceCreationEligibility = workspaceCreationEligibilityQuery.data;
   const shellState = shellStateQuery.data;
+  const collaboration = useCollaborationPrototype();
+  const isCollabNonOwner =
+    collaboration.active &&
+    collaboration.isShared &&
+    collaboration.currentMember?.role !== "owner";
   const workspaceSystemStatus = shellState?.workspaceSystemStatus ?? null;
-  const pendingNotificationCount = shellState?.pendingNotificationCount ?? 0;
+  const pendingNotificationCount =
+    (shellState?.pendingNotificationCount ?? 0) +
+    (collaboration.active
+      ? collaboration.pendingApprovalsForMe.length +
+        collaboration.myDeclinedDrafts.length
+      : 0);
 
   // Allow overriding the rendered element
   const Comp = asChild ? Slot : "header";
@@ -203,8 +233,14 @@ export function Header({
   const isFree = tier === "free";
   const isHighestTier = tier === "pro";
   const hasLockedItems = shellState?.showUnlockCta ?? false;
-  const displayName = user?.firstName || user?.email || "User";
-  const displayImage = user?.profilePictureUrl;
+  const displayName =
+    collaboration.active && collaboration.currentMember
+      ? collaboration.currentMember.name
+      : user?.firstName || user?.email || "User";
+  const displayImage =
+    collaboration.active && collaboration.currentMember?.avatarUrl
+      ? collaboration.currentMember.avatarUrl
+      : user?.profilePictureUrl;
 
   // Use real workspaces from query
   const workspaces = React.useMemo<WorkspaceSwitcherItem[]>(
@@ -486,8 +522,39 @@ export function Header({
           className={cn(desktopNavMenuVariants())}
           aria-label="Navigation menu"
         >
+          {collaboration.active && !locked ? (
+            <li className="flex items-center gap-1.5">
+              {collaboration.isShared ? (
+                <button
+                  type="button"
+                  onClick={() => setShareDialogOpen(true)}
+                  className="focus-visible:ring-ring hidden rounded-full focus-visible:ring-2 focus-visible:outline-hidden sm:inline-flex"
+                  aria-label={`View ${collaboration.state.members.length} workspace members`}
+                >
+                  <AvatarStack
+                    size="sm"
+                    maxVisible={3}
+                    className="-space-x-1"
+                    participants={collaboration.state.members.map((member) => ({
+                      name: member.name,
+                      avatarUrl: member.avatarUrl,
+                    }))}
+                  />
+                </button>
+              ) : null}
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                onClick={() => setShareDialogOpen(true)}
+              >
+                <GroupIcon className="size-3.5 fill-current" />
+                <span className="hidden sm:inline">Invite people</span>
+              </Button>
+            </li>
+          ) : null}
           {styleStatusBadge ? <li>{styleStatusBadge}</li> : null}
-          <WorkspaceUsageIndicator />
+          {!isCollabNonOwner ? <WorkspaceUsageIndicator /> : null}
           {workspaceSystemStatus ? (
             <li>
               <WorkspaceSystemStatusTrigger status={workspaceSystemStatus} />
@@ -571,12 +638,16 @@ export function Header({
                 <DropdownMenuLabel className="flex items-center justify-between">
                   <span className="truncate">{displayName}</span>
                   <Badge variant="secondary" className="ml-2 text-[10px]">
-                    {tierLabel}
+                    {collaboration.active &&
+                    collaboration.isShared &&
+                    collaboration.currentMember
+                      ? formatRoleLabel(collaboration.currentMember.role)
+                      : tierLabel}
                   </Badge>
                 </DropdownMenuLabel>
 
                 {/* Upgrade CTA (free users, or paid users at workspace limit) */}
-                {showUpgradeCta && (
+                {showUpgradeCta && !isCollabNonOwner && (
                   <DropdownMenuItem
                     disabled={locked}
                     onSelect={(event) => {
@@ -731,46 +802,50 @@ export function Header({
 
                 <DropdownMenuGroup>
                   <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">
-                    Accounts
+                    {isCollabNonOwner ? "Settings" : "Accounts"}
                   </DropdownMenuLabel>
-                  <DropdownMenuItem disabled={locked} asChild={!locked}>
-                    {locked ? (
-                      <>
-                        <CreditCardIcon
-                          className="fill-current"
-                          aria-hidden="true"
-                        />
-                        Plans
-                      </>
-                    ) : (
-                      <Link href="/plans">
-                        <CreditCardIcon
-                          className="fill-current"
-                          aria-hidden="true"
-                        />
-                        Plans
-                      </Link>
-                    )}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem disabled={locked} asChild={!locked}>
-                    {locked ? (
-                      <>
-                        <DataUsageIcon
-                          className="fill-current"
-                          aria-hidden="true"
-                        />
-                        Usage
-                      </>
-                    ) : (
-                      <Link href="/usage">
-                        <DataUsageIcon
-                          className="fill-current"
-                          aria-hidden="true"
-                        />
-                        Usage
-                      </Link>
-                    )}
-                  </DropdownMenuItem>
+                  {!isCollabNonOwner ? (
+                    <>
+                      <DropdownMenuItem disabled={locked} asChild={!locked}>
+                        {locked ? (
+                          <>
+                            <CreditCardIcon
+                              className="fill-current"
+                              aria-hidden="true"
+                            />
+                            Plans
+                          </>
+                        ) : (
+                          <Link href="/plans">
+                            <CreditCardIcon
+                              className="fill-current"
+                              aria-hidden="true"
+                            />
+                            Plans
+                          </Link>
+                        )}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem disabled={locked} asChild={!locked}>
+                        {locked ? (
+                          <>
+                            <DataUsageIcon
+                              className="fill-current"
+                              aria-hidden="true"
+                            />
+                            Usage
+                          </>
+                        ) : (
+                          <Link href="/usage">
+                            <DataUsageIcon
+                              className="fill-current"
+                              aria-hidden="true"
+                            />
+                            Usage
+                          </Link>
+                        )}
+                      </DropdownMenuItem>
+                    </>
+                  ) : null}
                   <DropdownMenuItem disabled={locked} asChild={!locked}>
                     {locked ? (
                       <>
@@ -829,35 +904,90 @@ export function Header({
                       </DropdownMenuSubTrigger>
                       <DropdownMenuPortal>
                         <DropdownMenuSubContent>
-                          {workspaces.map((ws: WorkspaceSwitcherItem) => (
-                            <DropdownMenuItem
-                              key={ws.value}
-                              disabled={ws.locked || isSwitchingWorkspace}
-                              onSelect={(event) => {
-                                event.preventDefault();
-                                if (ws.locked) {
-                                  router.push(getPlansUpgradeHref());
-                                  return;
-                                }
-                                void handleWorkspaceSwitch(ws.value);
-                              }}
-                            >
-                              {ws.locked ? (
-                                <LockIcon
-                                  className="fill-current"
-                                  aria-hidden="true"
-                                />
-                              ) : ws.isActive ? (
-                                <CheckIcon
-                                  className="fill-current"
-                                  aria-hidden="true"
-                                />
+                          {collaboration.active && collaboration.isShared ? (
+                            <>
+                              {isCollabNonOwner ? (
+                                <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">
+                                  Shared with you
+                                </DropdownMenuLabel>
                               ) : (
-                                <span className="size-4 shrink-0" />
+                                <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">
+                                  Yours
+                                </DropdownMenuLabel>
                               )}
-                              <span className="truncate">{ws.label}</span>
-                            </DropdownMenuItem>
-                          ))}
+                              {workspaces.map(
+                                (ws: WorkspaceSwitcherItem, index: number) => (
+                                  <React.Fragment key={ws.value}>
+                                    {isCollabNonOwner && index === 1 ? (
+                                      <DropdownMenuLabel className="text-muted-foreground pt-2 text-xs font-normal">
+                                        Yours
+                                      </DropdownMenuLabel>
+                                    ) : null}
+                                    <DropdownMenuItem
+                                      disabled={
+                                        ws.locked || isSwitchingWorkspace
+                                      }
+                                      onSelect={(event) => {
+                                        event.preventDefault();
+                                        if (ws.locked) {
+                                          router.push(getPlansUpgradeHref());
+                                          return;
+                                        }
+                                        void handleWorkspaceSwitch(ws.value);
+                                      }}
+                                    >
+                                      {ws.locked ? (
+                                        <LockIcon
+                                          className="fill-current"
+                                          aria-hidden="true"
+                                        />
+                                      ) : ws.isActive ? (
+                                        <CheckIcon
+                                          className="fill-current"
+                                          aria-hidden="true"
+                                        />
+                                      ) : (
+                                        <span className="size-4 shrink-0" />
+                                      )}
+                                      <span className="truncate">
+                                        {ws.label}
+                                      </span>
+                                    </DropdownMenuItem>
+                                  </React.Fragment>
+                                )
+                              )}
+                            </>
+                          ) : (
+                            workspaces.map((ws: WorkspaceSwitcherItem) => (
+                              <DropdownMenuItem
+                                key={ws.value}
+                                disabled={ws.locked || isSwitchingWorkspace}
+                                onSelect={(event) => {
+                                  event.preventDefault();
+                                  if (ws.locked) {
+                                    router.push(getPlansUpgradeHref());
+                                    return;
+                                  }
+                                  void handleWorkspaceSwitch(ws.value);
+                                }}
+                              >
+                                {ws.locked ? (
+                                  <LockIcon
+                                    className="fill-current"
+                                    aria-hidden="true"
+                                  />
+                                ) : ws.isActive ? (
+                                  <CheckIcon
+                                    className="fill-current"
+                                    aria-hidden="true"
+                                  />
+                                ) : (
+                                  <span className="size-4 shrink-0" />
+                                )}
+                                <span className="truncate">{ws.label}</span>
+                              </DropdownMenuItem>
+                            ))
+                          )}
                           {hasLockedItems ? (
                             <>
                               <DropdownMenuSeparator />
@@ -966,6 +1096,60 @@ export function Header({
 
                 <DropdownMenuSeparator />
 
+                {collaboration.active ? (
+                  <>
+                    <DropdownMenuSub>
+                      <DropdownMenuSubTrigger>
+                        <PersonIcon
+                          className="fill-current"
+                          aria-hidden="true"
+                        />
+                        Preview mode
+                      </DropdownMenuSubTrigger>
+                      <DropdownMenuPortal>
+                        <DropdownMenuSubContent className="w-56">
+                          <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">
+                            Switch perspective
+                          </DropdownMenuLabel>
+                          {PRESET_META.map((preset) => (
+                            <DropdownMenuItem
+                              key={preset.id}
+                              onSelect={() => {
+                                switchCollaborationPreset(preset.id);
+                                toast.success(`Switched to ${preset.label}`);
+                              }}
+                            >
+                              {collaboration.state.presetId === preset.id ? (
+                                <CheckIcon
+                                  className="fill-current"
+                                  aria-hidden="true"
+                                />
+                              ) : (
+                                <span className="size-4 shrink-0" />
+                              )}
+                              <span className="truncate">{preset.label}</span>
+                            </DropdownMenuItem>
+                          ))}
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            onSelect={() => {
+                              resetCollaborationPreset();
+                              toast.success("Prototype state reset");
+                            }}
+                          >
+                            <RefreshIcon
+                              className="fill-current"
+                              aria-hidden="true"
+                            />
+                            Reset preview
+                          </DropdownMenuItem>
+                        </DropdownMenuSubContent>
+                      </DropdownMenuPortal>
+                    </DropdownMenuSub>
+                    <DropdownMenuSeparator />
+                  </>
+                ) : null}
+
                 {/* Theme */}
                 <DropdownMenuItem onSelect={(e) => e.preventDefault()}>
                   <ContrastIcon className="fill-current" aria-hidden="true" />
@@ -1004,6 +1188,29 @@ export function Header({
         </menu>
       </nav>
       {modal}
+      {collaboration.active ? (
+        <ShareWorkspaceDialog
+          open={collaboration.shareDialogOpen}
+          onOpenChange={setShareDialogOpen}
+          workspaceName={workspaceName}
+          currentMember={collaboration.currentMember}
+          members={collaboration.state.members}
+          pendingInvites={collaboration.state.pendingInvites}
+          inviteLink={collaboration.state.inviteLink}
+          onInviteByEmail={(email, role) => {
+            const result = inviteMemberByEmail(email, role);
+            if (!result.ok && result.reason) {
+              toast.error(result.reason);
+            }
+          }}
+          onRevokeInvite={revokePendingInvite}
+          onToggleInviteLink={setInviteLinkEnabled}
+          onSetInviteLinkRole={setInviteLinkRole}
+          onUpdateMemberRole={updateWorkspaceMemberRole}
+          onUpdateMemberCapabilities={updateWorkspaceMemberCapabilities}
+          onRemoveMember={removeWorkspaceMember}
+        />
+      ) : null}
     </Comp>
   );
 }

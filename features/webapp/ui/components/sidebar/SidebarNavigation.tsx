@@ -45,11 +45,17 @@ import { usePathname } from "next/navigation";
 import { useStore } from "@nanostores/react";
 import { useActiveUseCaseLabels } from "@/shared/hooks";
 import { $onboardingLock } from "@/shared/stores/onboarding";
+import { useCollaborationPrototype } from "@/features/collaboration/lib/store";
 
 export function SidebarNavigation() {
   const pathname = usePathname();
   const locked = useStore($onboardingLock);
   const { pageLabels, routes } = useActiveUseCaseLabels();
+  const collaboration = useCollaborationPrototype();
+  const isCollabNonOwner =
+    collaboration.active &&
+    collaboration.isShared &&
+    collaboration.currentMember?.role !== "owner";
   const isAgentRoute = pathname === "/agent" || pathname.startsWith("/agent/");
 
   return (
@@ -208,49 +214,55 @@ export function SidebarNavigation() {
 
       {/* Accounts Group */}
       <SidebarGroup>
-        <SidebarGroupLabel>Accounts</SidebarGroupLabel>
+        <SidebarGroupLabel>
+          {isCollabNonOwner ? "Settings" : "Accounts"}
+        </SidebarGroupLabel>
         <SidebarGroupContent>
           <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                tooltip="Plans"
-                isActive={pathname === "/plans"}
-                disabled={locked}
-                asChild={!locked}
-              >
-                {locked ? (
-                  <>
-                    <CreditCardIcon className="fill-sidebar-foreground" />
-                    <span className="truncate">Plans</span>
-                  </>
-                ) : (
-                  <Link href="/plans">
-                    <CreditCardIcon className="fill-sidebar-foreground" />
-                    <span className="truncate">Plans</span>
-                  </Link>
-                )}
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                tooltip="Usage"
-                isActive={pathname === "/usage"}
-                disabled={locked}
-                asChild={!locked}
-              >
-                {locked ? (
-                  <>
-                    <DataUsageIcon className="fill-sidebar-foreground" />
-                    <span className="truncate">Usage</span>
-                  </>
-                ) : (
-                  <Link href="/usage">
-                    <DataUsageIcon className="fill-sidebar-foreground" />
-                    <span className="truncate">Usage</span>
-                  </Link>
-                )}
-              </SidebarMenuButton>
-            </SidebarMenuItem>
+            {!isCollabNonOwner ? (
+              <>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    tooltip="Plans"
+                    isActive={pathname === "/plans"}
+                    disabled={locked}
+                    asChild={!locked}
+                  >
+                    {locked ? (
+                      <>
+                        <CreditCardIcon className="fill-sidebar-foreground" />
+                        <span className="truncate">Plans</span>
+                      </>
+                    ) : (
+                      <Link href="/plans">
+                        <CreditCardIcon className="fill-sidebar-foreground" />
+                        <span className="truncate">Plans</span>
+                      </Link>
+                    )}
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    tooltip="Usage"
+                    isActive={pathname === "/usage"}
+                    disabled={locked}
+                    asChild={!locked}
+                  >
+                    {locked ? (
+                      <>
+                        <DataUsageIcon className="fill-sidebar-foreground" />
+                        <span className="truncate">Usage</span>
+                      </>
+                    ) : (
+                      <Link href="/usage">
+                        <DataUsageIcon className="fill-sidebar-foreground" />
+                        <span className="truncate">Usage</span>
+                      </Link>
+                    )}
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              </>
+            ) : null}
             {/* Settings with sub-menu */}
             <SidebarMenuItem>
               <Collapsible

@@ -19,6 +19,10 @@ import type { Id, Doc } from "@/convex/_generated/dataModel";
 import { useActiveUseCaseLabels } from "@/shared/hooks";
 import { useTwitterProfileNavigation } from "@/features/webapp/ui/components/tweet/useTwitterProfileNavigation";
 import { useLinkedInProfileNavigation } from "@/features/webapp/ui/components/linkedin/useLinkedInProfileNavigation";
+import {
+  toggleProspectAssignee,
+  useCollaborationPrototype,
+} from "@/features/collaboration/lib/store";
 
 import type { WorkspaceUseCaseKey } from "@/shared/lib/workspaceUseCases";
 
@@ -58,6 +62,9 @@ function LiveProspectCardMenu({
 }: ProspectCardMenuProps) {
   const router = useRouter();
   const [menuOpen, setMenuOpen] = React.useState(false);
+  const collaboration = useCollaborationPrototype();
+  const isCollabViewer =
+    collaboration.active && collaboration.currentMember?.role === "viewer";
   const { openProfile } = useTwitterProfileNavigation();
   const openLinkedInProfile = useLinkedInProfileNavigation();
   const { pushPanel } = usePanelStack();
@@ -232,6 +239,33 @@ function LiveProspectCardMenu({
       statusOptions={statusOptions}
       isPreviewMode={isPreviewMode}
       isOnboardingPreview={isOnboardingPreview}
+      readOnly={isCollabViewer}
+      assignableMembers={
+        collaboration.active && collaboration.isShared && !isCollabViewer
+          ? collaboration.state.members.map((member) => ({
+              id: member.id,
+              name: member.name,
+              avatarUrl: member.avatarUrl,
+              assigned: (
+                collaboration.state.prospectAssignees[String(prospectId)] ?? []
+              ).some((entry) => entry.memberId === member.id),
+            }))
+          : undefined
+      }
+      onToggleAssignee={(memberId) => {
+        const member = collaboration.state.members.find(
+          (item) => item.id === memberId
+        );
+        const wasAssigned = (
+          collaboration.state.prospectAssignees[String(prospectId)] ?? []
+        ).some((entry) => entry.memberId === memberId);
+        toggleProspectAssignee(String(prospectId), memberId);
+        if (member) {
+          toast.success(
+            wasAssigned ? `Removed ${member.name}` : `Assigned ${member.name}`
+          );
+        }
+      }}
       dmEligibility={dmEligibility}
       handleOpenAgentPanel={handleOpenAgentPanel}
       handleViewProfile={handleViewProfile}

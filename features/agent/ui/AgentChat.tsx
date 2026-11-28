@@ -51,6 +51,20 @@ import {
   MessageActions,
   MessageAction,
 } from "@/shared/ui/components/Message";
+import { AvatarStack } from "@/shared/ui/components/AvatarStack";
+import {
+  getEffectiveThreadVisibility,
+  getFirstTeamThreadId,
+  setShareDialogOpen,
+  setThreadVisibility,
+  useCollaborationPrototype,
+  type ThreadMessageAuthor,
+} from "@/features/collaboration/lib/store";
+import {
+  formatRoleLabel,
+  type ThreadVisibility,
+} from "@/features/collaboration/lib/types";
+import Link from "next/link";
 import { Bubble, BubbleContent } from "@/shared/ui/components/Bubble";
 import {
   Attachment,
@@ -179,6 +193,7 @@ import {
   ContentCopyIcon,
   ErrorIcon,
   GlobeIcon,
+  LockIcon,
   PersonIcon,
   ProgressActivityIcon,
   RadioButtonUncheckedIcon,
@@ -545,6 +560,9 @@ function LivePlanPreviewCard({
     fallbackRationale,
     fallbackTasks,
   });
+  const collaboration = useCollaborationPrototype();
+  const isCollabViewer =
+    collaboration.active && collaboration.currentMember?.role === "viewer";
 
   if (!resolvedPlanPreview) {
     return null;
@@ -562,13 +580,17 @@ function LivePlanPreviewCard({
       tasks={resolvedPlanPreview.tasks}
       actionsDisabled={resolvedPlanPreview.actionsDisabled}
       onApprove={
-        (resolvedPlanPreview.status === "draft" || canStart) && planId
+        !isCollabViewer &&
+        (resolvedPlanPreview.status === "draft" || canStart) &&
+        planId
           ? () => {
               onApprovePlan(planId);
             }
           : undefined
       }
-      onDeletePlan={planId ? () => onDeletePlan(planId) : undefined}
+      onDeletePlan={
+        !isCollabViewer && planId ? () => onDeletePlan(planId) : undefined
+      }
       footerAction={
         onOpenPlanPanel
           ? {
@@ -1532,6 +1554,8 @@ function AgentAttachmentList({
 /** One-line chip: never wraps, clips with an ellipsis at the bubble's width. */
 const TAGGED_MENTION_CHIP_CLASS_NAME =
   "text-primary-foreground/70 inline-block max-w-full truncate align-bottom font-mono";
+const TEAMMATE_TAGGED_MENTION_CHIP_CLASS_NAME =
+  "text-muted-foreground inline-block max-w-full truncate align-bottom font-mono";
 
 /** Lets a copied mention paste back into the composer as a tagged chip. */
 function mentionDataAttributes(entity?: MentionEntitySearchResult) {
@@ -1553,10 +1577,12 @@ function HighlightTaggedText({
   text,
   taggedEntities,
   className,
+  tone = "self",
 }: {
   text: string;
   taggedEntities: MentionEntitySearchResult[];
   className?: string;
+  tone?: "self" | "teammate";
 }) {
   if (!text) {
     return null;
@@ -1612,7 +1638,11 @@ function HighlightTaggedText({
       hasConfirmedMentions ? (
         <span
           key={`${tokenStart}-${token}`}
-          className={TAGGED_MENTION_CHIP_CLASS_NAME}
+          className={
+            tone === "teammate"
+              ? TEAMMATE_TAGGED_MENTION_CHIP_CLASS_NAME
+              : TAGGED_MENTION_CHIP_CLASS_NAME
+          }
           title={token}
           {...mentionDataAttributes(entityByToken.get(token))}
         >
@@ -1621,7 +1651,11 @@ function HighlightTaggedText({
       ) : (
         <span
           key={`${tokenStart}-${token}`}
-          className="text-primary-foreground/70 font-mono"
+          className={
+            tone === "teammate"
+              ? "text-muted-foreground font-mono"
+              : "text-primary-foreground/70 font-mono"
+          }
         >
           {token}
         </span>
@@ -1645,9 +1679,11 @@ function HighlightTaggedText({
 function UserMessageContextContent({
   text,
   taggedEntities,
+  tone = "self",
 }: {
   text: string;
   taggedEntities: MentionEntitySearchResult[];
+  tone?: "self" | "teammate";
 }) {
   const nonAttachmentTags = taggedEntities.filter(
     (entity) => entity.kind !== "attachment"
@@ -1661,14 +1697,27 @@ function UserMessageContextContent({
   return (
     <div className="space-y-2">
       {text ? (
-        <HighlightTaggedText text={text} taggedEntities={nonAttachmentTags} />
+        <HighlightTaggedText
+          text={text}
+          taggedEntities={nonAttachmentTags}
+          tone={tone}
+        />
       ) : null}
       {tagOnlyState ? (
-        <div className="flex flex-wrap justify-end gap-2 text-sm">
+        <div
+          className={cn(
+            "flex flex-wrap gap-2 text-sm",
+            tone === "teammate" ? "justify-start" : "justify-end"
+          )}
+        >
           {nonAttachmentTags.map((entity) => (
             <span
               key={entity.id}
-              className={TAGGED_MENTION_CHIP_CLASS_NAME}
+              className={
+                tone === "teammate"
+                  ? TEAMMATE_TAGGED_MENTION_CHIP_CLASS_NAME
+                  : TAGGED_MENTION_CHIP_CLASS_NAME
+              }
               title={entity.mentionText.trim()}
             >
               @{compactMentionText(entity.mentionText)}
@@ -1713,10 +1762,20 @@ function AssistantMessageBody({
   );
 }
 
-function UserBubble({ children }: { children: React.ReactNode }) {
+function UserBubble({
+  children,
+  tone = "self",
+}: {
+  children: React.ReactNode;
+  tone?: "self" | "teammate";
+}) {
   return (
-    <Bubble align="end" variant="default" className="max-w-full">
-      <BubbleContent className="bg-primary text-primary-foreground w-auto max-w-full rounded-lg border-transparent p-2 break-words whitespace-pre-wrap">
+    <Bubble
+      align={tone === "teammate" ? "start" : "end"}
+      variant={tone === "teammate" ? "secondary" : "default"}
+      className="max-w-full"
+    >
+      <BubbleContent className="w-auto max-w-full rounded-lg border-transparent p-2 break-words whitespace-pre-wrap">
         {children}
       </BubbleContent>
     </Bubble>
@@ -1756,6 +1815,8 @@ function ChatMessage({
   threadId,
   userImage,
   userName,
+  teamAuthor,
+  currentMemberId,
   threadModelName,
   onOpenPanelFromCard,
   onOpenPlanPanel,
@@ -1767,6 +1828,8 @@ function ChatMessage({
   threadId?: string;
   userImage?: string;
   userName?: string;
+  teamAuthor?: ThreadMessageAuthor | null;
+  currentMemberId?: string;
   threadModelName?: string | null;
   onOpenPanelFromCard?: (payload: InlinePanelOpenPayload) => void;
   onOpenPlanPanel?: (prospectId?: string | null) => void;
@@ -1920,24 +1983,44 @@ function ChatMessage({
       attachments: effectiveUserMessageContext?.attachments ?? [],
     });
 
+    const authorName = teamAuthor?.name ?? userName;
+    const authorAvatarSrc = teamAuthor?.avatarUrl ?? userImage;
+    const isTeammateMessage = Boolean(
+      teamAuthor && currentMemberId && teamAuthor.memberId !== currentMemberId
+    );
+    const bubbleTone = isTeammateMessage ? "teammate" : "self";
+
     return (
-      <Message align="end" className="items-start">
+      <Message
+        align={isTeammateMessage ? "start" : "end"}
+        className="items-start"
+      >
         <MessageAvatar
-          src={userImage}
-          alt="You"
-          fallback={getUserInitials(userName)}
-          className="bg-primary text-primary-foreground"
+          src={authorAvatarSrc}
+          alt={authorName ?? "You"}
+          fallback={getUserInitials(authorName)}
+          className={
+            isTeammateMessage
+              ? "bg-muted text-foreground"
+              : "bg-primary text-primary-foreground"
+          }
           avatarClassName="size-6"
         />
-        <MessageContent className="max-w-[80%] items-end gap-1">
+        <MessageContent
+          className={cn(
+            "max-w-[80%] gap-1",
+            isTeammateMessage ? "items-start" : "items-end"
+          )}
+        >
           {displayText ||
           (effectiveUserMessageContext?.taggedEntities.length ?? 0) > 0 ? (
-            <UserBubble>
+            <UserBubble tone={bubbleTone}>
               <UserMessageContextContent
                 text={displayText}
                 taggedEntities={
                   effectiveUserMessageContext?.taggedEntities ?? []
                 }
+                tone={bubbleTone}
               />
             </UserBubble>
           ) : null}
@@ -1950,6 +2033,11 @@ function ChatMessage({
           {displayText && (
             <MessageActions>
               <CopyButton text={displayText} />
+              {isTeammateMessage && teamAuthor ? (
+                <span className="text-muted-foreground font-mono text-xs">
+                  ·&nbsp;{teamAuthor.name} · {formatRoleLabel(teamAuthor.role)}
+                </span>
+              ) : null}
             </MessageActions>
           )}
         </MessageContent>
@@ -2158,6 +2246,11 @@ interface ChatHeaderProps {
   isBusy?: boolean;
   /** Setup-route draft actions (Reset / Delete draft) — header far-right. */
   setupDraftMenu?: React.ReactNode;
+  /** Multi-user thread participants (shown subtly when 2+ teammates share a thread). */
+  threadParticipants?: Array<{ name: string; avatarUrl?: string }>;
+  /** Shared workspace thread visibility control (private vs shared). */
+  threadVisibility?: ThreadVisibility;
+  onToggleThreadVisibility?: () => void;
 }
 
 function ChatHeader({
@@ -2173,6 +2266,9 @@ function ChatHeader({
   dmPlatform,
   isBusy = false,
   setupDraftMenu,
+  threadParticipants,
+  threadVisibility,
+  onToggleThreadVisibility,
 }: ChatHeaderProps) {
   const showButtons = onHistoryClick !== undefined;
   const setupIncomplete = !isSetupComplete;
@@ -2180,6 +2276,11 @@ function ChatHeader({
   const newThreadDisabled = historyDisabled || prospectArchived;
   const resolvedDmPlatform = dmPlatform === "linkedin" ? "linkedin" : "twitter";
   const showRightActions = showButtons || Boolean(setupDraftMenu);
+  const hasHeaderMenu = Boolean(
+    onViewProfile ||
+    (onOpenDmPanel && dmEligibility) ||
+    onToggleThreadVisibility
+  );
 
   return (
     <header className="bg-background sticky top-0 right-0 left-0 z-10 flex h-10 shrink-0 items-center justify-between border-b px-4 py-2">
@@ -2197,16 +2298,33 @@ function ChatHeader({
         )}
         <h1 className="text-sm font-medium">{AGENT_DISPLAY_NAME}</h1>
       </div>
-      {showRightActions ? (
-        <div className="flex items-center gap-1">
+      {showRightActions ||
+      (threadParticipants && threadParticipants.length > 1) ? (
+        <div className="flex items-center gap-1.5">
+          {threadParticipants && threadParticipants.length > 1 ? (
+            <button
+              type="button"
+              onClick={() => setShareDialogOpen(true)}
+              className="focus-visible:ring-ring inline-flex rounded-full focus-visible:ring-2 focus-visible:outline-hidden"
+              aria-label={`${threadParticipants.length} people in this thread`}
+            >
+              <AvatarStack
+                size="sm"
+                maxVisible={3}
+                className="-space-x-1"
+                participants={threadParticipants}
+              />
+            </button>
+          ) : null}
           {showButtons ? (
             <>
               <Button
                 variant="ghost"
-                size="xs"
+                size="xsIcon"
                 onClick={onHistoryClick}
                 type="button"
                 disabled={historyDisabled}
+                aria-label="History"
                 title={
                   !threadActionsReady
                     ? "Loading workspace"
@@ -2216,7 +2334,6 @@ function ChatHeader({
                 }
               >
                 <SearchActivityIcon className="fill-current" />
-                History
               </Button>
               {onNewThread && (
                 <Button
@@ -2239,7 +2356,7 @@ function ChatHeader({
                   New
                 </Button>
               )}
-              {onViewProfile || (onOpenDmPanel && dmEligibility) ? (
+              {hasHeaderMenu ? (
                 isBusy ? (
                   <Button
                     variant="outline"
@@ -2263,6 +2380,21 @@ function ChatHeader({
                     <DropdownMenuContent align="end">
                       <DropdownMenuLabel>↳ Menu</DropdownMenuLabel>
                       <DropdownMenuSeparator />
+                      {onToggleThreadVisibility && threadVisibility ? (
+                        <DropdownMenuItem onClick={onToggleThreadVisibility}>
+                          {threadVisibility === "shared" ? (
+                            <>
+                              <LockIcon className="fill-current" aria-hidden />
+                              Make thread private
+                            </>
+                          ) : (
+                            <>
+                              <GlobeIcon className="fill-current" aria-hidden />
+                              Share with workspace
+                            </>
+                          )}
+                        </DropdownMenuItem>
+                      ) : null}
                       {onViewProfile && (
                         <DropdownMenuItem onClick={() => onViewProfile()}>
                           <PersonIcon className="fill-current" aria-hidden />
@@ -3598,8 +3730,84 @@ export function AgentChat({
   }, [effectiveThreadId, onEffectiveThreadIdChange]);
 
   // Get user display info from WorkOS auth
-  const userDisplayImage = authUser?.profilePictureUrl;
-  const userDisplayName = authUser?.firstName || authUser?.email || "User";
+  const collaboration = useCollaborationPrototype();
+  const userDisplayImage =
+    collaboration.active && collaboration.currentMember?.avatarUrl
+      ? collaboration.currentMember.avatarUrl
+      : authUser?.profilePictureUrl;
+  const userDisplayName =
+    collaboration.active && collaboration.currentMember
+      ? collaboration.currentMember.name
+      : authUser?.firstName || authUser?.email || "User";
+  const activeThreadVisibility = useMemo<ThreadVisibility | undefined>(() => {
+    if (
+      !collaboration.active ||
+      !collaboration.isShared ||
+      !effectiveThreadId ||
+      isSetupRoute
+    ) {
+      return undefined;
+    }
+    return getEffectiveThreadVisibility(
+      effectiveThreadId,
+      collaboration.state,
+      collaboration.teamThreads
+    );
+  }, [
+    collaboration.active,
+    collaboration.isShared,
+    collaboration.state,
+    collaboration.teamThreads,
+    effectiveThreadId,
+    isSetupRoute,
+  ]);
+  const isCollabViewer =
+    collaboration.active && collaboration.currentMember?.role === "viewer";
+  const activeThreadParticipants = useMemo(() => {
+    if (
+      !collaboration.active ||
+      !collaboration.isShared ||
+      !effectiveThreadId ||
+      activeThreadVisibility !== "shared"
+    ) {
+      return undefined;
+    }
+    const participantIds = collaboration.teamThreads[effectiveThreadId];
+    if (!participantIds || participantIds.length <= 1) {
+      return collaboration.state.members.map((member) => ({
+        name: member.name,
+        avatarUrl: member.avatarUrl,
+      }));
+    }
+    return participantIds
+      .map((id) =>
+        collaboration.state.members.find((member) => member.id === id)
+      )
+      .filter((member): member is NonNullable<typeof member> => Boolean(member))
+      .map((member) => ({ name: member.name, avatarUrl: member.avatarUrl }));
+  }, [
+    activeThreadVisibility,
+    collaboration.active,
+    collaboration.isShared,
+    collaboration.state.members,
+    collaboration.teamThreads,
+    effectiveThreadId,
+  ]);
+  const handleToggleActiveThreadVisibility = useCallback(() => {
+    if (!effectiveThreadId || !activeThreadVisibility) return;
+    const next: ThreadVisibility =
+      activeThreadVisibility === "shared" ? "private" : "shared";
+    setThreadVisibility(effectiveThreadId, next);
+    toast.success(
+      next === "shared"
+        ? "Thread shared with workspace"
+        : "Thread is now private to you"
+    );
+  }, [activeThreadVisibility, effectiveThreadId]);
+  const firstTeamThreadId =
+    collaboration.active && collaboration.isShared && !isSetupRoute
+      ? getFirstTeamThreadId()
+      : null;
   const composerDisplayAttachments = useMemo(
     () => [
       ...chatAttachments.map((attachment) => ({
@@ -3754,9 +3962,15 @@ export function AgentChat({
                 ? `Tell me what to change about these ${getWorkspaceUseCase(setupSessionForInlineCard.useCaseKey).entityPlural.toLowerCase()}…`
                 : isSetupRoute && setupSessionLocksComposer
                   ? "Chat is locked during this setup step."
-                  : displayMessages.length > 0
-                    ? "Type here..."
-                    : emptyPromptPlaceholder
+                  : activeThreadVisibility === "shared"
+                    ? isCollabViewer
+                      ? "Comment for the team, or ask @Agent a question..."
+                      : "Message team, or tag @Agent..."
+                    : isCollabViewer
+                      ? "Ask @Agent a question (view-only)..."
+                      : displayMessages.length > 0
+                        ? "Type here..."
+                        : emptyPromptPlaceholder
           }
           maxLength={10000}
           characterCountMode="raw"
@@ -3904,6 +4118,13 @@ export function AgentChat({
         prospectArchived={Boolean(prospectId) && prospectArchived}
         isBusy={isLoading}
         setupDraftMenu={setupDraftMenu}
+        threadParticipants={activeThreadParticipants}
+        threadVisibility={activeThreadVisibility}
+        onToggleThreadVisibility={
+          activeThreadVisibility && !isCollabViewer
+            ? handleToggleActiveThreadVisibility
+            : undefined
+        }
       />
 
       <div className="flex min-h-0 flex-1 flex-col">
@@ -3962,6 +4183,13 @@ export function AgentChat({
                             threadId={effectiveThreadId ?? undefined}
                             userImage={userDisplayImage ?? undefined}
                             userName={userDisplayName}
+                            teamAuthor={
+                              collaboration.active && collaboration.isShared
+                                ? (collaboration.threadAuthors[message.id] ??
+                                  null)
+                                : null
+                            }
+                            currentMemberId={collaboration.currentMember?.id}
                             threadModelName={threadModelName}
                             onOpenPanelFromCard={onOpenPanelFromCard}
                             onOpenPlanPanel={onOpenPlanPanel}
@@ -4087,6 +4315,32 @@ export function AgentChat({
                           }
                         >
                           {composerContent}
+                          {firstTeamThreadId ? (
+                            <div className="mt-3 flex justify-center">
+                              <Link
+                                href={`/agent?threadId=${encodeURIComponent(firstTeamThreadId)}`}
+                                className="text-muted-foreground hover:text-foreground inline-flex items-center gap-2 rounded-md px-2.5 py-1.5 text-xs transition-colors"
+                              >
+                                <AvatarStack
+                                  size="sm"
+                                  maxVisible={3}
+                                  className="-space-x-1"
+                                  participants={collaboration.state.members.map(
+                                    (member) => ({
+                                      name: member.name,
+                                      avatarUrl: member.avatarUrl,
+                                    })
+                                  )}
+                                />
+                                <span>
+                                  Open team thread with{" "}
+                                  {collaboration.state.members
+                                    .map((member) => member.name.split(" ")[0])
+                                    .join(", ")}
+                                </span>
+                              </Link>
+                            </div>
+                          ) : null}
                         </AgentWorkspaceEmptyState>
                       </MessageScrollerItem>
                     )

@@ -13,6 +13,13 @@ import {
   DmComposer,
   DmComposerFrame,
 } from "@/features/composer/ui/components/DmComposer";
+import { useDmCollaborationAccount } from "@/features/collaboration/lib/useDmCollaborationAccount";
+import { queueApprovalDraft } from "@/features/collaboration/lib/store";
+import {
+  DmAccountBar,
+  DmPrivateConversationNotice,
+  DmViewerReadOnlyBar,
+} from "@/features/collaboration/ui";
 import { DmConversationHeader } from "./DmConversationHeader";
 import { mergeXChatConversationMessages } from "../../lib/xChatConversationMessages";
 import { getOutboundMessageMediaMetadata } from "../../lib/outboundMessageOperations";
@@ -715,6 +722,15 @@ export function XConversationPanel({
       (taskApprovalUi.submitBlockedByPlan &&
         !taskApprovalUi.planCanBeApproved));
 
+  const dmCollab = useDmCollaborationAccount("twitter");
+  const [collabResetCounter, setCollabResetCounter] = React.useState(0);
+  const isCollabApprovalSend =
+    dmCollab.active && dmCollab.sendBehavior.kind === "approval_required";
+  const showDmAccountHeader =
+    dmCollab.active &&
+    (dmCollab.platformAccounts.length > 1 ||
+      dmCollab.sendBehavior.kind === "approval_required");
+
   const handleSend = React.useCallback(
     async (
       content: SerializedEditorState,
@@ -1231,7 +1247,15 @@ export function XConversationPanel({
                 "hidden"
             )}
           />
-          {loading || (data && isInitialXChatCheck) ? (
+          {dmCollab.conversationPrivacy.hidden ? (
+            <DmPrivateConversationNotice
+              ownerName={
+                dmCollab.conversationPrivacy.privateOwnerName ??
+                "the account owner"
+              }
+              platform="twitter"
+            />
+          ) : loading || (data && isInitialXChatCheck) ? (
             <div
               role="status"
               aria-label="Loading X/Twitter conversation"
@@ -1378,124 +1402,198 @@ export function XConversationPanel({
             )
           ) : null}
 
-          {data && !shouldGateConversation ? (
+          {data &&
+          !shouldGateConversation &&
+          !dmCollab.conversationPrivacy.hidden ? (
             <DmComposerFrame>
-              {replyingTo ? (
-                <div className="mb-2">
-                  <ConversationComposerReplyTarget
-                    quote={{
-                      id: replyingTo.id,
-                      text: replyingTo.text,
-                      direction: replyingTo.direction,
-                      senderName:
-                        replyingTo.direction === "sent"
-                          ? "You"
-                          : data.prospect.displayName,
-                      attachmentType: replyingTo.attachments?.[0]?.type,
-                      attachments: replyingTo.attachments,
-                      sharedPost: replyingTo.sharedPost,
+              {dmCollab.isViewer ? (
+                <DmViewerReadOnlyBar />
+              ) : (
+                <>
+                  {replyingTo ? (
+                    <div className="mb-2">
+                      <ConversationComposerReplyTarget
+                        quote={{
+                          id: replyingTo.id,
+                          text: replyingTo.text,
+                          direction: replyingTo.direction,
+                          senderName:
+                            replyingTo.direction === "sent"
+                              ? "You"
+                              : data.prospect.displayName,
+                          attachmentType: replyingTo.attachments?.[0]?.type,
+                          attachments: replyingTo.attachments,
+                          sharedPost: replyingTo.sharedPost,
+                        }}
+                        participantName={data.prospect.displayName}
+                        onDismiss={() => setReplyingTo(null)}
+                      />
+                    </div>
+                  ) : null}
+                  {visiblePanelDraftAttachments?.length ? (
+                    <div className="mb-3 grid gap-2">
+                      {visiblePanelDraftAttachments.map(
+                        (attachment: XDmAttachmentSummary, index: number) => (
+                          <div
+                            key={`${attachment.url ?? "draft-attachment"}-${index}`}
+                            className="bg-muted/30 border-border overflow-hidden rounded-2xl border"
+                          >
+                            {attachment.previewUrl || attachment.url ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={attachment.previewUrl ?? attachment.url}
+                                alt={
+                                  attachment.altText ?? "Draft DM attachment"
+                                }
+                                className="block h-auto w-full object-cover"
+                              />
+                            ) : null}
+                          </div>
+                        )
+                      )}
+                    </div>
+                  ) : null}
+                  <DmComposer
+                    key={`x-dm-composer:${prospectId}:${composerResetKey}:${collabResetCounter}`}
+                    headerSlot={
+                      showDmAccountHeader ? (
+                        <DmAccountBar
+                          accounts={dmCollab.platformAccounts}
+                          selectedAccountId={dmCollab.selectedAccount?.id}
+                          onSelectAccount={dmCollab.setSelectedAccountId}
+                          currentMember={dmCollab.currentMember}
+                          members={dmCollab.members}
+                        />
+                      ) : undefined
+                    }
+                    currentUser={currentUser}
+                    initialContent={buildSerializedTextState(currentDraftText)}
+                    initialMediaUploads={initialMediaUploads}
+                    maxLength={X_DM_TEXT_MAX}
+                    submitButtonText={
+                      isCollabApprovalSend
+                        ? "Request"
+                        : isTaskApprovalComposer
+                          ? taskApprovalUi.submitButtonText
+                          : "Send"
+                    }
+                    submitButtonVariant={
+                      isTaskApprovalComposer || isCollabApprovalSend
+                        ? "text"
+                        : "icon"
+                    }
+                    submitOnEnter={!isTaskApprovalComposer}
+                    submitMode={
+                      isTaskApprovalComposer ? "confirmed" : "optimistic"
+                    }
+                    deferMediaUpload={isXChatUnlocked}
+                    allowedMediaKinds={["image", "gif", "video"]}
+                    voiceNotePlatform={
+                      isXChatUnlocked && !isTaskApprovalComposer
+                        ? "twitter"
+                        : undefined
+                    }
+                    maxAttachments={1}
+                    disabled={shouldDisableComposer}
+                    submitDisabled={shouldDisableTaskSubmit}
+                    toolbarConfig={{
+                      showBold: false,
+                      showItalic: false,
+                      showEmoji: true,
+                      showMedia: true,
                     }}
-                    participantName={data.prospect.displayName}
-                    onDismiss={() => setReplyingTo(null)}
+                    inlineAutocompleteContext={{
+                      surfaceLabel: "x_dm_composer",
+                      platform: "twitter",
+                      prospectId,
+                      maxLength: X_DM_TEXT_MAX,
+                      characterCountMode: "raw",
+                    }}
+                    entityMentions={{
+                      prospectId,
+                      attachmentDestination: {
+                        platform: "twitter",
+                        surface: "dm",
+                      },
+                      remoteAllowedKinds: isXChatUnlocked
+                        ? ["prospect", "post"]
+                        : ["prospect", "post", "attachment"],
+                      personTextMode: "handle",
+                    }}
+                    onContentChange={(content) => {
+                      setLocalDraftState({
+                        sourceKey: draftSourceKey,
+                        serverValue: serverDraft,
+                        text: extractTextFromEditorState(content).trim(),
+                      });
+                    }}
+                    onEditorBlur={() => {
+                      void draftSync.flushNow();
+                    }}
+                    onSubmit={(
+                      content,
+                      mediaUrls,
+                      mediaDescriptions,
+                      mediaKinds,
+                      mediaUploads
+                    ) => {
+                      if (
+                        isCollabApprovalSend &&
+                        dmCollab.selectedAccount &&
+                        dmCollab.sendBehavior.kind === "approval_required"
+                      ) {
+                        const text = extractTextFromEditorState(content).trim();
+                        if (!text) return;
+                        queueApprovalDraft({
+                          prospectId,
+                          prospectName:
+                            data?.prospect.displayName ?? "Prospect",
+                          prospectHandle: data?.prospect.username
+                            ? `@${data.prospect.username}`
+                            : "@prospect",
+                          prospectAvatarUrl: data?.prospect.avatarUrl,
+                          platform: "twitter",
+                          accountId: dmCollab.selectedAccount.id,
+                          message: text,
+                        });
+                        setCollabResetCounter((current) => current + 1);
+                        toast.success(
+                          `Sent to ${dmCollab.sendBehavior.approverName} for approval`,
+                          {
+                            action: {
+                              label: "View",
+                              onClick: () => router.push("/notifications"),
+                            },
+                          }
+                        );
+                        return;
+                      }
+                      return handleSend(
+                        content,
+                        mediaUrls,
+                        mediaDescriptions,
+                        mediaKinds,
+                        mediaUploads
+                      );
+                    }}
+                    beforeCounterSlot={draftStatusSlot}
+                    submitToolbarStart={
+                      !isTaskBacked && isPendingApproval ? (
+                        <>
+                          <Button
+                            variant="ghost"
+                            size="xs"
+                            type="button"
+                            onClick={handleCancelDraft}
+                          >
+                            Cancel
+                          </Button>
+                        </>
+                      ) : undefined
+                    }
                   />
-                </div>
-              ) : null}
-              {visiblePanelDraftAttachments?.length ? (
-                <div className="mb-3 grid gap-2">
-                  {visiblePanelDraftAttachments.map(
-                    (attachment: XDmAttachmentSummary, index: number) => (
-                      <div
-                        key={`${attachment.url ?? "draft-attachment"}-${index}`}
-                        className="bg-muted/30 border-border overflow-hidden rounded-2xl border"
-                      >
-                        {attachment.previewUrl || attachment.url ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={attachment.previewUrl ?? attachment.url}
-                            alt={attachment.altText ?? "Draft DM attachment"}
-                            className="block h-auto w-full object-cover"
-                          />
-                        ) : null}
-                      </div>
-                    )
-                  )}
-                </div>
-              ) : null}
-              <DmComposer
-                key={`x-dm-composer:${prospectId}:${composerResetKey}`}
-                currentUser={currentUser}
-                initialContent={buildSerializedTextState(currentDraftText)}
-                initialMediaUploads={initialMediaUploads}
-                maxLength={X_DM_TEXT_MAX}
-                submitButtonText={
-                  isTaskApprovalComposer
-                    ? taskApprovalUi.submitButtonText
-                    : "Send"
-                }
-                submitButtonVariant={isTaskApprovalComposer ? "text" : "icon"}
-                submitOnEnter={!isTaskApprovalComposer}
-                submitMode={isTaskApprovalComposer ? "confirmed" : "optimistic"}
-                deferMediaUpload={isXChatUnlocked}
-                allowedMediaKinds={["image", "gif", "video"]}
-                voiceNotePlatform={
-                  isXChatUnlocked && !isTaskApprovalComposer
-                    ? "twitter"
-                    : undefined
-                }
-                maxAttachments={1}
-                disabled={shouldDisableComposer}
-                submitDisabled={shouldDisableTaskSubmit}
-                toolbarConfig={{
-                  showBold: false,
-                  showItalic: false,
-                  showEmoji: true,
-                  showMedia: true,
-                }}
-                inlineAutocompleteContext={{
-                  surfaceLabel: "x_dm_composer",
-                  platform: "twitter",
-                  prospectId,
-                  maxLength: X_DM_TEXT_MAX,
-                  characterCountMode: "raw",
-                }}
-                entityMentions={{
-                  prospectId,
-                  attachmentDestination: {
-                    platform: "twitter",
-                    surface: "dm",
-                  },
-                  remoteAllowedKinds: isXChatUnlocked
-                    ? ["prospect", "post"]
-                    : ["prospect", "post", "attachment"],
-                  personTextMode: "handle",
-                }}
-                onContentChange={(content) => {
-                  setLocalDraftState({
-                    sourceKey: draftSourceKey,
-                    serverValue: serverDraft,
-                    text: extractTextFromEditorState(content).trim(),
-                  });
-                }}
-                onEditorBlur={() => {
-                  void draftSync.flushNow();
-                }}
-                onSubmit={handleSend}
-                beforeCounterSlot={draftStatusSlot}
-                submitToolbarStart={
-                  !isTaskBacked && isPendingApproval ? (
-                    <>
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        type="button"
-                        onClick={handleCancelDraft}
-                      >
-                        Cancel
-                      </Button>
-                    </>
-                  ) : undefined
-                }
-              />
+                </>
+              )}
             </DmComposerFrame>
           ) : null}
         </div>

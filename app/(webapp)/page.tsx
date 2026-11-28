@@ -55,6 +55,7 @@ import {
 } from "@/features/prospects/hooks/useProspectListSearch";
 import { useProspectListFilters } from "@/features/prospects/hooks/useProspectListFilters";
 import { useProspectListSort } from "@/features/prospects/hooks/useProspectListSort";
+import { useCollaborationPrototype } from "@/features/collaboration/lib/store";
 import { cn } from "@/shared/lib/utils";
 import { useIsMobile } from "@/shared/ui/hooks/useMobile";
 import {
@@ -736,7 +737,7 @@ export default function ProspectsPage() {
   ]);
 
   const {
-    displayProspects,
+    displayProspects: rawDisplayProspects,
     markSearchResultOpened,
     paginationResultCount,
     isSearchLoading,
@@ -759,6 +760,40 @@ export default function ProspectsPage() {
     browseStatus: currentTabStatus,
     onBrowseLoadMore: browseLoadMore,
   });
+
+  const collaboration = useCollaborationPrototype();
+  const displayProspects = useMemo(() => {
+    const assigneeFilter = appliedFilters.assignee ?? "anyone";
+    if (
+      !collaboration.active ||
+      !collaboration.isShared ||
+      assigneeFilter === "anyone"
+    ) {
+      return rawDisplayProspects;
+    }
+
+    return rawDisplayProspects.filter((prospect) => {
+      const entries =
+        collaboration.state.prospectAssignees[String(prospect.prospectId)] ??
+        [];
+      if (assigneeFilter === "unassigned") {
+        return entries.length === 0;
+      }
+      if (assigneeFilter === "mine") {
+        return entries.some(
+          (entry) => entry.memberId === collaboration.currentMember?.id
+        );
+      }
+      return entries.some((entry) => entry.memberId === assigneeFilter);
+    });
+  }, [
+    appliedFilters.assignee,
+    collaboration.active,
+    collaboration.currentMember?.id,
+    collaboration.isShared,
+    collaboration.state.prospectAssignees,
+    rawDisplayProspects,
+  ]);
 
   useEffect(() => {
     let cancelled = false;

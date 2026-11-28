@@ -23,7 +23,11 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuPortal,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/shared/ui/components/DropdownMenu";
 import {
@@ -35,13 +39,19 @@ import {
   UnarchiveIcon,
   ContentCopyIcon,
   ChangeHistoryIcon,
+  CheckIcon,
   MailIcon,
+  PersonIcon,
   XChatIcon,
 } from "@/shared/ui/components/icons";
 import { toast } from "sonner";
 import type { Id, Doc } from "@/convex/_generated/dataModel";
 import { getProspectStatusMenuOptions } from "@/features/prospects/lib/statusMenuOptions";
 import { useActiveUseCaseLabels } from "@/shared/hooks";
+import {
+  toggleProspectAssignee,
+  useCollaborationPrototype,
+} from "@/features/collaboration/lib/store";
 
 import type { WorkspaceUseCaseKey } from "@/shared/lib/workspaceUseCases";
 
@@ -133,6 +143,9 @@ export function ProspectProfileHeader({
   const isOnboardingPreview = mode === "onboarding_preview";
   const isPreviewMode = mode !== "default";
   const isInlineCard = surface === "inline_card";
+  const collaboration = useCollaborationPrototype();
+  const isCollabViewer =
+    collaboration.active && collaboration.currentMember?.role === "viewer";
   const dmState = useProspectDmState(prospectId, {
     enabled: menuOpen && !isPreviewMode,
     platform,
@@ -339,37 +352,99 @@ export function ProspectProfileHeader({
             <DropdownMenuSeparator />
 
             {/* Status options - exclude current status */}
-            {statusOptions
-              .filter((opt) => opt.value !== status)
-              .map((opt) => (
-                <DropdownMenuItem
-                  key={opt.value}
-                  disabled={
-                    isOnboardingPreview ||
-                    (mode === "ui_preview" && !preview?.onStatusChange) ||
-                    status === "archived"
-                  }
-                  title={
-                    status === "archived"
-                      ? "Unarchive to change status"
-                      : undefined
-                  }
-                  onClick={() => handleStatusChange(opt.value)}
-                >
-                  {opt.icon}
-                  {opt.label}
-                </DropdownMenuItem>
-              ))}
+            {!isCollabViewer ? (
+              <>
+                {statusOptions
+                  .filter((opt) => opt.value !== status)
+                  .map((opt) => (
+                    <DropdownMenuItem
+                      key={opt.value}
+                      disabled={
+                        isOnboardingPreview ||
+                        (mode === "ui_preview" && !preview?.onStatusChange) ||
+                        status === "archived"
+                      }
+                      title={
+                        status === "archived"
+                          ? "Unarchive to change status"
+                          : undefined
+                      }
+                      onClick={() => handleStatusChange(opt.value)}
+                    >
+                      {opt.icon}
+                      {opt.label}
+                    </DropdownMenuItem>
+                  ))}
 
-            <DropdownMenuSeparator />
+                <DropdownMenuSeparator />
+              </>
+            ) : null}
 
-            {/* Share profile */}
+            {/* Share & Assign */}
             {!isPreviewMode || preview?.onShareProfile ? (
               <>
                 <DropdownMenuItem onClick={handleShareProfile}>
                   <IosShareIcon className="fill-current" />
                   Share profile
                 </DropdownMenuItem>
+                {collaboration.active &&
+                collaboration.isShared &&
+                !isCollabViewer &&
+                prospectId ? (
+                  <DropdownMenuSub>
+                    <DropdownMenuSubTrigger>
+                      <PersonIcon className="fill-current" aria-hidden />
+                      Assign
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuPortal>
+                      <DropdownMenuSubContent>
+                        <DropdownMenuLabel>↳ Menu</DropdownMenuLabel>
+                        <DropdownMenuSeparator />
+                        {collaboration.state.members.map((member) => {
+                          const isAssigned = (
+                            collaboration.state.prospectAssignees[prospectId] ??
+                            []
+                          ).some((entry) => entry.memberId === member.id);
+                          return (
+                            <DropdownMenuItem
+                              key={member.id}
+                              onSelect={(event) => {
+                                event.preventDefault();
+                                toggleProspectAssignee(prospectId, member.id);
+                                toast.success(
+                                  isAssigned
+                                    ? `Removed ${member.name}`
+                                    : `Assigned ${member.name}`
+                                );
+                              }}
+                            >
+                              <Avatar className="size-4 shrink-0">
+                                {member.avatarUrl ? (
+                                  <AvatarImage
+                                    src={member.avatarUrl}
+                                    alt={member.name}
+                                  />
+                                ) : null}
+                                <AvatarFallback className="text-[8px]">
+                                  {member.name.charAt(0).toUpperCase()}
+                                </AvatarFallback>
+                              </Avatar>
+                              <span className="min-w-0 flex-1 truncate">
+                                {member.name}
+                              </span>
+                              {isAssigned ? (
+                                <CheckIcon
+                                  className="ml-auto size-3.5 shrink-0 fill-current"
+                                  aria-hidden
+                                />
+                              ) : null}
+                            </DropdownMenuItem>
+                          );
+                        })}
+                      </DropdownMenuSubContent>
+                    </DropdownMenuPortal>
+                  </DropdownMenuSub>
+                ) : null}
 
                 <DropdownMenuSeparator />
               </>
@@ -423,7 +498,7 @@ export function ProspectProfileHeader({
             </DropdownMenuItem>
 
             {/* Archive / Unarchive */}
-            {status !== "archived" ? (
+            {!isCollabViewer && status !== "archived" ? (
               <>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
@@ -437,7 +512,7 @@ export function ProspectProfileHeader({
                   Archive
                 </DropdownMenuItem>
               </>
-            ) : (
+            ) : !isCollabViewer ? (
               <>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
@@ -451,7 +526,7 @@ export function ProspectProfileHeader({
                   Unarchive
                 </DropdownMenuItem>
               </>
-            )}
+            ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>

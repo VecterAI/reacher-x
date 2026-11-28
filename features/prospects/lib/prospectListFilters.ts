@@ -17,12 +17,19 @@ export interface ProspectListCustomDateRange {
   to?: Date;
 }
 
+export type ProspectListAssigneeFilter =
+  | "anyone"
+  | "unassigned"
+  | "mine"
+  | string;
+
 export interface ProspectListFilters {
   fitScoreRange: [number, number];
   datePreset: ProspectListDatePreset;
   customDateRange?: ProspectListCustomDateRange;
   prospectType: ProspectListProspectType;
   platform: ProspectListPlatform;
+  assignee?: ProspectListAssigneeFilter;
 }
 
 export interface ProspectListFilterArgs {
@@ -52,6 +59,7 @@ export function cloneProspectListFilters(
       : undefined,
     prospectType: filters.prospectType,
     platform: filters.platform,
+    assignee: filters.assignee ?? "anyone",
   };
 }
 
@@ -64,6 +72,7 @@ export function createDefaultProspectListFilters(
     customDateRange: undefined,
     prospectType: "both",
     platform: "all",
+    assignee: "anyone",
   };
 }
 
@@ -90,7 +99,8 @@ export function areProspectListFiltersEqual(
     areDatesEqual(left.customDateRange?.from, right.customDateRange?.from) &&
     areDatesEqual(left.customDateRange?.to, right.customDateRange?.to) &&
     left.prospectType === right.prospectType &&
-    left.platform === right.platform
+    left.platform === right.platform &&
+    (left.assignee ?? "anyone") === (right.assignee ?? "anyone")
   );
 }
 
@@ -131,6 +141,10 @@ export function getProspectListActiveFilterCount(
   }
 
   if (filters.platform !== defaults.platform) {
+    count += 1;
+  }
+
+  if ((filters.assignee ?? "anyone") !== (defaults.assignee ?? "anyone")) {
     count += 1;
   }
 
@@ -197,6 +211,14 @@ export function getProspectListFilterSummaryTokens(
     tokens.push("X");
   } else if (filters.platform === "linkedin") {
     tokens.push("LinkedIn");
+  }
+
+  if (filters.assignee === "unassigned") {
+    tokens.push("Unassigned");
+  } else if (filters.assignee === "mine") {
+    tokens.push("Mine");
+  } else if (filters.assignee && filters.assignee !== "anyone") {
+    tokens.push("Assigned");
   }
 
   return tokens;

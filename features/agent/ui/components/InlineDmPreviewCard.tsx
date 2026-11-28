@@ -46,6 +46,7 @@ import {
   useXChatBrowserSessionState,
 } from "@/features/agent/lib/xChatBrowserSession";
 import { toXChatConversationMessages } from "@/features/prospects/lib/xChatConversationMessages";
+import { useCollaborationPrototype } from "@/features/collaboration/lib/store";
 
 export interface InlineDmPreviewCardProps {
   platform?: "twitter" | "linkedin";
@@ -64,6 +65,9 @@ export function InlineDmPreviewCard({
 }: InlineDmPreviewCardProps) {
   const router = useRouter();
   const { currentUser } = useViewerXComposerIdentity();
+  const collaboration = useCollaborationPrototype();
+  const isCollabViewer =
+    collaboration.active && collaboration.currentMember?.role === "viewer";
   const isLinkedIn = platform === "linkedin";
   const twitterPanel = useProspectDmPanel({
     prospectId,
@@ -440,25 +444,33 @@ export function InlineDmPreviewCard({
         }
         trailing={
           <>
-            {isPendingApproval ? (
-              <Button variant="ghost" size="xs" onClick={handleCancel}>
-                Cancel
-              </Button>
-            ) : null}
-            {isPendingApproval ? (
-              <Button
-                size="xs"
-                onClick={handleSend}
-                disabled={!data.eligibility.enabled}
-              >
-                Send
-              </Button>
-            ) : null}
-            {isSendingActionRequest ? (
-              <Button size="xs" disabled>
-                Sending...
-              </Button>
-            ) : null}
+            {isCollabViewer ? (
+              <span className="text-muted-foreground text-xs">
+                {isPendingApproval ? "Waiting for owner" : "View only"}
+              </span>
+            ) : (
+              <>
+                {isPendingApproval ? (
+                  <Button variant="ghost" size="xs" onClick={handleCancel}>
+                    Cancel
+                  </Button>
+                ) : null}
+                {isPendingApproval ? (
+                  <Button
+                    size="xs"
+                    onClick={handleSend}
+                    disabled={!data.eligibility.enabled}
+                  >
+                    Send
+                  </Button>
+                ) : null}
+                {isSendingActionRequest ? (
+                  <Button size="xs" disabled>
+                    Sending...
+                  </Button>
+                ) : null}
+              </>
+            )}
             <Button variant="outline" size="xsIcon" onClick={onOpenPanel}>
               <OpenInNewIcon className="fill-current" />
             </Button>

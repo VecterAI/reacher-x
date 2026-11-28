@@ -25,6 +25,7 @@ import {
 import { Separator } from "@/shared/ui/components/Separator";
 
 import { useProspectListFitScoreHistogram } from "../../hooks/useProspectListFitScoreHistogram";
+import { useCollaborationPrototype } from "@/features/collaboration/lib/store";
 import {
   getProspectListFilterArgs,
   getProspectListFilterSummaryTokens,
@@ -88,6 +89,8 @@ export function ProspectListFilterPanel({
   const helperId = "prospect-list-match-score-helper";
   const { entityPlural } = useActiveUseCaseLabels();
   const entityPluralLower = entityPlural.toLowerCase();
+  const collaboration = useCollaborationPrototype();
+  const showAssigneeFilter = collaboration.active && collaboration.isShared;
   const summaryTokens = useMemo(
     () => getProspectListFilterSummaryTokens(draftFilters, defaultFilters),
     [defaultFilters, draftFilters]
@@ -193,6 +196,16 @@ export function ProspectListFilterPanel({
       updateDraftFilters({
         ...draftFilters,
         platform: value as ProspectListFilters["platform"],
+      });
+    },
+    [draftFilters, updateDraftFilters]
+  );
+
+  const handleAssigneeChange = useCallback(
+    (value: string) => {
+      updateDraftFilters({
+        ...draftFilters,
+        assignee: value,
       });
     },
     [draftFilters, updateDraftFilters]
@@ -341,6 +354,38 @@ export function ProspectListFilterPanel({
                 </SelectContent>
               </Select>
             </Section>
+
+            {showAssigneeFilter ? (
+              <>
+                <SectionDivider />
+                <Section
+                  title="Assigned"
+                  description={`Focus on unclaimed ${entityPluralLower} or people your team is already working on.`}
+                >
+                  <Select
+                    value={draftFilters.assignee ?? "anyone"}
+                    onValueChange={handleAssigneeChange}
+                  >
+                    <SelectTrigger
+                      size="default"
+                      className="[&>span]:justify-start [&>span]:text-left"
+                    >
+                      <SelectValue placeholder="Anyone" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="anyone">Anyone</SelectItem>
+                      <SelectItem value="unassigned">Unassigned</SelectItem>
+                      <SelectItem value="mine">Assigned to me</SelectItem>
+                      {collaboration.state.members.map((member) => (
+                        <SelectItem key={member.id} value={member.id}>
+                          {member.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Section>
+              </>
+            ) : null}
           </PageContent>
         </ScrollArea>
       </PageLayout>

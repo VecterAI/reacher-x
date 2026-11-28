@@ -33,6 +33,7 @@ import { getDemoSetupScenario } from "./scenarios/setupHelpers";
 import { lockXChatInBrowser } from "./demoXChatBrowserSession";
 import { installVoiceSample } from "./voiceSample";
 import { installDemoHistory } from "./demoHistoryHelpers";
+import { setCollaborationPrototypeEnabled } from "@/features/collaboration/lib/store";
 
 const auth = {
   isLoading: false,
@@ -48,7 +49,13 @@ export function AppEnvironment({ children }: { children: ReactNode }) {
   const search = useSearchParams();
   const [animationActive, setAnimationActive] = useState(false);
   useEffect(() => {
-    if (window.parent === window) setAnimationActive(true);
+    if (window.parent === window) {
+      setAnimationActive(true);
+      setCollaborationPrototypeEnabled(true);
+    }
+    return () => {
+      setCollaborationPrototypeEnabled(false);
+    };
   }, []);
   const [theme, setTheme] = useState<"light" | "dark">();
   const [scenario] = useState(() => {

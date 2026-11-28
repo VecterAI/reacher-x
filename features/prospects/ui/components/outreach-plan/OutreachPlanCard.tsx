@@ -105,6 +105,12 @@ export interface OutreachPlanCardProps {
   onTaskClick?: () => void;
   /** Disables plan actions (edit, approve, pause, resume, task actions). */
   actionsDisabled?: boolean;
+  /** Optional override for the status badge text (e.g., team approval wait). */
+  statusLabelOverride?: string;
+  /** Optional override for the primary approve/start CTA label. */
+  approveButtonLabel?: string;
+  /** Optional slot rendered above strategy for account selection or approval notes. */
+  collaborationSlot?: React.ReactNode;
   className?: string;
 }
 
@@ -210,6 +216,9 @@ export function OutreachPlanCard({
   onViewTask,
   onTaskClick,
   actionsDisabled = false,
+  statusLabelOverride,
+  approveButtonLabel,
+  collaborationSlot,
   className,
 }: OutreachPlanCardProps) {
   const defaults = getVariantDefaults(variant);
@@ -266,9 +275,11 @@ export function OutreachPlanCard({
           <div className="flex min-w-0 items-center gap-2">
             <h3 className="truncate text-base font-medium">{title}</h3>
             <Badge variant="outline" className="shrink-0 text-xs font-normal">
-              {hasWaitingManual
-                ? "Post reply on X"
-                : getOutreachPlanStatusLabel(status, canStart)}
+              {statusLabelOverride
+                ? statusLabelOverride
+                : hasWaitingManual
+                  ? "Post reply on X"
+                  : getOutreachPlanStatusLabel(status, canStart)}
             </Badge>
           </div>
 
@@ -289,7 +300,7 @@ export function OutreachPlanCard({
                     onClick={onApprove}
                     disabled={actionsDisabled}
                   >
-                    {canStart ? "Start" : "Approve"}
+                    {approveButtonLabel ?? (canStart ? "Start" : "Approve")}
                   </Button>
                 )
               )}
@@ -323,6 +334,10 @@ export function OutreachPlanCard({
           )}
         </header>
       )}
+
+      {collaborationSlot ? (
+        <div className="px-4 pb-3">{collaborationSlot}</div>
+      ) : null}
 
       {rationale && (
         <div className="px-4 pb-4">

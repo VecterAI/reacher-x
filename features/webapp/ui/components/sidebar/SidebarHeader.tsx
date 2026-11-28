@@ -18,7 +18,9 @@ import { Button } from "@/shared/ui/components/Button";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/shared/ui/components/Select";
@@ -50,6 +52,7 @@ import { buildSetupHref } from "@/shared/lib/urls/setupHref";
 import { getWorkspaceSwitchHref } from "@/shared/lib/urls/workspaceSwitchHref";
 import { logger } from "@/shared/lib/logger";
 import { SidebarHeaderSkeleton } from "./SidebarHeaderSkeleton";
+import { useCollaborationPrototype } from "@/features/collaboration/lib/store";
 
 const HIGHEST_TIER = "pro";
 const CUSTOM_LIMIT_EMAIL = "creativecoder.crco@gmail.com";
@@ -74,6 +77,10 @@ export function SidebarHeader() {
   const isCollapsed = state === "collapsed";
   const { isAuthenticated, isLoading: authLoading, workspace } = useAuth();
   const locked = useStore($onboardingLock);
+  const collaboration = useCollaborationPrototype();
+  const isCollabShared = collaboration.active && collaboration.isShared;
+  const isCollabNonOwner =
+    isCollabShared && collaboration.currentMember?.role !== "owner";
   const preferredShellContext = usePreferredShellContext();
   const preferredShellQueryArgs = usePreferredShellQueryArgs();
   const setDefaultWorkspace = useMutation(api.workspaces.setDefaultWorkspace);
@@ -394,7 +401,7 @@ export function SidebarHeader() {
         New workspace
       </Button>
     );
-  } else if (isHighestTier && !canCreateWorkspace) {
+  } else if (!isCollabNonOwner && isHighestTier && !canCreateWorkspace) {
     // Pro at limit → Get a custom plan
     topButton = (
       <Button
@@ -410,7 +417,7 @@ export function SidebarHeader() {
         Get a custom plan
       </Button>
     );
-  } else {
+  } else if (!isCollabNonOwner) {
     // Free / Base → Upgrade plan
     topButton = (
       <Button
@@ -425,6 +432,11 @@ export function SidebarHeader() {
       </Button>
     );
   }
+
+  const sharedSwitcherItems = isCollabNonOwner ? switcherItems.slice(0, 1) : [];
+  const ownSwitcherItems = isCollabNonOwner
+    ? switcherItems.slice(1)
+    : switcherItems;
 
   return (
     <SidebarHeaderBase className="gap-2">
@@ -445,15 +457,56 @@ export function SidebarHeader() {
         </SelectTrigger>
         <SelectContent footer={selectFooter}>
           {switcherItems.length > 0 ? (
-            switcherItems.map((workspaceOption: WorkspaceSwitcherItem) => (
-              <SelectItem
-                key={workspaceOption.value}
-                value={workspaceOption.value}
-                disabled={workspaceOption.locked}
-              >
-                {workspaceOption.label}
-              </SelectItem>
-            ))
+            isCollabShared ? (
+              <>
+                {sharedSwitcherItems.length > 0 ? (
+                  <SelectGroup>
+                    <SelectLabel className="text-muted-foreground text-xs font-normal">
+                      Shared with you
+                    </SelectLabel>
+                    {sharedSwitcherItems.map(
+                      (workspaceOption: WorkspaceSwitcherItem) => (
+                        <SelectItem
+                          key={workspaceOption.value}
+                          value={workspaceOption.value}
+                          disabled={workspaceOption.locked}
+                        >
+                          {workspaceOption.label}
+                        </SelectItem>
+                      )
+                    )}
+                  </SelectGroup>
+                ) : null}
+                {ownSwitcherItems.length > 0 ? (
+                  <SelectGroup>
+                    <SelectLabel className="text-muted-foreground text-xs font-normal">
+                      Yours
+                    </SelectLabel>
+                    {ownSwitcherItems.map(
+                      (workspaceOption: WorkspaceSwitcherItem) => (
+                        <SelectItem
+                          key={workspaceOption.value}
+                          value={workspaceOption.value}
+                          disabled={workspaceOption.locked}
+                        >
+                          {workspaceOption.label}
+                        </SelectItem>
+                      )
+                    )}
+                  </SelectGroup>
+                ) : null}
+              </>
+            ) : (
+              switcherItems.map((workspaceOption: WorkspaceSwitcherItem) => (
+                <SelectItem
+                  key={workspaceOption.value}
+                  value={workspaceOption.value}
+                  disabled={workspaceOption.locked}
+                >
+                  {workspaceOption.label}
+                </SelectItem>
+              ))
+            )
           ) : (
             <SelectItem value={NO_WORKSPACE_SELECT_VALUE} disabled>
               No workspace

@@ -22,6 +22,11 @@ import {
   ProspectCardMenu,
   type ProspectCardMenuActions,
 } from "./ProspectCardMenu";
+import {
+  toggleProspectAssignee,
+  useCollaborationPrototype,
+} from "@/features/collaboration/lib/store";
+import { ProspectCardAssignees } from "@/features/collaboration/ui";
 
 export type ProspectSurfaceMode =
   | "default"
@@ -73,6 +78,7 @@ export function ProspectCard({
 }: ProspectCardProps) {
   const [isHovered, setIsHovered] = React.useState(false);
   const { entitySingular } = useActiveUseCaseLabels();
+  const collaboration = useCollaborationPrototype();
   // Optimistic status - when changed, card will hide immediately
   const [optimisticStatus, setOptimisticStatus] = React.useState<
     ProspectCardRecord["status"] | null
@@ -124,6 +130,30 @@ export function ProspectCard({
   if (optimisticStatus !== null && optimisticStatus !== prospect.status) {
     return null;
   }
+
+  const isCollabViewer =
+    collaboration.active && collaboration.currentMember?.role === "viewer";
+  const resolvedAssignees = React.useMemo(() => {
+    if (!collaboration.active || !collaboration.isShared || !prospectId) {
+      return [];
+    }
+    const entries =
+      collaboration.state.prospectAssignees[String(prospectId)] ?? [];
+    return entries
+      .map((entry) => {
+        const member = collaboration.state.members.find(
+          (item) => item.id === entry.memberId
+        );
+        return member ? { member, entry } : null;
+      })
+      .filter((item): item is NonNullable<typeof item> => Boolean(item));
+  }, [
+    collaboration.active,
+    collaboration.isShared,
+    collaboration.state.members,
+    collaboration.state.prospectAssignees,
+    prospectId,
+  ]);
 
   return (
     <article
@@ -199,6 +229,18 @@ export function ProspectCard({
         qualificationScore={prospect.qualificationScore}
         finance={financeDisplayValue}
         location={prospect.location}
+        pinnedEndSlot={
+          resolvedAssignees.length > 0 && prospectId ? (
+            <ProspectCardAssignees
+              assignees={resolvedAssignees}
+              members={collaboration.state.members}
+              readOnly={isCollabViewer}
+              onToggleMember={(memberId) =>
+                toggleProspectAssignee(String(prospectId), memberId)
+              }
+            />
+          ) : undefined
+        }
         isHovered={isHovered}
       />
     </article>

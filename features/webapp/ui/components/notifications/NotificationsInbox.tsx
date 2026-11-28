@@ -674,6 +674,8 @@ export function NotificationsSkeleton() {
 
 interface NotificationsInboxProps {
   notifications: NotificationItem[];
+  todayLeadingSlot?: React.ReactNode;
+  todayExtraCount?: number;
   isLoading?: boolean;
   hasMore?: boolean;
   isLoadingMore?: boolean;
@@ -687,6 +689,8 @@ interface NotificationsInboxProps {
 
 export function NotificationsInbox({
   notifications,
+  todayLeadingSlot,
+  todayExtraCount = 0,
   isLoading = false,
   hasMore = false,
   isLoadingMore = false,
@@ -698,12 +702,14 @@ export function NotificationsInbox({
     () => groupNotificationsByDay(notifications),
     [notifications]
   );
+  const todayTotalCount = groups.today.length + todayExtraCount;
 
   const renderNotifications = (day: keyof NotificationGroup) => {
     const dayNotifications = groups[day];
 
     return (
       <>
+        {day === "today" ? todayLeadingSlot : null}
         {isLoading ? (
           <NotificationsSkeleton />
         ) : (
@@ -722,7 +728,7 @@ export function NotificationsInbox({
       <Tabs defaultValue="today">
         <TabsList size="sm" className="mx-4">
           <TabsTrigger value="today" size="sm">
-            Today {groups.today.length > 0 && `(${groups.today.length})`}
+            Today {todayTotalCount > 0 && `(${todayTotalCount})`}
           </TabsTrigger>
           <TabsTrigger value="yesterday" size="sm">
             Yesterday{" "}

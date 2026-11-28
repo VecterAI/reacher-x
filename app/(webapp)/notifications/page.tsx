@@ -13,6 +13,15 @@ import {
 } from "@/features/webapp/ui/components";
 import { NotificationsInbox } from "@/features/webapp/ui/components/notifications/NotificationsInbox";
 import type { NotificationItem } from "@/features/webapp/ui/components/notifications/NotificationsInbox";
+import {
+  approveApprovalDraft,
+  declineApprovalDraft,
+  resubmitDeclinedDraft,
+  updatePendingDraft,
+  useCollaborationPrototype,
+  withdrawPendingDraft,
+} from "@/features/collaboration/lib/store";
+import { TeamApprovalNotificationsSection } from "@/features/collaboration/ui";
 import { Button } from "@/shared/ui/components/Button";
 
 const NOTIFICATIONS_BODY_COLUMN_CLASS_NAME =
@@ -22,6 +31,7 @@ const NOTIFICATIONS_PAGE_SIZE = 20;
 export default function NotificationsPage() {
   const router = useRouter();
   const convex = useConvex();
+  const collaboration = useCollaborationPrototype();
   const {
     error: notificationWorkspaceError,
     isLoading: isNotificationWorkspaceLoading,
@@ -151,6 +161,34 @@ export default function NotificationsPage() {
             )}
             <NotificationsInbox
               notifications={notifications}
+              todayExtraCount={
+                collaboration.active && collaboration.isShared
+                  ? collaboration.state.drafts.filter(
+                      (draft) =>
+                        draft.status === "pending" ||
+                        (draft.status === "declined" &&
+                          draft.draftedByMemberId ===
+                            collaboration.currentMember?.id)
+                    ).length
+                  : 0
+              }
+              todayLeadingSlot={
+                collaboration.active &&
+                collaboration.isShared &&
+                collaboration.state.drafts.length > 0 ? (
+                  <TeamApprovalNotificationsSection
+                    drafts={collaboration.state.drafts}
+                    accounts={collaboration.state.accounts}
+                    members={collaboration.state.members}
+                    currentMember={collaboration.currentMember}
+                    onApproveDraft={approveApprovalDraft}
+                    onDeclineDraft={declineApprovalDraft}
+                    onUpdatePendingDraft={updatePendingDraft}
+                    onWithdrawPendingDraft={withdrawPendingDraft}
+                    onResubmitDeclinedDraft={resubmitDeclinedDraft}
+                  />
+                ) : null
+              }
               isLoading={isLoading}
               hasMore={notificationsQuery.status === "CanLoadMore"}
               isLoadingMore={notificationsQuery.status === "LoadingMore"}

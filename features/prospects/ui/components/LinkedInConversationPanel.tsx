@@ -13,6 +13,13 @@ import {
   DmComposer,
   DmComposerFrame,
 } from "@/features/composer/ui/components/DmComposer";
+import { useDmCollaborationAccount } from "@/features/collaboration/lib/useDmCollaborationAccount";
+import { queueApprovalDraft } from "@/features/collaboration/lib/store";
+import {
+  DmAccountBar,
+  DmPrivateConversationNotice,
+  DmViewerReadOnlyBar,
+} from "@/features/collaboration/ui";
 import { LinkedInDmConversationMenu } from "./LinkedInDmConversationMenu";
 import { DmConversationHeader } from "./DmConversationHeader";
 import { useProspectLinkedInPanel } from "../../hooks/useProspectLinkedInPanel";
@@ -291,6 +298,15 @@ export function LinkedInConversationPanel({
     ((taskStatus !== "pending" && taskStatus !== "executing") ||
       (taskApprovalUi.submitBlockedByPlan &&
         !taskApprovalUi.planCanBeApproved));
+
+  const dmCollab = useDmCollaborationAccount("linkedin");
+  const [collabResetCounter, setCollabResetCounter] = React.useState(0);
+  const isCollabApprovalSend =
+    dmCollab.active && dmCollab.sendBehavior.kind === "approval_required";
+  const showDmAccountHeader =
+    dmCollab.active &&
+    (dmCollab.platformAccounts.length > 1 ||
+      dmCollab.sendBehavior.kind === "approval_required");
 
   const handleSend = React.useCallback(
     async (
@@ -611,7 +627,15 @@ export function LinkedInConversationPanel({
           actions={headerActions}
         />
         <div className="flex min-h-0 flex-1 flex-col">
-          {resolvedLoading ? (
+          {dmCollab.conversationPrivacy.hidden ? (
+            <DmPrivateConversationNotice
+              ownerName={
+                dmCollab.conversationPrivacy.privateOwnerName ??
+                "the account owner"
+              }
+              platform="linkedin"
+            />
+          ) : resolvedLoading ? (
             <div
               role="status"
               aria-label="Loading LinkedIn conversation"
@@ -771,128 +795,203 @@ export function LinkedInConversationPanel({
             </>
           ) : null}
 
-          <DmComposerFrame>
-            {replyingTo ? (
-              <div className="mb-2">
-                <ConversationComposerReplyTarget
-                  quote={{
-                    id: replyingTo.id,
-                    text: replyingTo.text,
-                    direction: replyingTo.direction,
-                    senderName:
-                      replyingTo.direction === "sent"
-                        ? "You"
-                        : (resolvedData?.prospect.displayName ??
-                          "Original message"),
-                    attachmentType: replyingTo.attachments?.[0]?.type,
-                    attachments: replyingTo.attachments,
-                    sharedPost: replyingTo.sharedPost,
-                  }}
-                  participantName={resolvedData?.prospect.displayName}
-                  onDismiss={() => setReplyingTo(null)}
-                />
-              </div>
-            ) : null}
-            {visiblePanelDraftAttachments?.length ? (
-              <div className="mb-3 grid gap-2">
-                {visiblePanelDraftAttachments.map(
-                  (
-                    attachment: LinkedInConversationAttachmentSummary,
-                    index: number
-                  ) => (
-                    <div
-                      key={`${attachment.url ?? "draft-attachment"}-${index}`}
-                      className="bg-muted/30 overflow-hidden rounded-2xl border"
-                    >
-                      {isVisualAttachment(attachment.type) &&
-                      (attachment.previewUrl || attachment.url) ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={attachment.previewUrl ?? attachment.url}
-                          alt={attachment.altText ?? "Draft attachment"}
-                          className="h-auto w-full object-cover"
-                        />
-                      ) : (
-                        <div className="text-muted-foreground px-3 py-2 text-sm">
-                          {attachment.type || "Attachment"}
-                        </div>
+          {!dmCollab.conversationPrivacy.hidden ? (
+            <DmComposerFrame>
+              {dmCollab.isViewer ? (
+                <DmViewerReadOnlyBar />
+              ) : (
+                <>
+                  {replyingTo ? (
+                    <div className="mb-2">
+                      <ConversationComposerReplyTarget
+                        quote={{
+                          id: replyingTo.id,
+                          text: replyingTo.text,
+                          direction: replyingTo.direction,
+                          senderName:
+                            replyingTo.direction === "sent"
+                              ? "You"
+                              : (resolvedData?.prospect.displayName ??
+                                "Original message"),
+                          attachmentType: replyingTo.attachments?.[0]?.type,
+                          attachments: replyingTo.attachments,
+                          sharedPost: replyingTo.sharedPost,
+                        }}
+                        participantName={resolvedData?.prospect.displayName}
+                        onDismiss={() => setReplyingTo(null)}
+                      />
+                    </div>
+                  ) : null}
+                  {visiblePanelDraftAttachments?.length ? (
+                    <div className="mb-3 grid gap-2">
+                      {visiblePanelDraftAttachments.map(
+                        (
+                          attachment: LinkedInConversationAttachmentSummary,
+                          index: number
+                        ) => (
+                          <div
+                            key={`${attachment.url ?? "draft-attachment"}-${index}`}
+                            className="bg-muted/30 overflow-hidden rounded-2xl border"
+                          >
+                            {isVisualAttachment(attachment.type) &&
+                            (attachment.previewUrl || attachment.url) ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={attachment.previewUrl ?? attachment.url}
+                                alt={attachment.altText ?? "Draft attachment"}
+                                className="h-auto w-full object-cover"
+                              />
+                            ) : (
+                              <div className="text-muted-foreground px-3 py-2 text-sm">
+                                {attachment.type || "Attachment"}
+                              </div>
+                            )}
+                          </div>
+                        )
                       )}
                     </div>
-                  )
-                )}
-              </div>
-            ) : null}
-            <DmComposer
-              key={`linkedin-dm-composer:${prospectId}:${composerResetKey}`}
-              currentUser={currentUser}
-              initialContent={buildSerializedTextState(currentDraftText)}
-              initialMediaUploads={initialMediaUploads}
-              maxLength={LINKEDIN_DM_TEXT_MAX}
-              submitButtonText={
-                isTaskApprovalComposer
-                  ? taskApprovalUi.submitButtonText
-                  : "Send"
-              }
-              submitButtonVariant={isTaskApprovalComposer ? "text" : "icon"}
-              submitOnEnter={!isTaskApprovalComposer}
-              submitMode={isTaskApprovalComposer ? "confirmed" : "optimistic"}
-              allowedMediaKinds={["image", "gif", "video", "file"]}
-              voiceNotePlatform={
-                isTaskApprovalComposer ? undefined : "linkedin"
-              }
-              maxAttachments={4}
-              disabled={shouldDisableComposer}
-              submitDisabled={shouldDisableTaskSubmit}
-              toolbarConfig={{
-                showBold: false,
-                showItalic: false,
-                showEmoji: true,
-                showMedia: true,
-              }}
-              inlineAutocompleteContext={{
-                surfaceLabel: "linkedin_dm_composer",
-                platform: "linkedin",
-                prospectId,
-                maxLength: LINKEDIN_DM_TEXT_MAX,
-                characterCountMode: "raw",
-              }}
-              entityMentions={{
-                prospectId,
-                attachmentDestination: {
-                  platform: "linkedin",
-                  surface: "dm",
-                },
-                remoteAllowedKinds: ["prospect", "post", "attachment"],
-                personTextMode: "label",
-              }}
-              onContentChange={(content) => {
-                setLocalDraftState({
-                  sourceKey: draftSourceKey,
-                  serverValue: serverDraft,
-                  text: extractTextFromEditorState(content).trim(),
-                });
-              }}
-              onEditorBlur={() => {
-                void draftSync.flushNow();
-              }}
-              onSubmit={handleSend}
-              beforeCounterSlot={draftStatusSlot}
-              submitToolbarStart={
-                !isTaskBacked && isPendingApproval ? (
-                  <>
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      type="button"
-                      onClick={handleCancelDraft}
-                    >
-                      Cancel
-                    </Button>
-                  </>
-                ) : undefined
-              }
-            />
-          </DmComposerFrame>
+                  ) : null}
+                  <DmComposer
+                    key={`linkedin-dm-composer:${prospectId}:${composerResetKey}:${collabResetCounter}`}
+                    headerSlot={
+                      showDmAccountHeader ? (
+                        <DmAccountBar
+                          accounts={dmCollab.platformAccounts}
+                          selectedAccountId={dmCollab.selectedAccount?.id}
+                          onSelectAccount={dmCollab.setSelectedAccountId}
+                          currentMember={dmCollab.currentMember}
+                          members={dmCollab.members}
+                        />
+                      ) : undefined
+                    }
+                    currentUser={currentUser}
+                    initialContent={buildSerializedTextState(currentDraftText)}
+                    initialMediaUploads={initialMediaUploads}
+                    maxLength={LINKEDIN_DM_TEXT_MAX}
+                    submitButtonText={
+                      isCollabApprovalSend
+                        ? "Request"
+                        : isTaskApprovalComposer
+                          ? taskApprovalUi.submitButtonText
+                          : "Send"
+                    }
+                    submitButtonVariant={
+                      isTaskApprovalComposer || isCollabApprovalSend
+                        ? "text"
+                        : "icon"
+                    }
+                    submitOnEnter={!isTaskApprovalComposer}
+                    submitMode={
+                      isTaskApprovalComposer ? "confirmed" : "optimistic"
+                    }
+                    allowedMediaKinds={["image", "gif", "video", "file"]}
+                    voiceNotePlatform={
+                      isTaskApprovalComposer ? undefined : "linkedin"
+                    }
+                    maxAttachments={4}
+                    disabled={shouldDisableComposer}
+                    submitDisabled={shouldDisableTaskSubmit}
+                    toolbarConfig={{
+                      showBold: false,
+                      showItalic: false,
+                      showEmoji: true,
+                      showMedia: true,
+                    }}
+                    inlineAutocompleteContext={{
+                      surfaceLabel: "linkedin_dm_composer",
+                      platform: "linkedin",
+                      prospectId,
+                      maxLength: LINKEDIN_DM_TEXT_MAX,
+                      characterCountMode: "raw",
+                    }}
+                    entityMentions={{
+                      prospectId,
+                      attachmentDestination: {
+                        platform: "linkedin",
+                        surface: "dm",
+                      },
+                      remoteAllowedKinds: ["prospect", "post", "attachment"],
+                      personTextMode: "label",
+                    }}
+                    onContentChange={(content) => {
+                      setLocalDraftState({
+                        sourceKey: draftSourceKey,
+                        serverValue: serverDraft,
+                        text: extractTextFromEditorState(content).trim(),
+                      });
+                    }}
+                    onEditorBlur={() => {
+                      void draftSync.flushNow();
+                    }}
+                    onSubmit={(
+                      content,
+                      mediaUrls,
+                      mediaDescriptions,
+                      mediaKinds,
+                      completedUploads
+                    ) => {
+                      if (
+                        isCollabApprovalSend &&
+                        dmCollab.selectedAccount &&
+                        dmCollab.sendBehavior.kind === "approval_required"
+                      ) {
+                        const text = extractTextFromEditorState(content).trim();
+                        if (!text) return;
+                        const linkedinSlug = resolvedData?.prospect.profileUrl
+                          ?.split("/in/")[1]
+                          ?.replace(/\/.*$/, "");
+                        queueApprovalDraft({
+                          prospectId,
+                          prospectName:
+                            resolvedData?.prospect.displayName ?? "Prospect",
+                          prospectHandle: linkedinSlug
+                            ? `@${linkedinSlug}`
+                            : "LinkedIn",
+                          prospectAvatarUrl: resolvedData?.prospect.avatarUrl,
+                          platform: "linkedin",
+                          accountId: dmCollab.selectedAccount.id,
+                          message: text,
+                        });
+                        setCollabResetCounter((current) => current + 1);
+                        toast.success(
+                          `Sent to ${dmCollab.sendBehavior.approverName} for approval`,
+                          {
+                            action: {
+                              label: "View",
+                              onClick: () => router.push("/notifications"),
+                            },
+                          }
+                        );
+                        return;
+                      }
+                      return handleSend(
+                        content,
+                        mediaUrls,
+                        mediaDescriptions,
+                        mediaKinds,
+                        completedUploads
+                      );
+                    }}
+                    beforeCounterSlot={draftStatusSlot}
+                    submitToolbarStart={
+                      !isTaskBacked && isPendingApproval ? (
+                        <>
+                          <Button
+                            variant="ghost"
+                            size="xs"
+                            type="button"
+                            onClick={handleCancelDraft}
+                          >
+                            Cancel
+                          </Button>
+                        </>
+                      ) : undefined
+                    }
+                  />
+                </>
+              )}
+            </DmComposerFrame>
+          ) : null}
         </div>
       </PageLayout>
     </aside>

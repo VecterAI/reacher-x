@@ -32,6 +32,7 @@ import {
   SearchActivityIcon,
   FactCheckIcon,
   Cognition2Icon,
+  PersonIcon,
 } from "@/shared/ui/components/icons";
 import { useActiveUseCaseLabels } from "@/shared/hooks";
 import { useExpandableClamp } from "@/shared/hooks/useExpandableClamp";
@@ -76,6 +77,8 @@ export interface ProspectDetailsCardProps {
   onFinanceClick?: () => void;
   /** Opens the existing evidence panel with verified qualification sources. */
   onQualificationSourcesClick?: () => void;
+  /** Optional teammate ownership row rendered in shared workspaces. */
+  ownerSlot?: React.ReactNode;
   /** Additional className */
   className?: string;
 }
@@ -253,6 +256,7 @@ export function ProspectDetailsCard({
   foundViaLabel,
   onFinanceClick,
   onQualificationSourcesClick,
+  ownerSlot,
   className,
 }: ProspectDetailsCardProps) {
   const { entitySingular, stageLabels } = useActiveUseCaseLabels();
@@ -340,6 +344,17 @@ export function ProspectDetailsCard({
           {stageLabels[status]}
         </Badge>
       </DetailRow>
+
+      {ownerSlot ? (
+        <DetailRow
+          icon={<PersonIcon className="fill-current" />}
+          label="Assigned"
+          className="items-start"
+          valueClassName="text-foreground overflow-visible"
+        >
+          {ownerSlot}
+        </DetailRow>
+      ) : null}
 
       {foundViaLabel ? (
         <DetailRow
