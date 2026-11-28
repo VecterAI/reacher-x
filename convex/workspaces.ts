@@ -1230,20 +1230,21 @@ export const reconcileWorkspaceCapacityStateInternal = internalAction({
       );
     }
 
-    const latestWorkspace = shouldRestartLimitReached
-      ? await ctx.runQuery(internal.workspaces.getById, {
-          workspaceId: args.workspaceId,
-        })
-      : workspace;
+    const latestWorkspace = await ctx.runQuery(internal.workspaces.getById, {
+      workspaceId: args.workspaceId,
+    });
 
     if (!latestWorkspace || latestWorkspace.deletionStartedAt !== undefined) {
       return { ok: false as const, reason: "workspace_deleting" as const };
     }
 
-    // Only running workspaces (and ones restarted via startProspectingWorkflowInternal
-    // above, which already resumes monitors and resyncs seed monitors) should have
-    // active monitors or resume background qualification/enrichment work.
-    if (workspace.prospectingWorkflowStatus === "running") {
+    if (latestWorkspace.prospectingWorkflowStatus !== "running") {
+      return { ok: true as const, capacityBlocked: false };
+    }
+
+    // Workspaces restarted via startProspectingWorkflowInternal above already
+    // resumed monitors and scheduled seed monitor resync.
+    if (!shouldRestartLimitReached) {
       await ctx.runMutation(
         internal.socialapiMonitors.resumeWorkspaceMonitorsInternal,
         {
@@ -1251,10 +1252,6 @@ export const reconcileWorkspaceCapacityStateInternal = internalAction({
         }
       );
       await scheduleSeedMonitorResync(ctx, args.workspaceId);
-    }
-
-    if (latestWorkspace.prospectingWorkflowStatus !== "running") {
-      return { ok: true as const, capacityBlocked: false };
     }
 
     const prospects = await ctx.runQuery(
