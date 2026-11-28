@@ -112,6 +112,14 @@ async function getWorkspaceCapacityGate(
     };
   }
 
+  if (workspace.deletionStartedAt !== undefined) {
+    return {
+      blocked: true,
+      reason: "This workspace is being deleted.",
+      workspace,
+    };
+  }
+
   const limitState = await ctx.runQuery(
     internal.workflows.prospecting.checkProspectLimitInternal,
     { workspaceId }
@@ -279,6 +287,11 @@ export const resumeWorkspaceMonitorsInternal = internalMutation({
     workspaceId: v.id("workspaces"),
   },
   handler: async (ctx, args) => {
+    const workspace = await ctx.db.get(args.workspaceId);
+    if (!workspace || workspace.deletionStartedAt !== undefined) {
+      return { resumedCount: 0 };
+    }
+
     const monitors = await ctx.db
       .query("socialQueryMonitors")
       .withIndex("by_workspace", (q) => q.eq("workspaceId", args.workspaceId))

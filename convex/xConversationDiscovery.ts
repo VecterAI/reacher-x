@@ -786,6 +786,13 @@ export const resyncWorkspaceSeedMonitorsInternal = internalAction({
     ctx,
     args
   ): Promise<{ cleared: number; created: number; errors: string[] }> => {
+    const workspace = await ctx.runQuery(internal.workspaces.getById, {
+      workspaceId: args.workspaceId,
+    });
+    if (!workspace || workspace.deletionStartedAt !== undefined) {
+      return { cleared: 0, created: 0, errors: [] };
+    }
+
     const stale = await ctx.runQuery(
       internal.xConversationDiscovery.listStaleSeedMonitorPointersInternal,
       { workspaceId: args.workspaceId }
