@@ -74,6 +74,7 @@ export function InlineDmPreviewCard({
     prospectId,
     actionRequestId,
     enabled: isLinkedIn && Boolean(prospectId && actionRequestId),
+    markReadWhenVisible: false,
   });
   const activePanel = isLinkedIn ? linkedinPanel : twitterPanel;
   const {
