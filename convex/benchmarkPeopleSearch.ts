@@ -78,12 +78,14 @@ function benchmarkWorkspaceName(label: string) {
 }
 
 /**
- * The setup another benchmark workspace of the same prompt ended with, for a
- * learning pair to share (issue #195). The source must be a started benchmark
- * workspace: setup's draft has no ICP signals, so a workspace's start
- * generates them and rewrites its criteria once. A copy of a started
- * workspace carries both, so its own start keeps them. Throws rather than
- * letting the caller fall back to a fresh setup.
+ * The setup of another benchmark workspace of the same prompt, for a learning
+ * pair to share (issue #195). Setup's draft already carries each ICP's
+ * signals (synthetic posts and qualification keywords), and nothing in a run
+ * rewrites a workspace's ICPs or targeting spec, so the copy matches what
+ * the source ran with. The source must have a complete setup: a workspace
+ * whose ICPs lack signals, or that is mid-refresh, would get its criteria
+ * regenerated at start, and so would its copy. Throws rather than letting
+ * the caller fall back to a fresh setup.
  */
 export const setupToCopy = internalQuery({
   args: {
@@ -119,7 +121,7 @@ export const setupToCopy = internalQuery({
       listWorkspaceIcpSignalMissingIndices(icps).length > 0
     ) {
       throw new Error(
-        "The setup source has not finished its setup (start it first)"
+        "The setup source has an incomplete setup (ICP signals missing or a refresh pending)"
       );
     }
     return {
@@ -193,8 +195,9 @@ export const prepareWorkspace = internalAction({
 
 /**
  * The scoring fields of a workspace's criteria, in a stable order, so the
- * runner can tell whether a learning pair shared one setup. Null when the
- * workspace is gone; `criteria` is null when it has no targeting spec.
+ * runner can tell whether a learning pair scored with the same criteria.
+ * Null when the workspace is gone; `criteria` is null when it has no
+ * targeting spec.
  */
 export const setupCriteria = internalQuery({
   args: { workspaceId: v.id("workspaces") },

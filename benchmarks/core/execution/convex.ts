@@ -574,9 +574,10 @@ export class ConvexReacherXDriver {
   }
 
   /**
-   * Creates the workspace. With `copySetupFrom` (a started workspace of the
-   * same prompt), the deployment copies that workspace's setup and makes no
-   * setup model call; it refuses rather than set up afresh.
+   * Creates the workspace. With `copySetupFrom` (another benchmark workspace
+   * of the same prompt, with a complete setup), the deployment copies that
+   * workspace's setup and makes no setup model call; it refuses rather than
+   * set up afresh.
    */
   prepare(args: {
     userId: string;
@@ -596,7 +597,9 @@ export class ConvexReacherXDriver {
   /**
    * A short hash of the workspace's criteria as scoring uses them (kind,
    * category, evidence, weight, terms), or null when the workspace or its
-   * criteria are gone. Equal hashes mean a learning pair shared one setup.
+   * criteria are gone; throws when the read fails. Equal hashes mean two
+   * workspaces score with the same criteria (labels, descriptions and search
+   * hints are not covered; a copied pair shares those too).
    */
   async criteriaHash(workspace: BenchmarkWorkspace): Promise<string | null> {
     const result = await this.call(

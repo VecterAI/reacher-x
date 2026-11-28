@@ -236,12 +236,13 @@ export function syntheticDeployment(
           (item) => item.text === args.prompt
         );
         if (!prompt) throw new Error("Unknown prompt.");
-        // As the deployment does: a copy needs a started workspace of the
-        // same prompt and makes no setup model call; it never falls back.
+        // As the deployment does: a copy needs another workspace of the same
+        // prompt and makes no setup model call; it never falls back. (The
+        // simulated setup is always complete.)
         let setupId = `synthetic-setup-${workspaces.size + 1}`;
         if (args.copySetupFrom !== undefined) {
-          const source = find({ workspaceId: args.copySetupFrom });
-          if (!source || source.prompt !== args.prompt || !source.cycles.length)
+          const source = workspaces.get(String(args.copySetupFrom));
+          if (!source || source.prompt !== args.prompt)
             throw new Error("The setup source cannot be copied.");
           setupId = source.setupId;
         }

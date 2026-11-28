@@ -497,7 +497,7 @@ describe("benchmark learning pairs share one setup (#195)", () => {
     });
   }
 
-  test("setupToCopy returns a started source's setup and refuses anything else", async () => {
+  test("setupToCopy returns a complete source's setup and refuses anything else", async () => {
     const t = convexTest(schema, modules);
     const { userId, otherUserId, source } = await seedSource(t);
     const args = {
@@ -526,20 +526,21 @@ describe("benchmark learning pairs share one setup (#195)", () => {
     await expect(copy({ useCaseKey: "general_outreach" })).rejects.toThrow(
       /another prompt/
     );
-    // Not started: setup's draft has no ICP signals yet.
+    // An incomplete setup (ICP signals missing) would be regenerated at
+    // start, and so would its copy, so it is refused.
     await t.run((ctx) =>
       ctx.db.patch(source, {
         icps: [{ ...icp, syntheticPosts: [], qualificationKeywords: [] }],
       })
     );
-    await expect(copy({})).rejects.toThrow(/has not finished its setup/);
+    await expect(copy({})).rejects.toThrow(/incomplete setup/);
     await t.run((ctx) =>
       ctx.db.patch(source, {
         icps: [icp],
         onboardingIssueStatusCode: "icp_refresh_required",
       })
     );
-    await expect(copy({})).rejects.toThrow(/has not finished its setup/);
+    await expect(copy({})).rejects.toThrow(/incomplete setup/);
     await t.run((ctx) =>
       ctx.db.patch(source, {
         onboardingIssueStatusCode: undefined,

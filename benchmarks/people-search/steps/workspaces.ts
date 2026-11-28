@@ -417,7 +417,7 @@ export async function runWorkspaceUnits(
           `${spec.id} ran only as a slice (${slicedEarlier.cycles.length} of ${slot.cycles} cycles). Move its checkpoint to the run's held/ folder to run it in full, or name the step's other workspaces in a slice.`
         );
       // A pair's second workspace copies the first one's setup, so the
-      // first must have run (completed or held) before it.
+      // first must have a record (completed or held) naming its workspace.
       const sourceUnit = held ? null : setupSourceUnit(slots, slot);
       const copySetupFrom = sourceUnit
         ? ran.get(sourceUnit)?.workspace.workspaceId

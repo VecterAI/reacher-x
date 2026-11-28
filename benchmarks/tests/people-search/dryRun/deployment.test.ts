@@ -93,7 +93,7 @@ test("an earlier cycle's qualification and lessons still count as pending after 
   assert.deepEqual([later?.counts.pending, later?.pendingLessonWrites], [0, 0]);
 });
 
-test("a copied setup needs a started workspace of the same prompt, and makes no setup call", async () => {
+test("a copied setup needs a workspace of the same prompt, and makes no setup call", async () => {
   const accounts = new SyntheticAccounts();
   const clock = syntheticClock(1_000_000);
   const { driver } = syntheticDeployment(accounts, clock, "synthetic-key");
@@ -103,16 +103,14 @@ test("a copied setup needs a started workspace of the same prompt, and makes no 
     useCaseKey: "general_outreach",
   };
   const first = await driver.prepare({ ...base, label: "synthetic_p01_on" });
-  // Not started yet: its setup is not final, so it cannot be copied.
+  // An unknown source, or one made for another prompt, is refused.
   await assert.rejects(
     driver.prepare({
       ...base,
       label: "synthetic_p01_off",
-      copySetupFrom: first.workspaceId,
+      copySetupFrom: "synthetic-ws-404",
     })
   );
-  await driver.start(first);
-  await clock.sleep(60_000);
   await assert.rejects(
     driver.prepare({
       ...base,
