@@ -445,7 +445,8 @@ test("a pair's second workspace asks the deployment to copy the first one's setu
   assert.equal(criteriaReads, 1);
   assert.match(record.criteriaHash ?? "", /^[0-9a-f]{16}$/);
 
-  // Without a source, no copy is asked for; an unreadable hash is null.
+  // Without a source, no copy is asked for; a hash unreadable on every try
+  // is null.
   const plain = fakeDeployment(
     {},
     {
@@ -475,6 +476,35 @@ test("a pair's second workspace asks the deployment to copy the first one's setu
   assert.equal("copySetupFrom" in prepared[1]!, false);
   assert.equal(fresh.copiedSetupFrom, undefined);
   assert.equal(fresh.criteriaHash, null);
+
+  // One failed read is retried, so a passing timeout loses nothing.
+  let reads = 0;
+  const flaky = fakeDeployment(
+    {},
+    {
+      "benchmarkPeopleSearch:setupCriteria": () => {
+        reads += 1;
+        if (reads < 3) throw new Error("timeout");
+        return { criteria: [] };
+      },
+      "benchmarkPeopleSearch:runStatus": scripted([
+        status({
+          workflowId: "wf1",
+          workflowState: "completed",
+          workflowStartedAt: T,
+        }),
+      ]),
+    }
+  );
+  const retried = await runWorkspace(
+    flaky.driver,
+    { ...plan, cycles: 1 },
+    hooks().value,
+    options,
+    fakeClock(T)
+  );
+  assert.equal(reads, 3);
+  assert.match(retried.criteriaHash ?? "", /^[0-9a-f]{16}$/);
 });
 
 test("another active workspace stops the run before anything is created", async () => {
@@ -1223,10 +1253,16 @@ test("a continuation keeps a criteria hash only while the criteria are unchanged
       terms: ["synthetic"],
     },
   ]);
-  const resumeWith = async (criteriaHash?: string | null) => {
+  const resumeWith = async (
+    criteriaHash?: string | null,
+    readCriteria?: () => unknown
+  ) => {
     const deployment = fakeDeployment(
       {},
       {
+        ...(readCriteria && {
+          "benchmarkPeopleSearch:setupCriteria": readCriteria,
+        }),
         "benchmarkPeopleSearch:runStatus": scripted([
           status({
             workspaceStatus: "paused",
@@ -1255,6 +1291,19 @@ test("a continuation keeps a criteria hash only while the criteria are unchanged
   assert.equal((await resumeWith(changed.criteriaHash)).criteriaHash, null);
   // Made before the hash existed: still without one.
   assert.equal("criteriaHash" in (await resumeWith()), false);
+  // A read that fails every try is no sign of a change: the hash stays.
+  let reads = 0;
+  const unreadable = await resumeWith(current, () => {
+    reads += 1;
+    throw new Error("timeout");
+  });
+  assert.equal(unreadable.criteriaHash, current);
+  assert.equal(reads, 3);
+  // Criteria gone (the deployment reads no spec): cleared.
+  assert.equal(
+    (await resumeWith(current, () => ({ criteria: null }))).criteriaHash,
+    null
+  );
 });
 
 test("a continuation that sees a new discovery cycle, or reaches the budget, stops at once", async () => {
