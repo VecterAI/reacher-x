@@ -14,6 +14,8 @@ import { Skeleton } from "@/shared/ui/components/Skeleton";
 import { InlineFeatureStrip } from "@/shared/ui/components/InlineFeatureStrip";
 import { cn } from "@/shared/lib/utils";
 import { useProspectDmPanel } from "@/features/prospects/hooks/useProspectDmPanel";
+import { useProspectLinkedInPanel } from "@/features/prospects/hooks/useProspectLinkedInPanel";
+import { LinkedInDmConversationMenu } from "@/features/prospects/ui/components/LinkedInDmConversationMenu";
 import { XDmConversationMenu } from "@/features/prospects/ui/components/XDmConversationMenu";
 import { ConversationMessageList } from "@/features/prospects/ui/components/conversation-message/ConversationMessageList";
 import { buildSerializedTextState } from "@/features/composer/lib/buildSerializedTextState";
@@ -36,6 +38,7 @@ import {
 } from "@/shared/ui/components/icons";
 import { extractTwitterUsername } from "@/shared/lib/utils/url/socialProfiles";
 import { X_DM_TEXT_MAX } from "@/shared/lib/twitter/xPostTextLimit";
+import { LINKEDIN_DM_TEXT_MAX } from "@/shared/lib/linkedin/conversation";
 import type { XDmAttachmentSummary } from "@/shared/lib/twitter/dm";
 import { Badge } from "@/shared/ui/components/Badge";
 import {
@@ -45,6 +48,7 @@ import {
 import { toXChatConversationMessages } from "@/features/prospects/lib/xChatConversationMessages";
 
 export interface InlineDmPreviewCardProps {
+  platform?: "twitter" | "linkedin";
   prospectId: string;
   actionRequestId: string;
   onOpenPanel: () => void;
@@ -52,6 +56,7 @@ export interface InlineDmPreviewCardProps {
 }
 
 export function InlineDmPreviewCard({
+  platform = "twitter",
   prospectId,
   actionRequestId,
   onOpenPanel,
@@ -59,37 +64,48 @@ export function InlineDmPreviewCard({
 }: InlineDmPreviewCardProps) {
   const router = useRouter();
   const { currentUser } = useViewerXComposerIdentity();
+  const isLinkedIn = platform === "linkedin";
+  const twitterPanel = useProspectDmPanel({
+    prospectId,
+    actionRequestId,
+    enabled: !isLinkedIn && Boolean(prospectId && actionRequestId),
+  });
+  const linkedinPanel = useProspectLinkedInPanel({
+    prospectId,
+    actionRequestId,
+    enabled: isLinkedIn && Boolean(prospectId && actionRequestId),
+    markReadWhenVisible: false,
+  });
+  const activePanel = isLinkedIn ? linkedinPanel : twitterPanel;
   const {
     data,
     loading,
     isRefreshing,
     error,
-    send,
     cancel,
     actionRequestStatus,
     isPendingApproval,
     isSendingActionRequest,
-  } = useProspectDmPanel({
-    prospectId,
-    actionRequestId,
-    enabled: Boolean(prospectId && actionRequestId),
+  } = activePanel;
+  const xChatSession = useXChatBrowserSession({
+    prospectId: isLinkedIn ? "" : prospectId,
   });
-  const xChatSession = useXChatBrowserSession({ prospectId });
-  const xChatState = useXChatBrowserSessionState(prospectId);
+  const xChatState = useXChatBrowserSessionState(isLinkedIn ? "" : prospectId);
 
   const profileUrl = data?.prospect.profileUrl;
 
   const resolvedTwitterUsername = React.useMemo(() => {
-    const p = data?.prospect;
+    if (isLinkedIn || !twitterPanel.data) return undefined;
+    const p = twitterPanel.data.prospect;
     const fromProspect = p?.username?.trim();
     if (fromProspect) return fromProspect.replace(/^@/, "");
-    const fromConversation = data?.participantUsername?.trim();
+    const fromConversation = twitterPanel.data.participantUsername?.trim();
     if (fromConversation) return fromConversation.replace(/^@/, "");
     if (p?.profileUrl) {
       return extractTwitterUsername(p.profileUrl);
     }
     return undefined;
-  }, [data]);
+  }, [isLinkedIn, twitterPanel.data]);
 
   const handleConnectAccount = React.useCallback(() => {
     router.push("/settings/connected-accounts");
@@ -99,7 +115,7 @@ export function InlineDmPreviewCard({
     if (!data?.draftText?.trim()) {
       return;
     }
-    if (xChatState.status !== "unavailable") {
+    if (!isLinkedIn && xChatState.status !== "unavailable") {
       toast.error("Unlock X/Twitter Chat before sending", {
         description:
           "Open the conversation panel so the message can be encrypted in your browser.",
@@ -108,22 +124,36 @@ export function InlineDmPreviewCard({
       return;
     }
     try {
-      await send(
-        data.draftText ?? "",
-        data.draftAttachments
-          ?.map((attachment: XDmAttachmentSummary) => attachment.url)
-          .filter(
-            (url: string | undefined): url is string => typeof url === "string"
-          ),
-        data.draftAttachments?.map(
-          (attachment: XDmAttachmentSummary) => attachment.altText ?? ""
-        )
+      const attachmentUrls = data.draftAttachments
+        ?.map((attachment: { url?: string }) => attachment.url)
+        .filter(
+          (url: string | undefined): url is string => typeof url === "string"
+        );
+      const attachmentDescriptions = data.draftAttachments?.map(
+        (attachment: { altText?: string }) => attachment.altText ?? ""
       );
-      toast.success("DM sent on X/Twitter");
+      if (isLinkedIn) {
+        await linkedinPanel.send(
+          data.draftText ?? "",
+          attachmentUrls,
+          attachmentDescriptions
+        );
+        toast.success("Message sent on LinkedIn");
+      } else {
+        await twitterPanel.send(
+          data.draftText ?? "",
+          attachmentUrls,
+          attachmentDescriptions
+        );
+        toast.success("DM sent on X/Twitter");
+      }
     } catch (err) {
-      toast.error("Failed to send DM", {
-        description: err instanceof Error ? err.message : "Please try again.",
-      });
+      toast.error(
+        isLinkedIn ? "Failed to send LinkedIn message" : "Failed to send DM",
+        {
+          description: err instanceof Error ? err.message : "Please try again.",
+        }
+      );
     }
   }
 
@@ -159,16 +189,17 @@ export function InlineDmPreviewCard({
   }
 
   const shouldGateCachedConversation =
-    xChatState.status === "unknown" ||
-    xChatState.status === "checking" ||
-    xChatState.status === "locked" ||
-    xChatState.status === "unlocking" ||
-    xChatState.status === "configuration_required" ||
-    xChatState.status === "error" ||
-    xChatState.status === "rate_limited";
+    !isLinkedIn &&
+    (xChatState.status === "unknown" ||
+      xChatState.status === "checking" ||
+      xChatState.status === "locked" ||
+      xChatState.status === "unlocking" ||
+      xChatState.status === "configuration_required" ||
+      xChatState.status === "error" ||
+      xChatState.status === "rate_limited");
   const previewMessages = shouldGateCachedConversation
     ? []
-    : xChatState.status === "unlocked"
+    : !isLinkedIn && xChatState.status === "unlocked"
       ? toXChatConversationMessages(xChatSession).slice(-2)
       : data.messages.slice(-2);
   const lockedConversationLabel =
@@ -201,7 +232,9 @@ export function InlineDmPreviewCard({
               <ChangeHistoryIcon className="text-foreground size-4 fill-current" />
             </div>
             <span className="text-sm font-medium">
-              Connect X/Twitter account →
+              {isLinkedIn
+                ? "Connect LinkedIn account →"
+                : "Connect X/Twitter account →"}
             </span>
           </>
         }
@@ -219,7 +252,7 @@ export function InlineDmPreviewCard({
       <div className="border-border overflow-hidden rounded-xl border">
         <header className="border-border flex items-start justify-between gap-2 border-b px-2 pt-2 pb-1">
           <div className="flex min-w-0 flex-1 items-start gap-2">
-            <ProspectPlatformAvatar platform="twitter" badgeSize="sm">
+            <ProspectPlatformAvatar platform={platform} badgeSize="sm">
               <Avatar className="ring-border size-8 shrink-0 ring-1">
                 <AvatarImage
                   src={data.prospect.avatarUrl}
@@ -238,7 +271,7 @@ export function InlineDmPreviewCard({
                 >
                   {data.prospect.displayName}
                 </span>
-                {data.prospect.verified ? (
+                {"verified" in data.prospect && data.prospect.verified ? (
                   <NewReleasesIcon
                     className="mr-0.5 size-3 shrink-0 fill-current"
                     aria-hidden="true"
@@ -255,10 +288,14 @@ export function InlineDmPreviewCard({
               ) : null}
             </div>
           </div>
-          <XDmConversationMenu
-            profileUrl={profileUrl}
-            resolvedTwitterUsername={resolvedTwitterUsername}
-          />
+          {isLinkedIn ? (
+            <LinkedInDmConversationMenu profileUrl={profileUrl} />
+          ) : (
+            <XDmConversationMenu
+              profileUrl={profileUrl}
+              resolvedTwitterUsername={resolvedTwitterUsername}
+            />
+          )}
         </header>
 
         <div className="space-y-4 px-2 pt-4 pb-2">
@@ -300,7 +337,7 @@ export function InlineDmPreviewCard({
           ) : previewMessages.length > 0 ? (
             <ConversationMessageList
               messages={previewMessages}
-              platform="twitter"
+              platform={platform}
               participantAvatarUrl={data.prospect.avatarUrl}
               participantName={data.prospect.displayName}
             />
@@ -345,7 +382,7 @@ export function InlineDmPreviewCard({
               currentUser={currentUser}
               initialContent={buildSerializedTextState(data.draftText ?? "")}
               placeholder="Type here."
-              maxLength={X_DM_TEXT_MAX}
+              maxLength={isLinkedIn ? LINKEDIN_DM_TEXT_MAX : X_DM_TEXT_MAX}
               characterCountMode="raw"
               submitButtonText="Send"
               submitButtonVariant="icon"
@@ -353,7 +390,7 @@ export function InlineDmPreviewCard({
               showIdentityHeader={false}
               showMediaDescription={false}
               showMediaUpload
-              maxAttachments={1}
+              maxAttachments={isLinkedIn ? 4 : 1}
               disabled
               toolbarConfig={{
                 showBold: false,
@@ -373,7 +410,9 @@ export function InlineDmPreviewCard({
 
           {!data.eligibility.enabled ? (
             <div className="rounded-xl border px-3 py-2.5 text-sm">
-              <p className="font-medium">DM unavailable</p>
+              <p className="font-medium">
+                {isLinkedIn ? "Messaging unavailable" : "DM unavailable"}
+              </p>
               <p className="text-muted-foreground mt-1">
                 {data.eligibility.reasonLabel}
               </p>

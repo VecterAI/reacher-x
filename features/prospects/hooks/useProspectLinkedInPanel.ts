@@ -49,8 +49,15 @@ export function useProspectLinkedInPanel(args: {
   prospectId?: string;
   actionRequestId?: string | null;
   enabled?: boolean;
+  /** Mark the conversation read while visible; false for inline previews. */
+  markReadWhenVisible?: boolean;
 }) {
-  const { prospectId, actionRequestId, enabled = true } = args;
+  const {
+    prospectId,
+    actionRequestId,
+    enabled = true,
+    markReadWhenVisible = true,
+  } = args;
   const linkedinApi = (api as any).linkedin;
   const getPanelContext = useAction(
     linkedinApi.getLinkedInConversationPanelContext
@@ -133,6 +140,7 @@ export function useProspectLinkedInPanel(args: {
   useEffect(() => {
     if (
       !enabled ||
+      !markReadWhenVisible ||
       !prospectId ||
       !data?.conversationId ||
       !latestReceivedMessageId
@@ -140,7 +148,7 @@ export function useProspectLinkedInPanel(args: {
       return;
     }
     const operationKey = `${data.conversationId}:${latestReceivedMessageId}`;
-    const markReadWhenVisible = () => {
+    const handleVisibilityChange = () => {
       if (
         document.visibilityState !== "visible" ||
         acknowledgedReadRef.current === operationKey ||
@@ -170,16 +178,17 @@ export function useProspectLinkedInPanel(args: {
         });
     };
 
-    markReadWhenVisible();
-    document.addEventListener("visibilitychange", markReadWhenVisible);
+    handleVisibilityChange();
+    document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => {
-      document.removeEventListener("visibilitychange", markReadWhenVisible);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [
     data?.conversationId,
     enabled,
     latestReceivedMessageId,
     markLinkedInConversationRead,
+    markReadWhenVisible,
     prospectId,
   ]);
 
