@@ -338,6 +338,14 @@ describe("trusted plan transitions", () => {
     expect(afterUpgrade.stoppedWs?.prospectingWorkflowStatus).toBe("stopped");
     expect(afterUpgrade.stoppedWs?.prospectingWorkflowId).toBeUndefined();
     expect(afterUpgrade.stoppedMonitor?.status).toBe("paused");
+
+    // Direct monitor resume must also refuse non-running workspaces.
+    expect(
+      await t.mutation(
+        internal.socialapiMonitors.resumeWorkspaceMonitorsInternal,
+        { workspaceId: paused.workspaceId }
+      )
+    ).toEqual({ resumedCount: 0 });
   });
 
   test("deleting workspaces are never marked limit_reached, restarted, or monitor-resumed", async () => {
@@ -409,13 +417,23 @@ describe("trusted plan transitions", () => {
       reason: "workspace_deleting",
     });
 
-    // Even a direct monitor-resume mutation must refuse deleting workspaces.
+    // Even a direct monitor-resume or save mutation must refuse deleting workspaces.
     expect(
       await t.mutation(
         internal.socialapiMonitors.resumeWorkspaceMonitorsInternal,
         { workspaceId: deletingPaused.workspaceId }
       )
     ).toEqual({ resumedCount: 0 });
+    expect(
+      await t.mutation(internal.socialapiMonitors.saveMonitor, {
+        workspaceId: deletingPaused.workspaceId,
+        userId: seeded.userId,
+        monitorId: "post-delete-monitor",
+        query: "developer tools",
+        refreshFrequency: 86400,
+        purpose: "conversation_seed",
+      })
+    ).toBeNull();
 
     const state = await t.run(async (ctx) => ({
       deletingPausedWs: await ctx.db.get(deletingPaused.workspaceId),

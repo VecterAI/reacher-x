@@ -199,7 +199,8 @@ describe("Twitter prospecting search mode", () => {
       refreshFrequency: 60,
       purpose: "workspace_query",
     });
-    const monitor = await t.run((ctx) => ctx.db.get(monitorId));
+    expect(monitorId).not.toBeNull();
+    const monitor = await t.run((ctx) => ctx.db.get(monitorId!));
     expect(monitor?.keywordId).toBe(socialQuery!._id);
     expect(monitor?.queryCandidateId).toBe(
       updatedSocialQuery?.activatedQueryCandidateId
