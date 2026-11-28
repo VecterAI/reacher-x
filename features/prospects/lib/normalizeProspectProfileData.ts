@@ -222,6 +222,10 @@ export function normalizeProspectProfileData(
     emailSource,
     phone: prospect.phone as string | undefined,
     phoneSource,
+    contactInfoFetchedAt:
+      typeof prospect.contactInfoFetchedAt === "number"
+        ? prospect.contactInfoFetchedAt
+        : undefined,
     finance,
     qualificationSources,
     location: prospect.location as string | undefined,

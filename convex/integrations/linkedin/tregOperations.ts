@@ -330,6 +330,43 @@ export async function searchTregLinkedInUserPosts(
 }
 
 /**
+ * Fetch LinkedIn contact info ONLY via `treg.people.enrich` without fetching
+ * the full profile. Used for lazy on-demand contact hydration and caching.
+ */
+export async function fetchTregLinkedInContactInfo(
+  ctx: ActionCtx,
+  args: {
+    username?: string;
+    urn?: string;
+    profileUrl?: string;
+  }
+): Promise<LinkedInContactInfo> {
+  const identifier =
+    args.profileUrl?.trim() || args.username?.trim() || args.urn?.trim() || "";
+  if (!identifier) {
+    throw new Error(
+      "A LinkedIn profile URL, username, or URN is required to fetch contact info."
+    );
+  }
+
+  const resolvedUrl = toLinkedInProfileUrl(identifier);
+  const enriched = await requestTregWithFallback(ctx, {
+    consumer: `linkedin.getProfileContactInfo:${args.username?.trim() || identifier}`,
+    attempts: [
+      {
+        toolId: "treg.people.enrich",
+        method: "POST",
+        body: { linkedin_url: resolvedUrl },
+        headers: { "X-Treg-Route-Max-Cost": "0.01" },
+        parse: normalizeTregContactEnrichment,
+      },
+    ],
+  });
+
+  return enriched.data;
+}
+
+/**
  * Fetch full LinkedIn user profile (plus overview fields and websites in 1 call)
  * via fetchinio with routed treg and harvestapi fallbacks.
  */
@@ -383,30 +420,21 @@ export async function fetchTregLinkedInProfile(
 
   if (args.includeContactInfo && !contactInfo?.emailAddress) {
     try {
-      const resolvedUrl = data.profile.username
-        ? toLinkedInProfileUrl(data.profile.username)
-        : profileUrl;
-      const enriched = await requestTregWithFallback(ctx, {
-        consumer: `linkedin.getProfileContactInfo:${data.profile.username || identifier}`,
-        attempts: [
-          {
-            toolId: "treg.people.enrich",
-            method: "POST",
-            body: { linkedin_url: resolvedUrl },
-            headers: { "X-Treg-Route-Max-Cost": "0.01" },
-            parse: normalizeTregContactEnrichment,
-          },
-        ],
+      const enriched = await fetchTregLinkedInContactInfo(ctx, {
+        username: data.profile.username || args.username,
+        urn: args.urn,
+        profileUrl: data.profile.username
+          ? toLinkedInProfileUrl(data.profile.username)
+          : profileUrl,
       });
       contactInfo = {
         emailAddress:
-          enriched.data.emailAddress ?? contactInfo?.emailAddress ?? null,
-        phoneNumber:
-          enriched.data.phoneNumber ?? contactInfo?.phoneNumber ?? null,
+          enriched.emailAddress ?? contactInfo?.emailAddress ?? null,
+        phoneNumber: enriched.phoneNumber ?? contactInfo?.phoneNumber ?? null,
         websites:
           (contactInfo?.websites?.length ?? 0) > 0
             ? contactInfo!.websites
-            : enriched.data.websites,
+            : enriched.websites,
       };
     } catch {
       // Optional contact enrichment should never fail the profile read.

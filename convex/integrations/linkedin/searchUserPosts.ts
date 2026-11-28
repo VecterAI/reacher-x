@@ -89,8 +89,10 @@ interface InternalSearchResult {
   success: boolean;
   posts: LinkedInPost[];
   error?: string;
-  // The development benchmark cap refused a later page; `posts` holds the
-  // pages fetched before it.
+  // Number of upstream provider HTTP calls attempted during this action.
+  callsMade: number;
+  // The development benchmark cap or per-prospect maxCalls cap stopped search;
+  // `posts` holds the pages fetched before it.
   capped?: boolean;
 }
 
@@ -135,12 +137,27 @@ export const searchUserPostsInternal = internalAction({
     keyword: v.optional(v.string()),
     datePosted: v.optional(v.string()), // "past-24h", "past-week", "past-month", "past-year"
     maxPosts: v.optional(v.number()), // Default 20, max posts to collect
+    // Optional per-call budget for LinkdAPI pagination / single-call gating.
+    maxCalls: v.optional(v.number()),
     // Enrichment's keyword post search only (development benchmark cap).
     purpose: v.optional(linkdApiPurposeValidator),
   },
   handler: async (ctx, args): Promise<InternalSearchResult> => {
     const profileUrn = requireLinkedInProfileQueryUrn(args.urn);
     const maxPosts = args.maxPosts ?? 20;
+    const maxCalls =
+      args.maxCalls !== undefined
+        ? Math.max(0, Math.floor(args.maxCalls))
+        : undefined;
+
+    if (maxCalls !== undefined && maxCalls <= 0) {
+      return {
+        success: true,
+        posts: [],
+        callsMade: 0,
+        capped: true,
+      };
+    }
 
     if (isTregLinkedInProvider()) {
       const posts = await searchTregLinkedInUserPosts(ctx, {
@@ -154,10 +171,13 @@ export const searchUserPostsInternal = internalAction({
       return {
         success: true,
         posts: posts.map(toUserLinkedInPost),
+        callsMade: 1,
       };
     }
 
     const MAX_PAGES = 5; // Safety limit
+    const pageLimit =
+      maxCalls !== undefined ? Math.min(MAX_PAGES, maxCalls) : MAX_PAGES;
     const PAGE_SIZE = 10; // LinkdAPI default page size
     // Stop paginating after a bounded runtime so a slow provider can never
     // pin this action (and its GB-hours) open for minutes on end.
@@ -167,10 +187,11 @@ export const searchUserPostsInternal = internalAction({
     const allPosts: LinkedInPost[] = [];
     let start = 0;
     let page = 0;
+    let callsMade = 0;
     let capped = false;
 
     // Pagination loop: fetch pages until we have enough posts or no more pages
-    while (allPosts.length < maxPosts && page < MAX_PAGES) {
+    while (allPosts.length < maxPosts && page < pageLimit) {
       if (page > 0 && getCurrentUTCTimestamp() - startedAt > maxRuntimeMs) {
         linkedInSearchUserPostsLogger.warn(
           "Stopping user posts search pagination after runtime budget",
@@ -180,6 +201,7 @@ export const searchUserPostsInternal = internalAction({
       }
       let data: { posts?: LinkedInPost[]; hasMore?: boolean };
       try {
+        callsMade++;
         data = await requestLinkdApiData(ctx, {
           path: "/api/v1/search/posts",
           query: {
@@ -193,11 +215,31 @@ export const searchUserPostsInternal = internalAction({
           purpose: args.purpose,
         });
       } catch (error) {
-        // Keep the pages already fetched when the benchmark cap refuses a later one.
-        if (allPosts.length === 0 || !isKeywordPostSearchCapRefusal(error))
-          throw error;
-        capped = true;
-        break;
+        const isCapRefusal = isKeywordPostSearchCapRefusal(error);
+        if (isCapRefusal) {
+          capped = true;
+          if (allPosts.length > 0) {
+            break;
+          }
+          return {
+            success: false,
+            posts: [],
+            callsMade,
+            capped: true,
+            error:
+              error instanceof Error ? error.message : "LinkedIn search failed",
+          };
+        }
+
+        // Preserve callsMade on failure so multi-keyword callers accurately
+        // deduct every attempted page against their per-prospect call cap.
+        return {
+          success: false,
+          posts: allPosts.slice(0, maxPosts),
+          callsMade,
+          error:
+            error instanceof Error ? error.message : "LinkedIn search failed",
+        };
       }
 
       const posts = data.posts ?? [];
@@ -215,6 +257,7 @@ export const searchUserPostsInternal = internalAction({
     return {
       success: true,
       posts: allPosts.slice(0, maxPosts),
+      callsMade,
       ...(capped ? { capped } : {}),
     };
   },
@@ -250,12 +293,19 @@ export const searchUserPostsCore = internalAction({
     urn: v.string(),
     keywords: v.array(v.string()),
     maxPosts: v.optional(v.number()),
+    // Optional per-prospect cap on upstream provider calls (e.g. enrichment
+    // finance keyword search). When omitted, no per-prospect call cap applies.
+    maxCalls: v.optional(v.number()),
     // Enrichment's keyword post search only (development benchmark cap).
     purpose: v.optional(linkdApiPurposeValidator),
   },
   handler: async (ctx, args): Promise<UserPostsSearchResult> => {
     const startTime = getCurrentUTCTimestamp();
     const maxPosts = args.maxPosts ?? 20;
+    const maxCalls =
+      args.maxCalls !== undefined
+        ? Math.max(0, Math.floor(args.maxCalls))
+        : undefined;
     const profileUrn = normalizeLinkedInProfileQueryUrn(args.urn);
 
     if (!profileUrn) {
@@ -269,6 +319,23 @@ export const searchUserPostsCore = internalAction({
         stats: {
           urn: args.urn,
           keywordsSearched: args.keywords.length,
+          totalPostsFound: 0,
+          uniquePosts: 0,
+          durationMs: getCurrentUTCTimestamp() - startTime,
+        },
+      };
+    }
+
+    if (maxCalls !== undefined && maxCalls <= 0) {
+      const outcome = getUserPostSearchOutcome({ postCount: 0 });
+      return {
+        success: isUserPostSearchSuccessful(outcome),
+        outcome,
+        posts: [],
+        matchedKeywords: [],
+        stats: {
+          urn: profileUrn,
+          keywordsSearched: 0,
           totalPostsFound: 0,
           uniquePosts: 0,
           durationMs: getCurrentUTCTimestamp() - startTime,
@@ -352,12 +419,16 @@ export const searchUserPostsCore = internalAction({
     const allPosts: LinkedInPost[] = [];
     const matchedKeywords: string[] = [];
     const searchErrors: string[] = [];
+    let remainingCalls = maxCalls;
 
     for (let i = 0; i < args.keywords.length; i++) {
       const keyword = args.keywords[i];
 
-      // Check if we already have enough posts
-      if (deduplicatePosts(allPosts).length >= maxPosts) {
+      // Check if we already have enough posts or exhausted the per-prospect call cap
+      if (
+        deduplicatePosts(allPosts).length >= maxPosts ||
+        (remainingCalls !== undefined && remainingCalls <= 0)
+      ) {
         break;
       }
 
@@ -383,13 +454,24 @@ export const searchUserPostsCore = internalAction({
           keyword,
           maxPosts: postsNeeded,
           datePosted: "past-month",
+          maxCalls: remainingCalls,
           purpose: args.purpose,
         });
+        if (remainingCalls !== undefined) {
+          remainingCalls = Math.max(
+            0,
+            remainingCalls - Math.max(1, keywordAttempt.callsMade)
+          );
+        }
 
         // Only fall back to a full-history search when the filtered search
         // genuinely found nothing — a provider failure would fail the
         // fallback too and double the load during an outage.
-        if (keywordAttempt.posts.length === 0 && !keywordAttempt.error) {
+        if (
+          keywordAttempt.posts.length === 0 &&
+          !keywordAttempt.error &&
+          (remainingCalls === undefined || remainingCalls > 0)
+        ) {
           // Fallback: try without date filter
           const fallbackPostsNeeded =
             maxPosts - deduplicatePosts(allPosts).length;
@@ -397,8 +479,15 @@ export const searchUserPostsCore = internalAction({
             urn: profileUrn,
             keyword,
             maxPosts: fallbackPostsNeeded,
+            maxCalls: remainingCalls,
             purpose: args.purpose,
           });
+          if (remainingCalls !== undefined) {
+            remainingCalls = Math.max(
+              0,
+              remainingCalls - Math.max(1, fallbackAttempt.callsMade)
+            );
+          }
           keywordAttempt = fallbackAttempt;
         }
 
@@ -412,6 +501,9 @@ export const searchUserPostsCore = internalAction({
         // keyword would be refused too.
         if (keywordAttempt.capped) break;
       } catch (error) {
+        if (remainingCalls !== undefined) {
+          remainingCalls = Math.max(0, remainingCalls - 1);
+        }
         searchErrors.push(
           error instanceof Error ? error.message : "LinkedIn search failed"
         );
@@ -546,9 +638,15 @@ async function searchUserPostsForKeyword(
     keyword: string;
     maxPosts: number;
     datePosted?: string;
+    maxCalls?: number;
     purpose?: LinkdApiPurpose;
   }
-): Promise<{ posts: LinkedInPost[]; error?: string; capped?: boolean }> {
+): Promise<{
+  posts: LinkedInPost[];
+  callsMade: number;
+  error?: string;
+  capped?: boolean;
+}> {
   const result: InternalSearchResult = await ctx.runAction(
     internal.integrations.linkedin.searchUserPosts.searchUserPostsInternal,
     {
@@ -556,14 +654,21 @@ async function searchUserPostsForKeyword(
       keyword: args.keyword,
       maxPosts: args.maxPosts,
       ...(args.datePosted !== undefined ? { datePosted: args.datePosted } : {}),
+      ...(args.maxCalls !== undefined ? { maxCalls: args.maxCalls } : {}),
       ...(args.purpose !== undefined ? { purpose: args.purpose } : {}),
     }
   );
   if (result.success) {
-    return { posts: result.posts, ...(result.capped ? { capped: true } : {}) };
+    return {
+      posts: result.posts,
+      callsMade: result.callsMade,
+      ...(result.capped ? { capped: true } : {}),
+    };
   }
   return {
-    posts: [],
+    posts: result.posts,
+    callsMade: result.callsMade,
+    ...(result.capped ? { capped: true } : {}),
     error: result.error ?? `LinkedIn search failed for ${args.keyword}`,
   };
 }

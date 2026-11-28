@@ -739,6 +739,9 @@ export default defineSchema({
     qualificationLastFailure: v.optional(qualificationFailureValidator),
     qualificationProfileData: v.optional(v.any()),
     qualificationEvidenceFetchedAt: v.optional(v.number()),
+    // When enrichment performed a live LinkedIn recent-posts read (separate from
+    // qualification's fetch) so outreach can reuse fresh evidence without extra calls.
+    enrichmentEvidenceFetchedAt: v.optional(v.number()),
     // When the prospect was qualified
     qualifiedAt: v.optional(v.number()),
     // When the prospect most recently entered the disqualified state
@@ -784,6 +787,7 @@ export default defineSchema({
     emailSource: v.optional(prospectContactSourceValidator),
     phone: v.optional(v.string()),
     phoneSource: v.optional(prospectContactSourceValidator),
+    contactInfoFetchedAt: v.optional(v.number()),
     location: v.optional(v.string()),
 
     // Pipeline stage tracking
