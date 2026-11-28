@@ -22,6 +22,7 @@ import { generateInitialSetupDraft } from "./lib/setupGenerationCore";
 import { areAutonomousJobsPaused } from "./lib/autonomousJobHelpers";
 import { getSystemRuntimeConfig } from "./lib/runtimeConfigHelpers";
 import { markWorkspaceProfilesAsAiGenerated } from "./lib/workspaceProfileChangeCore";
+import { listWorkspaceIcpSignalMissingIndices } from "./lib/workspaceIcpSignalsCore";
 import { workflow } from "./lib/workflow";
 import { requestWorkspaceDeletion } from "./workflows/deleteWorkspace";
 import type { ActionCtx, MutationCtx } from "./_generated/server";
@@ -76,13 +77,72 @@ function benchmarkWorkspaceName(label: string) {
   return `${BENCHMARK_NAME_PREFIX}${label}`;
 }
 
-/** Creates the workspace from the prompt with production setup models. Does not start discovery. */
+/**
+ * The setup another benchmark workspace of the same prompt ended with, for a
+ * learning pair to share (issue #195). The source must be a started benchmark
+ * workspace: setup's draft has no ICP signals, so a workspace's start
+ * generates them and rewrites its criteria once. A copy of a started
+ * workspace carries both, so its own start keeps them. Throws rather than
+ * letting the caller fall back to a fresh setup.
+ */
+export const setupToCopy = internalQuery({
+  args: {
+    userId: v.id("users"),
+    sourceWorkspaceId: v.id("workspaces"),
+    prompt: v.string(),
+    useCaseKey: workspaceUseCaseKeyValidator,
+  },
+  handler: async (ctx, args) => {
+    const source = await ctx.db.get(args.sourceWorkspaceId);
+    if (!source?.name.startsWith(BENCHMARK_NAME_PREFIX)) {
+      throw new Error("The setup source is not a benchmark workspace");
+    }
+    if (source.userId !== args.userId) {
+      throw new Error("The setup source belongs to another user");
+    }
+    if (source.deletionWorkflowId || source.deletionStartedAt) {
+      throw new Error("The setup source is being deleted");
+    }
+    if (
+      source.rawUserDescription !== args.prompt ||
+      resolveWorkspaceUseCaseKey(source.useCaseKey) !==
+        resolveWorkspaceUseCaseKey(args.useCaseKey)
+    ) {
+      throw new Error("The setup source was made for another prompt");
+    }
+    const icps = source.icps ?? [];
+    if (
+      !source.targetingSpec ||
+      !source.improvedDescription ||
+      icps.length === 0 ||
+      source.onboardingIssueStatusCode === "icp_refresh_required" ||
+      listWorkspaceIcpSignalMissingIndices(icps).length > 0
+    ) {
+      throw new Error(
+        "The setup source has not finished its setup (start it first)"
+      );
+    }
+    return {
+      description: source.description,
+      improvedDescription: source.improvedDescription,
+      icps,
+      targetingSpec: source.targetingSpec,
+    };
+  },
+});
+
+/**
+ * Creates the workspace from the prompt with production setup models. Does
+ * not start discovery. With `copySetupFrom`, it takes that workspace's setup
+ * instead (see `setupToCopy`) and makes no setup model call.
+ */
 export const prepareWorkspace = internalAction({
   args: {
     userId: v.id("users"),
     label: v.string(),
     prompt: v.string(),
     useCaseKey: workspaceUseCaseKeyValidator,
+    copySetupFrom: v.optional(v.id("workspaces")),
   },
   handler: async (
     ctx,
@@ -90,23 +150,35 @@ export const prepareWorkspace = internalAction({
   ): Promise<{ workspaceId: Id<"workspaces">; createdAt: number }> => {
     const name = benchmarkWorkspaceName(args.label);
     const useCaseKey = resolveWorkspaceUseCaseKey(args.useCaseKey);
-    const draft = await generateInitialSetupDraft({
-      operation: "benchmarkPeopleSearchSetupDraft",
-      seedDescription: args.prompt,
-      useCaseKey,
-    });
+    const setup = args.copySetupFrom
+      ? await ctx.runQuery(internal.benchmarkPeopleSearch.setupToCopy, {
+          userId: args.userId,
+          sourceWorkspaceId: args.copySetupFrom,
+          prompt: args.prompt,
+          useCaseKey,
+        })
+      : await generateInitialSetupDraft({
+          operation: "benchmarkPeopleSearchSetupDraft",
+          seedDescription: args.prompt,
+          useCaseKey,
+        }).then((draft) => ({
+          description: draft.improvedDescription,
+          improvedDescription: draft.improvedDescription,
+          icps: markWorkspaceProfilesAsAiGenerated(draft.icps),
+          targetingSpec: draft.targetingSpec,
+        }));
     const createdAt = Date.now();
     const workspaceId = await ctx.runMutation(
       internal.workspaces.createWorkspaceInternal,
       {
         userId: args.userId,
         name,
-        description: draft.improvedDescription,
+        description: setup.description,
         rawUserDescription: args.prompt,
         seedDescription: args.prompt,
-        improvedDescription: draft.improvedDescription,
-        icps: markWorkspaceProfilesAsAiGenerated(draft.icps),
-        targetingSpec: draft.targetingSpec,
+        improvedDescription: setup.improvedDescription,
+        icps: setup.icps,
+        targetingSpec: setup.targetingSpec,
         descriptionSource: "manual",
         useCaseKey,
         isDefault: false,
@@ -116,6 +188,33 @@ export const prepareWorkspace = internalAction({
       }
     );
     return { workspaceId, createdAt };
+  },
+});
+
+/**
+ * The scoring fields of a workspace's criteria, in a stable order, so the
+ * runner can tell whether a learning pair shared one setup. Null when the
+ * workspace is gone; `criteria` is null when it has no targeting spec.
+ */
+export const setupCriteria = internalQuery({
+  args: { workspaceId: v.id("workspaces") },
+  handler: async (ctx, { workspaceId }) => {
+    const workspace = await ctx.db.get(workspaceId);
+    if (!workspace) return null;
+    const criteria = workspace.targetingSpec?.criteria;
+    if (!criteria) return { criteria: null };
+    const keyed = criteria.map((criterion) => {
+      const fields = {
+        kind: criterion.kind,
+        category: criterion.category,
+        evidence: criterion.evidence,
+        weight: criterion.weight,
+        terms: [...criterion.terms].sort(),
+      };
+      return { key: JSON.stringify(fields), fields };
+    });
+    keyed.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    return { criteria: keyed.map((item) => item.fields) };
   },
 });
 

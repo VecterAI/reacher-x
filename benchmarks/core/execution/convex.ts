@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { LearningCondition } from "../types";
 
@@ -19,6 +20,7 @@ import type { LearningCondition } from "../types";
 const PEOPLE_SEARCH_HOOKS = {
   poolLimitsStatus: "benchmarkPeopleSearch:poolLimitsStatus",
   prepareWorkspace: "benchmarkPeopleSearch:prepareWorkspace",
+  setupCriteria: "benchmarkPeopleSearch:setupCriteria",
   findRunWorkspace: "benchmarkPeopleSearch:findRunWorkspace",
   startWorkspace: "benchmarkPeopleSearch:startWorkspace",
   runStatus: "benchmarkPeopleSearch:runStatus",
@@ -367,6 +369,40 @@ export const linkdApiUnitsSchema = z.object({
 });
 export type LinkdApiUnits = z.infer<typeof linkdApiUnitsSchema>;
 
+const setupCriteriaSchema = z
+  .object({
+    criteria: z
+      .array(
+        z.object({
+          kind: z.string(),
+          category: z.string(),
+          evidence: z.string(),
+          weight: z.number(),
+          terms: z.array(z.string()),
+        })
+      )
+      .nullable(),
+  })
+  .nullable();
+type SetupCriteria = NonNullable<
+  NonNullable<z.infer<typeof setupCriteriaSchema>>["criteria"]
+>;
+
+/** The deployment returns the criteria in a stable order; the hash covers exactly those fields. */
+export function hashCriteria(criteria: SetupCriteria): string {
+  const canonical = criteria.map((item) => ({
+    kind: item.kind,
+    category: item.category,
+    evidence: item.evidence,
+    weight: item.weight,
+    terms: item.terms,
+  }));
+  return createHash("sha256")
+    .update(JSON.stringify(canonical))
+    .digest("hex")
+    .slice(0, 16);
+}
+
 export class ConvexCommandError extends Error {}
 
 export class ConvexReacherXDriver {
@@ -537,17 +573,38 @@ export class ConvexReacherXDriver {
     return status.limit;
   }
 
+  /**
+   * Creates the workspace. With `copySetupFrom` (a started workspace of the
+   * same prompt), the deployment copies that workspace's setup and makes no
+   * setup model call; it refuses rather than set up afresh.
+   */
   prepare(args: {
     userId: string;
     label: string;
     prompt: string;
     useCaseKey: string;
+    copySetupFrom?: string;
   }) {
+    const { copySetupFrom, ...rest } = args;
     return this.call(
       PEOPLE_SEARCH_HOOKS.prepareWorkspace,
-      args,
+      copySetupFrom ? { ...rest, copySetupFrom } : rest,
       workspaceRefSchema
     ).then((ref): BenchmarkWorkspace => ({ ...ref, label: args.label }));
+  }
+
+  /**
+   * A short hash of the workspace's criteria as scoring uses them (kind,
+   * category, evidence, weight, terms), or null when the workspace or its
+   * criteria are gone. Equal hashes mean a learning pair shared one setup.
+   */
+  async criteriaHash(workspace: BenchmarkWorkspace): Promise<string | null> {
+    const result = await this.call(
+      PEOPLE_SEARCH_HOOKS.setupCriteria,
+      { workspaceId: workspace.workspaceId },
+      setupCriteriaSchema
+    );
+    return result?.criteria ? hashCriteria(result.criteria) : null;
   }
 
   findPrepared(args: { userId: string; label: string; since: number }) {

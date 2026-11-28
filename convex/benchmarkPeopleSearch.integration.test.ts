@@ -411,3 +411,228 @@ describe("benchmark people-search hooks", () => {
     expect(workspace?.deletionStartedAt).toBe(2);
   });
 });
+
+describe("benchmark learning pairs share one setup (#195)", () => {
+  const PROMPT = "Find synthetic engineers.";
+  const icp = {
+    title: "Synthetic engineer",
+    description: "A synthetic profile",
+    painPoints: ["none"],
+    channels: ["linkedin"],
+    provenance: "ai_generated" as const,
+    syntheticExamples: [
+      {
+        platform: "twitter" as const,
+        displayName: "A",
+        title: "Engineer",
+        bio: "Builds things",
+      },
+      {
+        platform: "linkedin" as const,
+        displayName: "B",
+        title: "Engineer",
+        bio: "Builds things",
+      },
+    ],
+    syntheticPosts: ["Shipped a release"],
+    qualificationKeywords: ["engineer"],
+  };
+  const criterion = (id: string, evidence: "profile" | "either") => ({
+    id,
+    label: id,
+    description: "",
+    kind: "required" as const,
+    category: "profile_fit" as const,
+    evidence,
+    weight: 5,
+    terms: ["b", "a"],
+  });
+  const targetingSpec = {
+    version: 1 as const,
+    summary: "Synthetic engineers",
+    criteria: [criterion("role", "either"), criterion("city", "profile")],
+    searchHints: {
+      entities: [],
+      roleTitles: [],
+      locations: [],
+      industries: [],
+      companyNames: [],
+      exclusionTerms: [],
+    },
+  };
+
+  async function seedSource(t: ReturnType<typeof convexTest>) {
+    return await t.run(async (ctx) => {
+      const userId = await ctx.db.insert("users", {
+        workosUserId: "benchmark-pairs",
+        email: "benchmark-pairs@example.test",
+      });
+      // Benchmark runs use a plan that allows several workspaces.
+      await ctx.db.insert("userPlans", {
+        userId,
+        tier: "pro",
+        prospectsLimit: -1,
+        workspacesLimit: -1,
+        currentProspectsCount: 0,
+        updatedAt: 1,
+      });
+      const otherUserId = await ctx.db.insert("users", {
+        workosUserId: "benchmark-pairs-other",
+        email: "benchmark-pairs-other@example.test",
+      });
+      const source = await ctx.db.insert("workspaces", {
+        userId,
+        name: "Benchmark run-1_p01_on",
+        description: "Improved synthetic description",
+        improvedDescription: "Improved synthetic description",
+        rawUserDescription: PROMPT,
+        seedDescription: PROMPT,
+        useCaseKey: "recruiting",
+        icps: [icp],
+        targetingSpec,
+        isDefault: false,
+        updatedAt: Date.now(),
+      });
+      return { userId, otherUserId, source };
+    });
+  }
+
+  test("setupToCopy returns a started source's setup and refuses anything else", async () => {
+    const t = convexTest(schema, modules);
+    const { userId, otherUserId, source } = await seedSource(t);
+    const args = {
+      userId,
+      sourceWorkspaceId: source,
+      prompt: PROMPT,
+      useCaseKey: "recruiting" as "recruiting" | "general_outreach",
+    };
+    const setup = await t.query(
+      internal.benchmarkPeopleSearch.setupToCopy,
+      args
+    );
+    expect(setup.targetingSpec).toEqual(targetingSpec);
+    expect(setup.icps).toEqual([icp]);
+    expect(setup.improvedDescription).toBe("Improved synthetic description");
+
+    const copy = (patch: Partial<typeof args>) =>
+      t.query(internal.benchmarkPeopleSearch.setupToCopy, {
+        ...args,
+        ...patch,
+      });
+    await expect(copy({ userId: otherUserId })).rejects.toThrow(/another user/);
+    await expect(copy({ prompt: "Another prompt" })).rejects.toThrow(
+      /another prompt/
+    );
+    await expect(copy({ useCaseKey: "general_outreach" })).rejects.toThrow(
+      /another prompt/
+    );
+    // Not started: setup's draft has no ICP signals yet.
+    await t.run((ctx) =>
+      ctx.db.patch(source, {
+        icps: [{ ...icp, syntheticPosts: [], qualificationKeywords: [] }],
+      })
+    );
+    await expect(copy({})).rejects.toThrow(/has not finished its setup/);
+    await t.run((ctx) =>
+      ctx.db.patch(source, {
+        icps: [icp],
+        onboardingIssueStatusCode: "icp_refresh_required",
+      })
+    );
+    await expect(copy({})).rejects.toThrow(/has not finished its setup/);
+    await t.run((ctx) =>
+      ctx.db.patch(source, {
+        onboardingIssueStatusCode: undefined,
+        deletionStartedAt: 1,
+      })
+    );
+    await expect(copy({})).rejects.toThrow(/being deleted/);
+    await t.run((ctx) =>
+      ctx.db.patch(source, {
+        deletionStartedAt: undefined,
+        name: "Sales team",
+      })
+    );
+    await expect(copy({})).rejects.toThrow(/not a benchmark workspace/);
+  });
+
+  test("prepareWorkspace with copySetupFrom copies the setup without a setup model call", async () => {
+    const t = convexTest(schema, modules);
+    const { userId, source } = await seedSource(t);
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const { workspaceId } = await t.action(
+      internal.benchmarkPeopleSearch.prepareWorkspace,
+      {
+        userId,
+        label: "run-1_p01_off",
+        prompt: PROMPT,
+        useCaseKey: "recruiting",
+        copySetupFrom: source,
+      }
+    );
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+    const [copy, original] = await t.run(async (ctx) => [
+      await ctx.db.get(workspaceId),
+      await ctx.db.get(source),
+    ]);
+    expect(copy?.name).toBe("Benchmark run-1_p01_off");
+    expect(copy?.targetingSpec).toEqual(original?.targetingSpec);
+    expect(copy?.icps).toEqual(original?.icps);
+    expect(copy?.description).toBe(original?.description);
+    expect(copy?.improvedDescription).toBe(original?.improvedDescription);
+    expect(copy?.rawUserDescription).toBe(PROMPT);
+    // A refused source creates nothing and never falls back to a fresh setup.
+    await expect(
+      t.action(internal.benchmarkPeopleSearch.prepareWorkspace, {
+        userId,
+        label: "run-1_p02_off",
+        prompt: "Another prompt",
+        useCaseKey: "recruiting",
+        copySetupFrom: source,
+      })
+    ).rejects.toThrow(/another prompt/);
+    const names = await t.run(async (ctx) =>
+      (await ctx.db.query("workspaces").collect()).map((item) => item.name)
+    );
+    expect(names).not.toContain("Benchmark run-1_p02_off");
+  });
+
+  test("setupCriteria lists the scoring fields in a stable order", async () => {
+    const t = convexTest(schema, modules);
+    const { source } = await seedSource(t);
+    const read = () =>
+      t.query(internal.benchmarkPeopleSearch.setupCriteria, {
+        workspaceId: source,
+      });
+    const first = await read();
+    expect(first?.criteria).toEqual([
+      {
+        kind: "required",
+        category: "profile_fit",
+        evidence: "either",
+        weight: 5,
+        terms: ["a", "b"],
+      },
+      {
+        kind: "required",
+        category: "profile_fit",
+        evidence: "profile",
+        weight: 5,
+        terms: ["a", "b"],
+      },
+    ]);
+    // Reordered criteria are the same setup.
+    await t.run((ctx) =>
+      ctx.db.patch(source, {
+        targetingSpec: {
+          ...targetingSpec,
+          criteria: [...targetingSpec.criteria].reverse(),
+        },
+      })
+    );
+    expect(await read()).toEqual(first);
+    await t.run((ctx) => ctx.db.patch(source, { targetingSpec: undefined }));
+    expect(await read()).toEqual({ criteria: null });
+  });
+});

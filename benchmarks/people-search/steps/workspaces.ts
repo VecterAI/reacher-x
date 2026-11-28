@@ -116,6 +116,8 @@ export const workspaceRunRecordSchema: z.ZodType<WorkspaceRunRecord> = z.object(
       .object({ cycle: z.number().int(), limit: z.number().int() })
       .optional(),
     latestWorkflowId: z.string().optional(),
+    copiedSetupFrom: z.string().optional(),
+    criteriaHash: z.string().nullable().optional(),
   }
 );
 
@@ -178,6 +180,24 @@ const HARNESS_ENDINGS: readonly WorkspaceEnding[] = [
 export const workspaceUnitId = (
   slot: Pick<WorkspaceSlot, "taskId" | "learning">
 ) => `w-${slot.taskId}-${slot.learning}`;
+
+/**
+ * The unit whose workspace a slot copies its setup from: the other learning
+ * condition of the same prompt when it comes first in the schedule (issue
+ * #195). Null for a pair's first workspace and for a prompt without a pair.
+ */
+export function setupSourceUnit(
+  slots: readonly WorkspaceSlot[],
+  slot: WorkspaceSlot
+): string | null {
+  const index = slots.indexOf(slot);
+  const partner = slots.findIndex(
+    (other) => other.taskId === slot.taskId && other.learning !== slot.learning
+  );
+  return partner !== -1 && partner < index
+    ? workspaceUnitId(slots[partner]!)
+    : null;
+}
 
 /** Why a workspace the harness ended early is held for review, or null. */
 function harnessHold(record: WorkspaceRunRecord) {
@@ -396,12 +416,22 @@ export async function runWorkspaceUnits(
         throw new StepHalted(
           `${spec.id} ran only as a slice (${slicedEarlier.cycles.length} of ${slot.cycles} cycles). Move its checkpoint to the run's held/ folder to run it in full, or name the step's other workspaces in a slice.`
         );
+      // A pair's second workspace copies the first one's setup, so the
+      // first must have run (completed or held) before it.
+      const sourceUnit = held ? null : setupSourceUnit(slots, slot);
+      const copySetupFrom = sourceUnit
+        ? ran.get(sourceUnit)?.workspace.workspaceId
+        : undefined;
       let before: z.infer<typeof accountReadingSchema>[] = [];
       if (state === "new" || state === "pending" || held) {
         if (phase.signal.aborted || !session) {
           results.push({ slot, outcome: null });
           continue;
         }
+        if (sourceUnit && !copySetupFrom)
+          throw new StepHalted(
+            `${spec.id} copies the setup of ${sourceUnit}, which has not run yet. Run ${sourceUnit} first (name both in a slice, or the first alone).`
+          );
         // A held workspace's earlier use counts against the approval too.
         const used = recorded(
           held ? [...others(spec.id), held.outcome.record] : others(spec.id)
@@ -469,6 +499,7 @@ export async function runWorkspaceUnits(
                   useCaseKey: slot.useCaseKey,
                   learning: slot.learning,
                   cycles,
+                  ...(copySetupFrom && { copySetupFrom }),
                 },
                 hooks,
                 watch,

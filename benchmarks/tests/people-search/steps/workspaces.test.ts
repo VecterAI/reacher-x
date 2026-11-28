@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { RecordedRunCosts } from "../../../core/execution/convex";
 import { BudgetStop } from "../../../core/execution/spend";
-import { workspaceBudgetCheck } from "../../../people-search/steps/workspaces";
+import { segmentSchedule } from "../../../people-search/setup/schedule";
+import {
+  setupSourceUnit,
+  workspaceBudgetCheck,
+} from "../../../people-search/steps/workspaces";
 import { fakeDeployment } from "../../execution/fakeDeployment";
 
 // Synthetic accounts and records only.
@@ -103,4 +107,16 @@ test("records unreadable for several checks in a row stop the workspace", async 
     (error: unknown) =>
       error instanceof BudgetStop && /3 times in a row/.test(error.message)
   );
+});
+
+test("a pair's second workspace copies the first one's setup, whichever condition runs first", () => {
+  const options = { runId: "ps-0123456789ab-pilot", seed: 7 };
+  const pilot = segmentSchedule("pilot", options).workspaces;
+  assert.deepEqual(
+    pilot.map((slot) => setupSourceUnit(pilot, slot)),
+    [null, `w-${pilot[0]!.taskId}-on`, null, `w-${pilot[2]!.taskId}-off`]
+  );
+  // The main step runs one condition per prompt: nothing to copy.
+  const main = segmentSchedule("main", options).workspaces;
+  assert.ok(main.every((slot) => setupSourceUnit(main, slot) === null));
 });

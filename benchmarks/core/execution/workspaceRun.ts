@@ -43,6 +43,9 @@ export type WorkspacePlan = Readonly<{
   useCaseKey: string;
   learning: LearningCondition;
   cycles: number;
+  // The workspace of the same prompt whose setup this one copies (issue
+  // #195), so a learning pair shares one setup; absent to run setup.
+  copySetupFrom?: string;
 }>;
 
 export type WatchOptions = Readonly<{
@@ -198,6 +201,13 @@ export type WorkspaceRunRecord = Readonly<{
   // ended at its start because the query's matches were in, which is not
   // counted as a cycle. A continuation resumes the workspace at it.
   latestWorkflowId?: string;
+  // The workspace whose setup this one copied, when it did.
+  copiedSetupFrom?: string;
+  // A hash of the criteria the workspace ended with (kind, category,
+  // evidence, weight, terms), read after its stop; null when unreadable.
+  // Learning on and off are compared only when their hashes match. Absent
+  // in records made before it existed.
+  criteriaHash?: string | null;
 }>;
 
 /** What the runner learns about the match limit per query while it watches. */
@@ -285,6 +295,7 @@ async function prepare(
       label: plan.label,
       prompt: plan.prompt,
       useCaseKey: plan.useCaseKey,
+      ...(plan.copySetupFrom && { copySetupFrom: plan.copySetupFrom }),
     });
   } catch (error) {
     // The CLI can fail after the workspace was created; never create a second one.
@@ -615,6 +626,7 @@ export async function runWorkspace(
     .linkdApiUnitsSince(workspace.createdAt)
     .catch(() => null);
   const prospects = await driver.exportCandidates(workspace);
+  const criteriaHash = await driver.criteriaHash(workspace).catch(() => null);
   return {
     label: plan.label,
     workspace,
@@ -634,6 +646,8 @@ export async function runWorkspace(
     ...(limit.refusedWorkflowId && {
       latestWorkflowId: limit.refusedWorkflowId,
     }),
+    ...(plan.copySetupFrom && { copiedSetupFrom: plan.copySetupFrom }),
+    criteriaHash,
   };
 }
 
@@ -882,8 +896,20 @@ export async function resumeWorkspace(
     .linkdApiUnitsSince(workspace.createdAt)
     .catch(() => null);
   const prospects = await driver.exportCandidates(workspace);
+  // A recorded hash is checked again; criteria that changed (or can no
+  // longer be read) clear it for good. A missing hash (a record made before
+  // it existed) or a cleared one stays as it is, since a hash read now says
+  // nothing about the earlier attempt. Either way the workspace is never
+  // compared as if one setup ran throughout.
+  const criteriaHash = held.criteriaHash
+    ? (await driver.criteriaHash(workspace).catch(() => null)) ===
+      held.criteriaHash
+      ? held.criteriaHash
+      : null
+    : held.criteriaHash;
   return {
     ...held,
+    ...(criteriaHash !== undefined && { criteriaHash }),
     endedAt,
     ending: watched.ending,
     detail: watched.detail,

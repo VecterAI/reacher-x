@@ -92,3 +92,50 @@ test("an earlier cycle's qualification and lessons still count as pending after 
   assert.equal(later?.workflowState, "inProgress");
   assert.deepEqual([later?.counts.pending, later?.pendingLessonWrites], [0, 0]);
 });
+
+test("a copied setup needs a started workspace of the same prompt, and makes no setup call", async () => {
+  const accounts = new SyntheticAccounts();
+  const clock = syntheticClock(1_000_000);
+  const { driver } = syntheticDeployment(accounts, clock, "synthetic-key");
+  const base = {
+    userId: "synthetic-user",
+    prompt: peopleSearchPlan.prompts[0].text,
+    useCaseKey: "general_outreach",
+  };
+  const first = await driver.prepare({ ...base, label: "synthetic_p01_on" });
+  // Not started yet: its setup is not final, so it cannot be copied.
+  await assert.rejects(
+    driver.prepare({
+      ...base,
+      label: "synthetic_p01_off",
+      copySetupFrom: first.workspaceId,
+    })
+  );
+  await driver.start(first);
+  await clock.sleep(60_000);
+  await assert.rejects(
+    driver.prepare({
+      ...base,
+      prompt: peopleSearchPlan.prompts[1].text,
+      label: "synthetic_p02_off",
+      copySetupFrom: first.workspaceId,
+    })
+  );
+  const usage = accounts.openRouterUsage;
+  const copy = await driver.prepare({
+    ...base,
+    label: "synthetic_p01_off",
+    copySetupFrom: first.workspaceId,
+  });
+  assert.equal(accounts.openRouterUsage, usage);
+  assert.equal(
+    await driver.criteriaHash(copy),
+    await driver.criteriaHash(first)
+  );
+  // A fresh setup of the same prompt is its own setup.
+  const fresh = await driver.prepare({ ...base, label: "synthetic_p01_x" });
+  assert.notEqual(
+    await driver.criteriaHash(fresh),
+    await driver.criteriaHash(first)
+  );
+});

@@ -55,6 +55,9 @@ type Workspace = {
   cycles: Cycle[];
   nextRunAt: number | null;
   prospects: ExportedProspect[];
+  // Which setup the workspace runs: its own, or the one it copied.
+  setupId: string;
+  prompt: string;
 };
 
 function prospects(workspace: Workspace, cycle: Cycle, learningOff: boolean) {
@@ -233,6 +236,15 @@ export function syntheticDeployment(
           (item) => item.text === args.prompt
         );
         if (!prompt) throw new Error("Unknown prompt.");
+        // As the deployment does: a copy needs a started workspace of the
+        // same prompt and makes no setup model call; it never falls back.
+        let setupId = `synthetic-setup-${workspaces.size + 1}`;
+        if (args.copySetupFrom !== undefined) {
+          const source = find({ workspaceId: args.copySetupFrom });
+          if (!source || source.prompt !== args.prompt || !source.cycles.length)
+            throw new Error("The setup source cannot be copied.");
+          setupId = source.setupId;
+        }
         const workspace: Workspace = {
           id: `synthetic-ws-${workspaces.size + 1}`,
           label: String(args.label),
@@ -244,10 +256,12 @@ export function syntheticDeployment(
           cycles: [],
           nextRunAt: null,
           prospects: [],
+          setupId,
+          prompt: String(args.prompt),
         };
         workspaces.set(workspace.id, workspace);
         // Setup writes the workspace's plan with a model call.
-        accounts.openRouterUsage += 0.02;
+        if (args.copySetupFrom === undefined) accounts.openRouterUsage += 0.02;
         return { workspaceId: workspace.id, createdAt: workspace.createdAt };
       },
       "benchmarkPeopleSearch:findRunWorkspace": (args) => {
@@ -257,6 +271,21 @@ export function syntheticDeployment(
         return workspace
           ? { workspaceId: workspace.id, createdAt: workspace.createdAt }
           : null;
+      },
+      "benchmarkPeopleSearch:setupCriteria": (args) => {
+        const workspace = workspaces.get(String(args.workspaceId));
+        if (!workspace) return null;
+        return {
+          criteria: [
+            {
+              kind: "required",
+              category: "profile_fit",
+              evidence: "either",
+              weight: 5,
+              terms: [workspace.setupId],
+            },
+          ],
+        };
       },
       "benchmarkPeopleSearch:startWorkspace": (args) => {
         const workspace = find(args);

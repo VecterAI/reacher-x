@@ -30,6 +30,15 @@ test("the dry run reaches D2 with synthetic labels read back and the learning me
   assert.match(pilot.report, /## ReacherX cycle by cycle/);
   assert.match(pilot.report, /Learning on minus off/);
   assert.match(pilot.decision ?? "", /# D2 checkpoint/);
+  // Prompt 1's second workspace copied the first one's setup (issue #195).
+  const [first, second] = pilot.outcome.workspaces;
+  assert.equal(first.record.copiedSetupFrom, undefined);
+  assert.equal(
+    second.record.copiedSetupFrom,
+    first.record.workspace.workspaceId
+  );
+  assert.ok(first.record.criteriaHash);
+  assert.equal(second.record.criteriaHash, first.record.criteriaHash);
 });
 
 test("pnpm benchmark --dry-run prints the reports and contacts nothing", async () => {
