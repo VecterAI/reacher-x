@@ -95,10 +95,16 @@ import {
 } from "./lib/planUsageState";
 import {
   getWorkflowEvidencePostId,
+  sanitizeLinkedInProfileForWorkflow,
   sanitizeProspectDataForWorkflow,
   sanitizeProspectEvidencePostsForWorkflow,
   sanitizeWorkflowValue,
 } from "./lib/workflowSafeProspect";
+import {
+  canReuseQualificationEvidenceForEnrichment,
+  resolveLinkedInEvidenceFreshnessMs,
+  resolveLinkedInFinanceKeywordSearchMaxCalls,
+} from "./lib/linkedinEvidenceReuseCore";
 import {
   buildSetupPreviewCapacityResetPatch,
   canWriteSetupPreviewProspectBatch,
@@ -779,6 +785,34 @@ export const getProspectWorkflowDataInternal = internalQuery({
       return null;
     }
 
+    const nowMs = getCurrentUTCTimestamp();
+    const freshnessEnv =
+      typeof process !== "undefined"
+        ? process.env?.LINKEDIN_EVIDENCE_FRESHNESS_HOURS
+        : undefined;
+    const financeMaxCallsEnv =
+      typeof process !== "undefined"
+        ? process.env?.LINKEDIN_FINANCE_KEYWORD_SEARCH_MAX_CALLS
+        : undefined;
+    const freshnessMs = resolveLinkedInEvidenceFreshnessMs(freshnessEnv);
+    const financeKeywordSearchMaxCalls =
+      resolveLinkedInFinanceKeywordSearchMaxCalls(financeMaxCallsEnv);
+    const hasStoredEvidencePosts = Array.isArray(prospect.evidencePosts);
+    const sanitizedQualificationProfileData =
+      prospect.platform === "linkedin" &&
+      isRecord(prospect.qualificationProfileData)
+        ? sanitizeLinkedInProfileForWorkflow(prospect.qualificationProfileData)
+        : undefined;
+    const isQualificationEvidenceFresh =
+      prospect.platform === "linkedin" &&
+      canReuseQualificationEvidenceForEnrichment({
+        qualificationProfileData: sanitizedQualificationProfileData,
+        qualificationEvidenceFetchedAt: prospect.qualificationEvidenceFetchedAt,
+        hasStoredEvidencePosts,
+        nowMs,
+        freshnessMs,
+      });
+
     return sanitizeWorkflowValue({
       _id: prospect._id,
       _creationTime: prospect._creationTime,
@@ -797,6 +831,14 @@ export const getProspectWorkflowDataInternal = internalQuery({
       enrichmentStatus: prospect.enrichmentStatus,
       matchedKeywords: prospect.matchedKeywords,
       discoveryContext: prospect.discoveryContext,
+      linkedinUserUrn: prospect.linkedinUserUrn,
+      socialProfiles: prospect.socialProfiles,
+      qualificationProfileData: sanitizedQualificationProfileData,
+      qualificationEvidenceFetchedAt: prospect.qualificationEvidenceFetchedAt,
+      enrichmentEvidenceFetchedAt: prospect.enrichmentEvidenceFetchedAt,
+      hasStoredEvidencePosts,
+      isQualificationEvidenceFresh,
+      financeKeywordSearchMaxCalls,
       finance: prospect.finance
         ? {
             displayValue: prospect.finance.displayValue,
@@ -804,7 +846,7 @@ export const getProspectWorkflowDataInternal = internalQuery({
         : undefined,
       data: sanitizeProspectDataForWorkflow(prospect.data, prospect.platform),
       evidencePosts: sanitizeProspectEvidencePostsForWorkflow(
-        Array.isArray(prospect.evidencePosts) ? prospect.evidencePosts : [],
+        hasStoredEvidencePosts ? prospect.evidencePosts : [],
         prospect.platform
       ),
     });
@@ -2266,6 +2308,7 @@ export const updateProspectEnrichment = internalMutation({
       )
     ),
     evidencePosts: v.optional(v.array(v.any())),
+    enrichmentEvidenceFetchedAt: v.optional(v.number()),
     socialProfiles: v.optional(
       v.object({
         twitter: v.optional(
@@ -2332,6 +2375,8 @@ export const updateProspectEnrichment = internalMutation({
     if (args.painPoints !== undefined) updateData.painPoints = args.painPoints;
     if (args.evidencePosts !== undefined)
       updateData.evidencePosts = args.evidencePosts;
+    if (args.enrichmentEvidenceFetchedAt !== undefined)
+      updateData.enrichmentEvidenceFetchedAt = args.enrichmentEvidenceFetchedAt;
     if (args.socialProfiles !== undefined)
       updateData.socialProfiles = args.socialProfiles;
     if (args.enrichedAt !== undefined) updateData.enrichedAt = args.enrichedAt;
@@ -2362,6 +2407,57 @@ export const updateProspectEnrichment = internalMutation({
     }
 
     return { success: true, skipped: false };
+  },
+});
+
+/**
+ * Cache lazily fetched LinkedIn contact info on a prospect without overwriting
+ * existing populated contact values when the lookup returned empty fields.
+ */
+export const saveProspectContactInfoInternal = internalMutation({
+  args: {
+    prospectId: v.id("prospects"),
+    email: v.optional(v.string()),
+    emailSource: v.optional(prospectContactSourceValidator),
+    phone: v.optional(v.string()),
+    phoneSource: v.optional(prospectContactSourceValidator),
+    websiteUrl: v.optional(v.string()),
+    fetchedAt: v.number(),
+  },
+  returns: v.object({
+    updated: v.boolean(),
+  }),
+  handler: async (ctx, args) => {
+    const prospect = await ctx.db.get(args.prospectId);
+    if (!prospect) {
+      return { updated: false };
+    }
+
+    const patch: Record<string, unknown> = {
+      contactInfoFetchedAt: args.fetchedAt,
+      updatedAt: getCurrentUTCTimestamp(),
+    };
+
+    if (args.email) {
+      patch.email = args.email;
+      if (args.emailSource) {
+        patch.emailSource = args.emailSource;
+      }
+    }
+
+    if (args.phone) {
+      patch.phone = args.phone;
+      if (args.phoneSource) {
+        patch.phoneSource = args.phoneSource;
+      }
+    }
+
+    if (args.websiteUrl && !prospect.websiteUrl) {
+      patch.websiteUrl = args.websiteUrl;
+    }
+
+    await ctx.db.patch(args.prospectId, patch);
+    return { updated: true };
   },
 });
 

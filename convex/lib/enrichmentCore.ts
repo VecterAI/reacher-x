@@ -679,6 +679,8 @@ export async function enrichLinkedInProfile(params: {
         undefined;
       briefIntro = (profile.summary as string) || undefined;
       company = extracted.company;
+      websiteUrl =
+        (profile.website as string) || extracted.websiteUrl || undefined;
 
       // Position company from first position if not extracted
       if (!company) {
@@ -706,11 +708,13 @@ export async function enrichLinkedInProfile(params: {
       }
     }
 
+    const profileHandle =
+      (profile.publicIdentifier as string) ||
+      (profile.username as string) ||
+      undefined;
     const profileUrl =
       linkedinUrl ||
-      (profile.publicIdentifier
-        ? `https://linkedin.com/in/${profile.publicIdentifier}`
-        : undefined);
+      (profileHandle ? `https://linkedin.com/in/${profileHandle}` : undefined);
     const contactWebsites =
       (contactInfo?.websites as Array<{ url: string }> | undefined)?.map(
         (site) => site.url
@@ -762,9 +766,7 @@ export async function enrichLinkedInProfile(params: {
       socialProfiles: (() => {
         // Extract username from LinkedIn URL using utility
         const linkedinUsername =
-          extractLinkedInUsername(linkedinUrl) ||
-          (profile.publicIdentifier as string) ||
-          undefined;
+          extractLinkedInUsername(linkedinUrl) || profileHandle || undefined;
         const profileUrn = (profile.urn as string) || undefined;
 
         if (!linkedinUsername) return undefined;

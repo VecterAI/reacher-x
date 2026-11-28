@@ -7,6 +7,9 @@
 "use client";
 
 import * as React from "react";
+import { useAction } from "convex/react";
+import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
 import { cn, parseText } from "@/shared/lib/utils";
 import {
   PageLayout,
@@ -79,6 +82,7 @@ export interface ProspectProfileData {
   emailSource?: ProspectContactSource;
   phone?: string;
   phoneSource?: ProspectContactSource;
+  contactInfoFetchedAt?: number;
   finance?: {
     displayValue: string;
     evidencePosts?: unknown[];
@@ -462,36 +466,49 @@ export function ProspectProfilePanel({
 
                     {/* Details */}
                     <section className="px-4 py-4">
-                      <ProspectDetailsCard
-                        qualificationReasoning={prospect.qualificationReasoning}
-                        qualificationStatus={prospect.qualificationStatus}
-                        qualificationScore={prospect.qualificationScore}
-                        qualificationSourceCount={
-                          prospect.qualificationSources?.length
-                        }
-                        status={prospect.status}
-                        company={prospect.company}
-                        websiteUrl={prospect.websiteUrl}
-                        websiteHref={prospect.websiteHref}
-                        websiteDisplayText={prospect.websiteDisplayText}
-                        email={prospect.email}
-                        emailSource={prospect.emailSource}
-                        phone={prospect.phone}
-                        phoneSource={prospect.phoneSource}
-                        finance={prospect.finance?.displayValue}
-                        location={prospect.location}
-                        foundViaLabel={
-                          prospect.platform === "twitter"
-                            ? prospect.discoverySource === "conversation_reply"
-                              ? "X reply"
-                              : "X search"
-                            : undefined
-                        }
-                        onFinanceClick={handleFinanceClick}
-                        onQualificationSourcesClick={
-                          handleQualificationSourcesClick
-                        }
-                      />
+                      {mode === "default" ? (
+                        <LiveProspectDetailsCard
+                          prospect={prospect}
+                          onFinanceClick={handleFinanceClick}
+                          onQualificationSourcesClick={
+                            handleQualificationSourcesClick
+                          }
+                        />
+                      ) : (
+                        <ProspectDetailsCard
+                          qualificationReasoning={
+                            prospect.qualificationReasoning
+                          }
+                          qualificationStatus={prospect.qualificationStatus}
+                          qualificationScore={prospect.qualificationScore}
+                          qualificationSourceCount={
+                            prospect.qualificationSources?.length
+                          }
+                          status={prospect.status}
+                          company={prospect.company}
+                          websiteUrl={prospect.websiteUrl}
+                          websiteHref={prospect.websiteHref}
+                          websiteDisplayText={prospect.websiteDisplayText}
+                          email={prospect.email}
+                          emailSource={prospect.emailSource}
+                          phone={prospect.phone}
+                          phoneSource={prospect.phoneSource}
+                          finance={prospect.finance?.displayValue}
+                          location={prospect.location}
+                          foundViaLabel={
+                            prospect.platform === "twitter"
+                              ? prospect.discoverySource ===
+                                "conversation_reply"
+                                ? "X reply"
+                                : "X search"
+                              : undefined
+                          }
+                          onFinanceClick={handleFinanceClick}
+                          onQualificationSourcesClick={
+                            handleQualificationSourcesClick
+                          }
+                        />
+                      )}
                     </section>
 
                     <Separator orientation="horizontal" className="my-0" />
@@ -583,6 +600,117 @@ export function ProspectProfilePanel({
   }
 
   return panel;
+}
+
+/**
+ * Connected details card mounted only in live (`mode="default"`) views so
+ * read-only preview surfaces outside ConvexProvider never invoke `useAction`.
+ */
+function LiveProspectDetailsCard({
+  prospect,
+  onFinanceClick,
+  onQualificationSourcesClick,
+}: {
+  prospect: ProspectProfileData;
+  onFinanceClick?: () => void;
+  onQualificationSourcesClick?: () => void;
+}) {
+  const [isLoadingContactInfo, setIsLoadingContactInfo] = React.useState(false);
+  const [contactInfoError, setContactInfoError] = React.useState<string | null>(
+    null
+  );
+  const getProspectContactInfo = useAction(api.linkedin.getProspectContactInfo);
+  const requestGenerationRef = React.useRef(0);
+
+  React.useEffect(() => {
+    requestGenerationRef.current += 1;
+    setIsLoadingContactInfo(false);
+    setContactInfoError(null);
+  }, [prospect.id]);
+
+  const canLoadContactInfo =
+    prospect.platform === "linkedin" &&
+    Boolean(prospect.id) &&
+    !prospect.email &&
+    !prospect.phone &&
+    prospect.contactInfoFetchedAt === undefined;
+
+  const contactInfoChecked =
+    prospect.platform === "linkedin" &&
+    !prospect.email &&
+    !prospect.phone &&
+    prospect.contactInfoFetchedAt !== undefined;
+
+  const handleLoadContactInfo = React.useCallback(async () => {
+    if (!prospect.id || isLoadingContactInfo) {
+      return;
+    }
+
+    const requestGeneration = requestGenerationRef.current + 1;
+    requestGenerationRef.current = requestGeneration;
+    setIsLoadingContactInfo(true);
+    setContactInfoError(null);
+
+    try {
+      const result = await getProspectContactInfo({
+        prospectId: prospect.id as Id<"prospects">,
+      });
+
+      if (requestGenerationRef.current !== requestGeneration) {
+        return;
+      }
+
+      if (result?.error) {
+        setContactInfoError(
+          "Couldn't load contact details right now. Try again."
+        );
+      }
+    } catch {
+      if (requestGenerationRef.current === requestGeneration) {
+        setContactInfoError(
+          "Couldn't load contact details right now. Try again."
+        );
+      }
+    } finally {
+      if (requestGenerationRef.current === requestGeneration) {
+        setIsLoadingContactInfo(false);
+      }
+    }
+  }, [getProspectContactInfo, isLoadingContactInfo, prospect.id]);
+
+  return (
+    <ProspectDetailsCard
+      qualificationReasoning={prospect.qualificationReasoning}
+      qualificationStatus={prospect.qualificationStatus}
+      qualificationScore={prospect.qualificationScore}
+      qualificationSourceCount={prospect.qualificationSources?.length}
+      status={prospect.status}
+      company={prospect.company}
+      websiteUrl={prospect.websiteUrl}
+      websiteHref={prospect.websiteHref}
+      websiteDisplayText={prospect.websiteDisplayText}
+      email={prospect.email}
+      emailSource={prospect.emailSource}
+      phone={prospect.phone}
+      phoneSource={prospect.phoneSource}
+      canLoadContactInfo={canLoadContactInfo}
+      isLoadingContactInfo={isLoadingContactInfo}
+      contactInfoChecked={contactInfoChecked}
+      contactInfoError={contactInfoError}
+      onLoadContactInfo={handleLoadContactInfo}
+      finance={prospect.finance?.displayValue}
+      location={prospect.location}
+      foundViaLabel={
+        prospect.platform === "twitter"
+          ? prospect.discoverySource === "conversation_reply"
+            ? "X reply"
+            : "X search"
+          : undefined
+      }
+      onFinanceClick={onFinanceClick}
+      onQualificationSourcesClick={onQualificationSourcesClick}
+    />
+  );
 }
 
 function dedupePostsById(posts: unknown[]): unknown[] {

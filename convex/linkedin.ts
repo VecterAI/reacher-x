@@ -122,6 +122,13 @@ import {
   fetchTregLinkedInCompanyPosts,
   fetchTregLinkedInProfile,
 } from "./integrations/linkedin/tregOperations";
+import { resolveLinkedInProspectProfileIdentifiers } from "./integrations/linkedin/profileIdentity";
+import {
+  buildTelHref,
+  normalizeEmailAddress,
+  normalizePhoneNumber,
+  type ProspectContactSource,
+} from "../shared/lib/utils/contact/contactUtils";
 import {
   buildStyleSourceKey,
   getNextStyleSourceVersion,
@@ -3779,6 +3786,10 @@ export const getLinkedInProfileSupplemental = action({
           }).catch(() => null)
         : Promise.resolve(null);
 
+    const hasCachedContactInfo =
+      prospect.contactInfoFetchedAt !== undefined ||
+      Boolean(prospect.email && prospect.phone);
+
     const [
       companyResult,
       tregProfileResult,
@@ -3796,7 +3807,7 @@ export const getLinkedInProfileSupplemental = action({
             .catch(() => null)
         : Promise.resolve(null),
       tregProfilePromise,
-      !useTreg && args.username
+      !useTreg && !hasCachedContactInfo && args.username
         ? requestLinkdApi<LinkedInContactInfo>(
             ctx,
             "/api/v1/profile/contact-info",
@@ -3833,7 +3844,65 @@ export const getLinkedInProfileSupplemental = action({
     ]);
 
     const resolvedContactInfo =
-      contactInfoResult ?? tregProfileResult?.contactInfo ?? null;
+      contactInfoResult ??
+      tregProfileResult?.contactInfo ??
+      (prospect.email || prospect.phone
+        ? {
+            emailAddress: prospect.email ?? null,
+            phoneNumber: prospect.phone ?? null,
+            websites: prospect.websiteUrl
+              ? [{ url: prospect.websiteUrl, category: "OTHER" }]
+              : [],
+          }
+        : null);
+
+    if (contactInfoResult && prospect.contactInfoFetchedAt === undefined) {
+      const normalizedEmail = contactInfoResult.emailAddress
+        ? normalizeEmailAddress(contactInfoResult.emailAddress)
+        : undefined;
+      const normalizedRawPhone = contactInfoResult.phoneNumber
+        ? normalizePhoneNumber(contactInfoResult.phoneNumber)
+        : undefined;
+      const normalizedPhone =
+        normalizedRawPhone && buildTelHref(normalizedRawPhone).length >= 7
+          ? normalizedRawPhone
+          : undefined;
+      const firstWebsite = contactInfoResult.websites
+        ?.find(
+          (site) => typeof site.url === "string" && site.url.trim().length > 0
+        )
+        ?.url?.trim();
+      const profileUrl =
+        prospect.socialProfiles?.linkedin?.url ??
+        (args.username
+          ? `https://www.linkedin.com/in/${args.username}`
+          : undefined);
+      await ctx
+        .runMutation(internal.prospects.saveProspectContactInfoInternal, {
+          prospectId: prospect._id,
+          email: normalizedEmail,
+          emailSource: normalizedEmail
+            ? {
+                sourceType: "linkedin_contact_info",
+                sourceLabel: "LinkedIn contact info",
+                confidence: 0.99,
+                sourceUrl: profileUrl,
+              }
+            : undefined,
+          phone: normalizedPhone,
+          phoneSource: normalizedPhone
+            ? {
+                sourceType: "linkedin_contact_info",
+                sourceLabel: "LinkedIn contact info",
+                confidence: 0.99,
+                sourceUrl: profileUrl,
+              }
+            : undefined,
+          websiteUrl: firstWebsite,
+          fetchedAt: getCurrentUTCTimestamp(),
+        })
+        .catch(() => null);
+    }
     const resolvedOverview: LinkdApiProfileOverview | null =
       overviewResult ??
       (tregProfileResult
@@ -3912,6 +3981,207 @@ export const getLinkedInProfileSupplemental = action({
       isCreator: liveProfile?.is_creator ?? resolvedOverview?.creator,
       isPremium: liveProfile?.is_premium ?? resolvedOverview?.premium,
     };
+  },
+});
+
+export type LinkedInProspectContactInfoResult = {
+  cached: boolean;
+  found: boolean;
+  email?: string;
+  emailSource?: ProspectContactSource;
+  phone?: string;
+  phoneSource?: ProspectContactSource;
+  websiteUrl?: string;
+  contactInfoFetchedAt?: number;
+  error?: string;
+};
+
+/**
+ * Fetch LinkedIn contact info on demand (contact-only call, never re-fetching
+ * `/profile/full`) and cache the result on the prospect document.
+ */
+async function fetchAndCacheLinkedInProspectContactInfo(
+  ctx: ActionCtx,
+  prospect: Doc<"prospects">,
+  options?: { force?: boolean }
+): Promise<LinkedInProspectContactInfoResult> {
+  if (
+    !options?.force &&
+    (prospect.contactInfoFetchedAt !== undefined ||
+      (Boolean(prospect.email) && Boolean(prospect.phone)))
+  ) {
+    return {
+      cached: true,
+      found: Boolean(prospect.email || prospect.phone),
+      email: prospect.email,
+      emailSource: prospect.emailSource,
+      phone: prospect.phone,
+      phoneSource: prospect.phoneSource,
+      websiteUrl: prospect.websiteUrl,
+      contactInfoFetchedAt: prospect.contactInfoFetchedAt,
+    };
+  }
+
+  const identifiers = resolveLinkedInProspectProfileIdentifiers(
+    prospect as unknown as Record<string, unknown>
+  );
+  const profileUrl =
+    prospect.socialProfiles?.linkedin?.url ??
+    (identifiers.username
+      ? `https://www.linkedin.com/in/${identifiers.username}`
+      : undefined);
+
+  if (!identifiers.username && !identifiers.profileUrn && !profileUrl) {
+    return {
+      cached: false,
+      found: Boolean(prospect.email || prospect.phone),
+      email: prospect.email,
+      emailSource: prospect.emailSource,
+      phone: prospect.phone,
+      phoneSource: prospect.phoneSource,
+      websiteUrl: prospect.websiteUrl,
+      contactInfoFetchedAt: prospect.contactInfoFetchedAt,
+      error:
+        "This profile is missing LinkedIn details needed to check contact info.",
+    };
+  }
+
+  const contactResult = await ctx.runAction(
+    internal.integrations.linkedin.getProfile.getContactInfo,
+    {
+      username: identifiers.username,
+      urn: identifiers.profileUrn,
+      profileUrl,
+    }
+  );
+
+  if (!contactResult.success) {
+    return {
+      cached: false,
+      found: Boolean(prospect.email || prospect.phone),
+      email: prospect.email,
+      emailSource: prospect.emailSource,
+      phone: prospect.phone,
+      phoneSource: prospect.phoneSource,
+      websiteUrl: prospect.websiteUrl,
+      contactInfoFetchedAt: prospect.contactInfoFetchedAt,
+      error: contactResult.error || "Could not check contact info right now.",
+    };
+  }
+
+  const normalizedEmail = contactResult.contactInfo?.emailAddress
+    ? normalizeEmailAddress(contactResult.contactInfo.emailAddress)
+    : undefined;
+  const normalizedRawPhone = contactResult.contactInfo?.phoneNumber
+    ? normalizePhoneNumber(contactResult.contactInfo.phoneNumber)
+    : undefined;
+  const normalizedPhone =
+    normalizedRawPhone && buildTelHref(normalizedRawPhone).length >= 7
+      ? normalizedRawPhone
+      : undefined;
+  const firstWebsite = contactResult.contactInfo?.websites
+    ?.find((site) => typeof site.url === "string" && site.url.trim().length > 0)
+    ?.url?.trim();
+
+  const emailSource: ProspectContactSource | undefined = normalizedEmail
+    ? {
+        sourceType: "linkedin_contact_info",
+        sourceLabel: "LinkedIn contact info",
+        confidence: 0.99,
+        sourceUrl: profileUrl,
+      }
+    : undefined;
+  const phoneSource: ProspectContactSource | undefined = normalizedPhone
+    ? {
+        sourceType: "linkedin_contact_info",
+        sourceLabel: "LinkedIn contact info",
+        confidence: 0.99,
+        sourceUrl: profileUrl,
+      }
+    : undefined;
+  const fetchedAt = getCurrentUTCTimestamp();
+
+  await ctx.runMutation(internal.prospects.saveProspectContactInfoInternal, {
+    prospectId: prospect._id,
+    email: normalizedEmail,
+    emailSource,
+    phone: normalizedPhone,
+    phoneSource,
+    websiteUrl: firstWebsite,
+    fetchedAt,
+  });
+
+  const resolvedEmail = normalizedEmail ?? prospect.email;
+  const resolvedPhone = normalizedPhone ?? prospect.phone;
+
+  return {
+    cached: false,
+    found: Boolean(resolvedEmail || resolvedPhone),
+    email: resolvedEmail,
+    emailSource: normalizedEmail ? emailSource : prospect.emailSource,
+    phone: resolvedPhone,
+    phoneSource: normalizedPhone ? phoneSource : prospect.phoneSource,
+    websiteUrl: prospect.websiteUrl ?? firstWebsite,
+    contactInfoFetchedAt: fetchedAt,
+  };
+}
+
+/**
+ * Internal lazy contact-info lookup used when starting LinkedIn outreach.
+ * Uses a standalone contact-only provider call and caches results on the prospect.
+ */
+export const fetchLinkedInProspectContactInfoInternal = internalAction({
+  args: {
+    prospectId: v.id("prospects"),
+    force: v.optional(v.boolean()),
+  },
+  handler: async (
+    ctx,
+    args
+  ): Promise<LinkedInProspectContactInfoResult | null> => {
+    const prospect = await ctx.runQuery(
+      internal.prospects.getProspectInternal,
+      {
+        prospectId: args.prospectId,
+      }
+    );
+    if (!prospect || prospect.platform !== "linkedin") {
+      return null;
+    }
+
+    return await fetchAndCacheLinkedInProspectContactInfo(ctx, prospect, {
+      force: args.force,
+    });
+  },
+});
+
+/**
+ * On-demand LinkedIn contact-info lookup for the prospect profile panel.
+ * Authenticates ownership, runs a contact-only fetch (never `/profile/full`),
+ * and caches the result on the prospect document.
+ */
+export const getProspectContactInfo = action({
+  args: {
+    prospectId: v.id("prospects"),
+    force: v.optional(v.boolean()),
+  },
+  handler: async (
+    ctx,
+    args
+  ): Promise<LinkedInProspectContactInfoResult | null> => {
+    const userId = await getCurrentUserId(ctx);
+    const prospect = await getOwnedLinkedInProspectForUser(
+      ctx,
+      userId,
+      args.prospectId
+    );
+    if (!prospect) {
+      return null;
+    }
+
+    return await fetchAndCacheLinkedInProspectContactInfo(ctx, prospect, {
+      force: args.force,
+    });
   },
 });
 

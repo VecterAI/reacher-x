@@ -99,6 +99,12 @@ const app = defineApp({
     ENRICHMENT_MAX_PARALLELISM: v.optional(v.string()),
     ENRICHMENT_RETRY_MAX_ATTEMPTS: v.optional(v.string()),
     ENRICHMENT_RETRY_INITIAL_BACKOFF_MS: v.optional(v.string()),
+    // Hours during which stored LinkedIn qualification/enrichment evidence
+    // (profile + recent posts) is reused before falling back to live reads.
+    LINKEDIN_EVIDENCE_FRESHNESS_HOURS: v.optional(v.string()),
+    // Maximum LinkedIn finance keyword post-search provider calls per prospect
+    // during enrichment (0 disables extra finance post searches; default 3).
+    LINKEDIN_FINANCE_KEYWORD_SEARCH_MAX_CALLS: v.optional(v.string()),
     OUTREACH_PLAN_MAX_PARALLELISM: v.optional(v.string()),
     OUTREACH_PLAN_RETRY_MAX_ATTEMPTS: v.optional(v.string()),
     OUTREACH_PLAN_RETRY_INITIAL_BACKOFF_MS: v.optional(v.string()),
