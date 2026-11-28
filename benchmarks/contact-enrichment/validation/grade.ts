@@ -12,12 +12,7 @@ import {
   type EmailVerdict,
   type MxCheck,
 } from "./email";
-import {
-  internationalOnly,
-  localPhoneCheck,
-  type PhoneParser,
-  type PhoneVerdict,
-} from "./phone";
+import { localPhoneCheck, type PhoneParser, type PhoneVerdict } from "./phone";
 
 /**
  * Grades every returned contact. Each unique string is checked once, however
@@ -29,7 +24,8 @@ export type Verifiers = Readonly<{
   hasMx: MxCheck;
   // The neutral inbox verifier, for addresses that passed the local checks.
   verifyEmail(email: string): Promise<EmailVerdict>;
-  parsePhone?: PhoneParser;
+  // Required, so a run never falls back to a weaker parser by omission.
+  parsePhone: PhoneParser;
   // The neutral carrier and line-type lookup, for numbers in E.164.
   lookupPhone(e164: string): Promise<PhoneVerdict>;
 }>;
@@ -37,8 +33,10 @@ export type Verifiers = Readonly<{
 export type Identity =
   // An anchor's own confirmed contact.
   | "confirmed"
-  // Not the person's: outside an anchor's known contacts. Only anchors give
-  // that evidence; a domain alone never does.
+  // Not the person's: outside an anchor's known contacts of that kind. Only
+  // anchors give that evidence, and only for a kind they listed (an anchor
+  // lists every email or phone they use, as the consent form asks); a domain
+  // alone never does.
   | "contradicted"
   | "unknown";
 
@@ -53,7 +51,7 @@ export type GradedContact = Readonly<{
   emailType: EmailType | null;
   verdict: EmailVerdict | PhoneVerdict;
   identity: Identity;
-  // For an email of a person with a known company domain: false when the
+  // For an email of a person with a known company domain: true when the
   // address is neither at that domain nor a consumer mailbox (a former
   // employer, a family domain, a side project). Reported, never excluded.
   otherDomain: boolean | null;
@@ -85,6 +83,7 @@ function identityOf(
   if (anchor) {
     const known =
       kind === "email" ? anchor.emails.map(normalizeEmail) : anchor.phones;
+    if (!known.length) return "unknown";
     return known.includes(value) ? "confirmed" : "contradicted";
   }
   return "unknown";
@@ -104,7 +103,7 @@ export async function gradeOutcomes(
   const phoneVerdicts = new Map<string, Promise<PhoneVerdict>>();
   let emailChecks = 0;
   let phoneChecks = 0;
-  const parse = verifiers.parsePhone ?? internationalOnly;
+  const parse = verifiers.parsePhone;
 
   const emailVerdict = (value: string) => {
     let verdict = emailVerdicts.get(value);

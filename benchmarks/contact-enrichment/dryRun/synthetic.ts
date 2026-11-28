@@ -10,7 +10,7 @@ import {
   type Person,
 } from "../setup/schema";
 import { millionVerifierVerdict } from "../validation/email";
-import { lineVerdict } from "../validation/phone";
+import { internationalOnly, lineVerdict } from "../validation/phone";
 import type { Verifiers } from "../validation/grade";
 
 /**
@@ -172,6 +172,7 @@ export const syntheticLookup: ContactLookup = async (spec, person, kind) => {
 
 export const syntheticVerifiers: Verifiers = {
   hasMx: async (domain) => domain !== "no-mail.test",
+  parsePhone: internationalOnly,
   verifyEmail: async (email) => {
     const roll = chance(`verify:${email}`);
     return millionVerifierVerdict(

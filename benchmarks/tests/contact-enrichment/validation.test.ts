@@ -30,6 +30,9 @@ test("free email checks stop malformed, disposable, role and no-MX addresses bef
     "role_email"
   );
   assert.equal(await localEmailCheck("p001@no-mail.test", mx), "no_mx");
+  // #171's order: MX before role, so a role address on a dead domain is no_mx.
+  assert.equal(await localEmailCheck("info@no-mail.test", mx), "no_mx");
+  assert.equal(await localEmailCheck("p001@company-1.xn--p1ai", mx), null);
   assert.equal(await localEmailCheck(" P001@Company-1.test ", mx), null);
   assert.equal(await localEmailCheck("sean.o'connor@company-1.test", mx), null);
   assert.equal(
@@ -67,10 +70,15 @@ test("emails are classed work or personal by the benchmark, not the provider", (
 });
 
 test("phones are normalized to E.164; national formats, toll-free and service numbers stop locally", () => {
-  assert.equal(internationalOnly("+44 7700 900123"), "+447700900123");
-  assert.equal(internationalOnly("0044 (7700) 900-123"), "+447700900123");
-  assert.equal(internationalOnly("07700 900123"), null);
-  assert.deepEqual(localPhoneCheck("+1 800 555 0100"), {
+  const parse = internationalOnly;
+  assert.equal(parse("+44 7700 900123")?.e164, "+447700900123");
+  assert.equal(parse("0044 (7700) 900-123")?.e164, "+447700900123");
+  // A trunk prefix written after the country code is dropped.
+  assert.equal(parse("+44 (0)20 7946 0000")?.e164, "+442079460000");
+  // In Italy the 0 belongs to the number.
+  assert.equal(parse("+39 (0)6 1234 5678")?.e164, "+390612345678");
+  assert.equal(parse("07700 900123"), null);
+  assert.deepEqual(localPhoneCheck("+1 800 555 0100", parse), {
     e164: "+18005550100",
     verdict: "toll_free_or_service",
   });
@@ -79,13 +87,32 @@ test("phones are normalized to E.164; national formats, toll-free and service nu
     "+44 845 123 4567",
     "+44 871 123 4567",
     "+800 1234 5678",
+    "+1 900 555 0100",
+    "+61 1800 123 456",
+    "+49 800 1234567",
+    "+33 8 00 12 34 56",
   ])
-    assert.equal(localPhoneCheck(service).verdict, "toll_free_or_service");
-  assert.deepEqual(localPhoneCheck("12"), { e164: null, verdict: "malformed" });
-  assert.deepEqual(localPhoneCheck("+447700900123"), {
+    assert.equal(
+      localPhoneCheck(service, parse).verdict,
+      "toll_free_or_service",
+      service
+    );
+  assert.deepEqual(localPhoneCheck("12", parse), {
+    e164: null,
+    verdict: "malformed",
+  });
+  assert.deepEqual(localPhoneCheck("+447700900123", parse), {
     e164: "+447700900123",
     verdict: null,
   });
+  // A live parser's own service flag is honoured.
+  assert.equal(
+    localPhoneCheck("+15551234567", () => ({
+      e164: "+15551234567",
+      service: true,
+    })).verdict,
+    "toll_free_or_service"
+  );
 });
 
 test("each unique contact is verified once; another domain is flagged, and only anchors show a wrong person", async () => {
@@ -109,6 +136,7 @@ test("each unique contact is verified once; another domain is flagged, and only 
   let phoneCalls = 0;
   const verifiers = {
     hasMx: mx,
+    parsePhone: internationalOnly,
     verifyEmail: async () => {
       emailCalls += 1;
       return "verified_deliverable" as const;
@@ -150,7 +178,8 @@ test("each unique contact is verified once; another domain is flagged, and only 
     false
   );
 
-  // For an anchor, only its known contacts are its own.
+  // For an anchor, only its known contacts of a kind it listed are its own;
+  // it listed no phone, so its phones stay unknown, never wrong-person.
   const anchored = await gradeOutcomes(
     outcomes,
     people,
@@ -166,8 +195,26 @@ test("each unique contact is verified once; another domain is flagged, and only 
     ["apollo", "email", "confirmed"],
     ["clay", "email", "confirmed"],
     ["clay", "email", "contradicted"],
-    ["sixtyfour", "phone", "contradicted"],
-    ["clay", "phone", "contradicted"],
-    ["renidly", "phone", "contradicted"],
+    ["sixtyfour", "phone", "unknown"],
+    ["clay", "phone", "unknown"],
+    ["renidly", "phone", "unknown"],
   ]);
+  // With a listed phone, another number is the wrong person's.
+  const withPhone = await gradeOutcomes(
+    outcomes,
+    people,
+    new Map([
+      [
+        person.id,
+        { personId: person.id, emails: [work], phones: ["+447700900001"] },
+      ],
+    ]),
+    verifiers
+  );
+  assert.deepEqual(
+    withPhone.graded
+      .filter((item) => item.kind === "phone")
+      .map((item) => item.identity),
+    ["confirmed", "confirmed", "contradicted"]
+  );
 });

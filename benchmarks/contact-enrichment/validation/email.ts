@@ -25,7 +25,7 @@ export type EmailVerdict = (typeof EMAIL_VERDICTS)[number];
 
 // RFC 5322 unquoted local part (dot-separated atoms) and a DNS domain.
 const SYNTAX =
-  /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}$/;
+  /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+(?:[A-Za-z]{2,}|xn--[A-Za-z0-9-]+)$/;
 
 // Common role prefixes; a role address reaches a team, not the person.
 const ROLE_LOCAL_PARTS = new Set([
@@ -104,7 +104,8 @@ export const emailDomain = (email: string) =>
 export type MxCheck = (domain: string) => Promise<boolean>;
 
 /**
- * The free checks, in order. Null means the address passed them and goes to
+ * The free checks, in #171's order: syntax, disposable domain, MX, then role
+ * address. Null means the address passed them and goes to
  * the inbox verifier.
  */
 export async function localEmailCheck(
@@ -115,8 +116,8 @@ export async function localEmailCheck(
   if (!SYNTAX.test(normalized)) return "invalid_syntax";
   const [local, domain] = normalized.split("@") as [string, string];
   if (DISPOSABLE_DOMAINS.has(domain)) return "disposable";
-  if (ROLE_LOCAL_PARTS.has(local.split("+")[0]!)) return "role_email";
   if (!(await hasMx(domain))) return "no_mx";
+  if (ROLE_LOCAL_PARTS.has(local.split("+")[0]!)) return "role_email";
   return null;
 }
 
