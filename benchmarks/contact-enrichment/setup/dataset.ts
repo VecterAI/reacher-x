@@ -35,11 +35,15 @@ const identityKeys = (person: Person) => {
 };
 
 /**
- * Drops repeats of the same person, keeping the first. Records that share a
- * LinkedIn URL or an X handle, directly or through another record (A and C
- * share a URL, C and B a handle), are one person.
+ * Drops repeats of the same person, keeping the first, or an anchor when the
+ * repeats include one. Records that share a LinkedIn URL or an X handle,
+ * directly or through another record (A and C share a URL, C and B a
+ * handle), are one person.
  */
-export function dedupePeople(people: readonly Person[]) {
+export function dedupePeople(
+  people: readonly Person[],
+  prefer: ReadonlySet<string> = new Set()
+) {
   const parent = people.map((_, index) => index);
   const root = (index: number): number => {
     while (parent[index] !== index) {
@@ -62,7 +66,20 @@ export function dedupePeople(people: readonly Person[]) {
       }
     }
   });
-  return people.filter((_, index) => root(index) === index);
+  // A group keeps its first record, unless another of its records is one to
+  // prefer (an anchor), which then stands for the group.
+  const chosen = new Map<number, number>();
+  people.forEach((person, index) => {
+    const group = root(index);
+    const current = chosen.get(group);
+    if (
+      current === undefined ||
+      (prefer.has(person.id) && !prefer.has(people[current]!.id))
+    )
+      chosen.set(group, index);
+  });
+  const kept = new Set(chosen.values());
+  return people.filter((_, index) => kept.has(index));
 }
 
 /** `count` people from one bucket, sub-types in proportion to their share. */
@@ -114,7 +131,7 @@ export function stratifiedDataset(
       `${invalid.length} record(s) do not match the input schema: ${invalid.slice(0, 10).join("; ")}`
     );
   const records = parsed.map((result) => result.data!);
-  const people = dedupePeople(records);
+  const people = dedupePeople(records, keep);
   // Results are joined to people by id, so two different people must not
   // share one. Positions only, never values.
   const firstAt = new Map<string, number>();

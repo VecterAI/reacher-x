@@ -52,7 +52,9 @@ export function companyDomainOf(website: string | null | undefined) {
     : domain;
 }
 
-const FOUNDER = /\b(?:co-?founder|founder|ceo|owner|managing director)\b/i;
+// "Owner" and "managing director" are left out: Product Owners and bank
+// managing directors are employees.
+const FOUNDER = /\b(?:co-?founder|founder|founding|ceo)\b/i;
 const CREATOR =
   /\b(?:creator|youtuber|influencer|podcaster|newsletter|author|coach)\b/i;
 const CANDIDATE =

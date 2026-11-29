@@ -118,6 +118,26 @@ test("the freeze draws 120, always keeps the anchors, and puts every bucket and 
   );
 });
 
+test("an anchor stands for its duplicates, even when an earlier record shares its profile", () => {
+  const people = pool();
+  const anchorPerson = { ...people[0]!, id: "ce-anchor-later" };
+  // The anchor's record comes after another record of the same profile.
+  const frozen = freezeDataset({
+    inputs: [
+      { file: "a.json", text: JSON.stringify(people) },
+      { file: "b.json", text: JSON.stringify([anchorPerson]) },
+    ],
+    anchorsText: JSON.stringify([
+      { personId: anchorPerson.id, emails: [], phones: [] },
+    ]),
+    seed: 171,
+    frozenAt: FROZEN_AT,
+  });
+  const ids = frozen.people.map((person) => person.id);
+  assert.ok(ids.includes(anchorPerson.id));
+  assert.ok(!ids.includes(people[0]!.id));
+});
+
 test("the freeze refuses unknown or repeated anchors, bad anchor records and inputs that are not people lists", () => {
   const people = pool();
   const freeze = (anchorsText: string | null, text = JSON.stringify(people)) =>
@@ -400,6 +420,15 @@ test("dev prospects map to input records with opaque IDs, buckets by headline or
   assert.equal(linkedInBucket("Content creator").subType, "creator");
   assert.equal(linkedInBucket("Open to work: data roles").subType, "candidate");
   assert.equal(linkedInBucket("Engineer at Example").bucket, "linkedin_b2b");
+  // Employees with owner or director titles are not founders.
+  assert.equal(
+    linkedInBucket("Product Owner at Example").bucket,
+    "linkedin_b2b"
+  );
+  assert.equal(
+    linkedInBucket("Managing Director, Example Bank").bucket,
+    "linkedin_b2b"
+  );
 
   const resolved: string[] = [];
   const resolve = async (url: string) => {
