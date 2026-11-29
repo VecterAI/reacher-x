@@ -24,6 +24,7 @@ import {
 import {
   approvalPath,
   contactApprovalSchema,
+  frozenCreditsPerKind,
   lookupRunId,
   runLiveStage,
   stageBudget,
@@ -254,7 +255,13 @@ async function live(root: string, stage: ContactStage) {
           secrets,
           clock: systemClock,
           contextMode: contextModeOf(environment),
-          clay: clayRoutines,
+          clay: clayRoutines && {
+            ...clayRoutines,
+            creditsPerRun: {
+              email: frozenCreditsPerKind(frozen, "clay", "email"),
+              phone: frozenCreditsPerKind(frozen, "clay", "phone"),
+            },
+          },
         }),
         verifiers: liveVerifiers({ transport, secrets }),
         budget: stageBudget(

@@ -84,7 +84,11 @@ const SECRETS = {
   CONTEXT_DEV_API_KEY: "test-context",
   CLAY_API_KEY: "test-clay",
 };
-const CLAY = { emailRoutineId: "rt-email", phoneRoutineId: "rt-phone" };
+const CLAY = {
+  emailRoutineId: "rt-email",
+  phoneRoutineId: "rt-phone",
+  creditsPerRun: { email: 1.1, phone: 10.3 },
+};
 
 /** A clock that records sleeps and moves time on without waiting. */
 function fakeClock() {
@@ -778,7 +782,38 @@ test("a Clay run that never completes times out after the maximum wait", async (
   ]);
   assert.equal(outcome.status, "timeout");
   assert.equal(sleeps.length, 60);
-  assert.equal(outcome.credits, 2);
+  // The run may still be charging after the closing balance read: at least
+  // Clay's estimate for the routine.
+  assert.equal(outcome.credits, 10.3);
+  // A run not seen to finish keeps a larger measured difference.
+  const dearer = await run("clay", linked, "email", [
+    balance("email", "before", { body: { balance: 100 } }),
+    clayRun(linked, "email", "rt-email"),
+    clayPoll("email", 1, { status: 500, body: { message: "down" } }),
+    balance("email", "after", { body: { balance: 97 } }),
+  ]);
+  assert.equal(dearer.outcome.status, "error");
+  assert.equal(dearer.outcome.credits, 3);
+  const cheaper = await run("clay", linked, "email", [
+    balance("email", "before", { body: { balance: 100 } }),
+    clayRun(linked, "email", "rt-email"),
+    clayPoll("email", 1, { status: 500, body: { message: "down" } }),
+    balance("email", "after", { body: { balance: 100 } }),
+  ]);
+  assert.equal(cheaper.outcome.credits, 1.1);
+  // A run seen to complete, even with a failed item, keeps what was measured.
+  const failedItem = await run("clay", linked, "email", [
+    balance("email", "before", { body: { balance: 100 } }),
+    clayRun(linked, "email", "rt-email"),
+    clayPoll(
+      "email",
+      1,
+      complete(linked.id, { status: "failed", error: { message: "boom" } })
+    ),
+    balance("email", "after", { body: { balance: 100 } }),
+  ]);
+  assert.equal(failedItem.outcome.status, "error");
+  assert.equal(failedItem.outcome.credits, 0);
 });
 
 test("a refused Clay poll after the run started waits and asks again, honouring Retry-After; a refused start is not sent", async () => {

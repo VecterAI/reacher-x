@@ -74,12 +74,13 @@ export async function clayLookup(
   person: Person,
   kind: ContactKind
 ): Promise<LookupOutcome> {
-  if (!deps.clay)
+  const clay = deps.clay;
+  if (!clay)
     throw new Error(
       "Clay routines are not configured: set the email and phone routine IDs."
     );
   const routineId =
-    kind === "email" ? deps.clay.emailRoutineId : deps.clay.phoneRoutineId;
+    kind === "email" ? clay.emailRoutineId : clay.phoneRoutineId;
   const auth = { "clay-api-key": requireSecret(deps.secrets, KEY) };
 
   return runLookup(
@@ -109,22 +110,38 @@ export async function clayLookup(
         }
       };
       const before = await balance(`clay:${kind}:balance#before`);
+      const run = { settled: false };
       try {
-        return await runRoutine(context, routineId, auth);
+        return await runRoutine(context, routineId, auth, run);
       } finally {
         const after = await balance(`clay:${kind}:balance#after`);
         const spent = before === null || after === null ? null : before - after;
         // A negative difference means credits were added mid-run: unknown.
-        context.setCredits(spent !== null && spent >= 0 ? spent : null);
+        const measured = spent !== null && spent >= 0 ? spent : null;
+        // A run not seen to finish (a timeout, an error mid-run) may still be
+        // charging after the closing balance read, so it is charged at least
+        // Clay's estimate for the routine. That keeps the stage's metered
+        // limit conservative; unknown credits are charged that estimate
+        // anyway.
+        context.setCredits(
+          measured === null || run.settled
+            ? measured
+            : Math.max(measured, clay.creditsPerRun[kind])
+        );
       }
     }
   );
 }
 
+/**
+ * Starts the run and polls it. `run.settled` is set once nothing more can be
+ * charged: the start was refused (a 4xx answer) or the run is complete.
+ */
 async function runRoutine(
   context: LookupContext,
   routineId: string,
-  auth: Readonly<Record<string, string>>
+  auth: Readonly<Record<string, string>>,
+  run: { settled: boolean }
 ) {
   const { person, kind, deps } = context;
   const started = await context.send({
@@ -134,6 +151,8 @@ async function runRoutine(
     body: { items: [{ id: person.id, inputs: clayInputs(person, kind) }] },
     secretHeaders: auth,
   });
+  const startStatus = started.response.status;
+  if (startStatus >= 400 && startStatus < 500) run.settled = true;
   const runId = asRecord(recordBody(started, okBody(started))).routine_run_id;
   if (typeof runId !== "string" || !runId)
     throw new LookupStop("error", "Clay returned no routine run ID.");
@@ -161,6 +180,7 @@ async function runRoutine(
     const body = recordBody(exchange, okBody(exchange));
     if (body.status !== "complete")
       throw new LookupStop("error", "The Clay run answered an unknown status.");
+    run.settled = true;
     const item = asList(body.data)
       .map(asRecord)
       .find((row) => row.id === person.id);
