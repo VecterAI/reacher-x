@@ -350,6 +350,18 @@ test("failed phone checks are retried only when unbilled, then throw VerifierFai
   });
   trestleEmpty.done();
 
+  // A result item that is not an object, or carries no status, is no verdict.
+  for (const results of [[null], [{ error: "NONE" }]]) {
+    const malformed = verifiers([
+      trestle(1, US_MOBILE, 200, line({ line_type: "Mobile" })),
+      hlr(1, US_MOBILE, 200, { results }),
+    ]);
+    await malformed.live.lookupPhone(US_MOBILE).catch((error) => {
+      failures.push(error);
+    });
+    malformed.done();
+  }
+
   // An HLR per-result error is free: tried once more.
   const hlrRecovered = verifiers([
     trestle(1, US_MOBILE, 200, line({ line_type: "Mobile" })),
@@ -364,7 +376,7 @@ test("failed phone checks are retried only when unbilled, then throw VerifierFai
   );
   hlrRecovered.done();
 
-  assert.equal(failures.length, 4);
+  assert.equal(failures.length, 6);
   for (const error of failures) {
     assert.ok(error instanceof VerifierFailure);
     for (const value of VALUES)

@@ -571,6 +571,21 @@ test("Clay runs the email routine, polls until complete and measures credits by 
   assert.equal(outcome.costUsd, null);
 });
 
+test("a refused closing Clay balance read keeps the finished result, with credits unknown", async () => {
+  const { outcome } = await run("clay", linked, "email", [
+    balance("email", "before", { body: { balance: 1000 } }),
+    clayRun(linked, "email", "rt-email"),
+    clayPoll(
+      "email",
+      1,
+      complete(linked.id, { status: "complete", result: { work_email: EMAIL } })
+    ),
+    balance("email", "after", { status: 429, body: { message: "slow down" } }),
+  ]);
+  assert.deepEqual(found(outcome), [[EMAIL, null]]);
+  assert.equal(outcome.credits, null);
+});
+
 test("Clay reads a phone from its alternative field names; a name-only input omits nulls", async () => {
   const { outcome } = await run("clay", named, "phone", [
     balance("phone", "before", { body: { balance: 10 } }),
@@ -943,6 +958,17 @@ test("Crustdata phones come from phone_numbers_info, else phone_numbers; errors 
     crustdata("phone", { body: crustMatch({ phone_numbers: [PHONES[7]] }) }),
   ]);
   assert.deepEqual(found(plain.outcome), [[PHONES[7], null]]);
+  // A detailed number given without its calling code gets it.
+  const national = await run("crustdata", linked, "phone", [
+    crustdata("phone", {
+      body: crustMatch({
+        phone_numbers_info: [
+          { phone_number: "020 7946 0001", country_code: "+44", type: "work" },
+        ],
+      }),
+    }),
+  ]);
+  assert.deepEqual(found(national.outcome), [["+44 20 7946 0001", "work"]]);
   const failed = await run("crustdata", linked, "phone", [
     crustdata("phone", { status: 500, body: { error: "upstream" } }),
   ]);

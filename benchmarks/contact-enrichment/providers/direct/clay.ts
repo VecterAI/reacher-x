@@ -6,6 +6,7 @@ import {
   contact,
   contacts,
   LookupStop,
+  NotSent,
   okBody,
   recordBody,
   requireSecret,
@@ -82,8 +83,10 @@ export async function clayLookup(
           });
           return amount(recordBody(exchange, okBody(exchange)).balance);
         } catch (error) {
-          // An unread balance leaves the credits unknown, never the lookup failed.
-          if (error instanceof LookupStop) return null;
+          // An unread or refused balance read leaves the credits unknown,
+          // never the lookup failed or its finished result lost.
+          if (error instanceof LookupStop || error instanceof NotSent)
+            return null;
           throw error;
         }
       };

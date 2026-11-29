@@ -9,6 +9,7 @@ import {
   okBody,
   requireSecret,
   runLookup,
+  value,
   type LiveLookupDeps,
 } from "../outcome";
 
@@ -22,6 +23,15 @@ const FIELDS = {
   email: ["contact.business_emails"],
   phone: ["contact.phone_numbers_info"],
 } as const;
+
+/** A detailed phone with its calling code, when the number came without one. */
+function withCallingCode(phone: Record<string, unknown>) {
+  const number = value(phone.phone_number);
+  const code = value(phone.country_code)?.replace(/^\+/, "");
+  if (!number || number.startsWith("+") || !code || !/^\d{1,3}$/.test(code))
+    return number;
+  return `+${code} ${number.replace(/^0+/, "")}`;
+}
 
 /** The answer's rows, whether Treg passed the array through or wrapped it in `output`. */
 function answerRows(body: unknown) {
@@ -68,7 +78,7 @@ export async function crustdataLookup(
       const detailed = contacts(
         asList(found.phone_numbers_info).map((item) => {
           const phone = asRecord(item);
-          return contact(phone.phone_number, phone.type);
+          return contact(withCallingCode(phone), phone.type);
         })
       );
       return {

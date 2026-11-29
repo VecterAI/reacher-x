@@ -166,13 +166,19 @@ export function liveVerifiers(deps: LiveVerifierDeps): Verifiers {
       const results = answer.value.results;
       if (!Array.isArray(results) || !results.length)
         return { ok: false, reason: "no result", free: false };
-      const first = asRecord(results[0]);
+      const parsedFirst = loose.safeParse(results[0]);
+      if (!parsedFirst.success)
+        return { ok: false, reason: "unreadable result", free: false };
+      const first = parsedFirst.data;
       // INSUFFICIENT_CREDIT, TOO_MANY_REQUESTS, INTERNAL_ERROR and the like:
       // no verdict, and not billed.
       const error = text(first.error);
       if (error !== null && error !== "NONE")
         return { ok: false, reason: "lookup error", free: true };
       const status = text(first.live_status);
+      // A result with neither an error nor a status established nothing.
+      if (status === null)
+        return { ok: false, reason: "no status", free: false };
       return {
         ok: true,
         value: status !== null && status in HLR_LIVE ? HLR_LIVE[status]! : null,
