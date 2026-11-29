@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { FileCheckpointStore } from "../../core/execution/checkpoints";
 import { applies, providerById } from "../providers/catalog";
 import {
@@ -28,9 +29,23 @@ const PHONE_CHECK_USD = 0.015 + 0.013216;
 // Contacts a provider may return per lookup that each need a check.
 const CHECKS_PER_FOUND = 2;
 
+const amountOrNull = z.number().nonnegative().nullable();
+const pricingSchema = z.object({
+  foundUsd: amountOrNull,
+  missUsd: amountOrNull,
+  foundCredits: amountOrNull,
+  missCredits: amountOrNull,
+});
+const frozenPricingSchema = z.object({
+  email: pricingSchema,
+  phone: pricingSchema,
+});
+
 export type PlanRow = Readonly<{
   providerId: string;
   pendingLookups: number;
+  // Held for review: the stage stops at the first one until it is resolved.
+  heldLookups: number;
   worstUsd: number;
   worstCredits: number;
 }>;
@@ -59,7 +74,14 @@ export async function planStage(args: {
   const rows: PlanRow[] = [];
   for (const id of args.providers) {
     const spec = providerById(id);
+    // Prices as they stood at the freeze, never today's catalog.
+    const frozenPrice = args.frozen.prices.find(
+      (item) => item.providerId === id
+    );
+    if (!frozenPrice) throw new Error(`The freeze has no prices for ${id}.`);
+    const pricing = frozenPricingSchema.parse(frozenPrice.pricing);
     let pending = 0;
+    let held = 0;
     let usd = 0;
     let credits = 0;
     for (const person of people)
@@ -82,8 +104,12 @@ export async function planStage(args: {
           }
           continue;
         }
+        if (done?.status === "needs-review" || done?.status === "started") {
+          held += 1;
+          continue;
+        }
         pending += 1;
-        const price = spec.pricing[kind];
+        const price = pricing[kind];
         usd += Math.max(price.foundUsd ?? 0, price.missUsd ?? 0);
         credits +=
           id === "context" && args.contextMode === "fast"
@@ -95,6 +121,7 @@ export async function planStage(args: {
     rows.push({
       providerId: id,
       pendingLookups: pending,
+      heldLookups: held,
       worstUsd: usd,
       worstCredits: credits,
     });
@@ -129,7 +156,11 @@ export function renderPlan(
       approvalReference: `<same>`,
       approvedAt: "<ISO time>",
       accountLimits: [
-        { accountId: accounts.treg, maxAdditionalUsd: Number(treg.toFixed(2)) },
+        // Rounded up to the cent, never below the estimate.
+        {
+          accountId: accounts.treg,
+          maxAdditionalUsd: Math.ceil(treg * 100 - 1e-9) / 100,
+        },
       ],
     },
     credits: [{ accountId: accounts.renidly, maxCredits: credits("renidly") }],
@@ -142,15 +173,21 @@ export function renderPlan(
     })),
   };
   return [
-    `Stage ${plan.stage}: ${plan.people} people. Worst case at catalog prices; lookups done in an earlier stage are not counted.`,
+    `Stage ${plan.stage}: ${plan.people} people. Worst case at the prices frozen with the dataset; lookups done in an earlier stage are not counted.`,
     "",
-    "| Provider | Lookups to run | Worst cash | Worst credits |",
-    "| --- | --- | --- | --- |",
+    "| Provider | Lookups to run | Held for review | Worst cash | Worst credits |",
+    "| --- | --- | --- | --- | --- |",
     ...plan.rows.map(
       (row) =>
-        `| ${providerById(row.providerId).label} | ${row.pendingLookups} | $${row.worstUsd.toFixed(2)} | ${row.worstCredits.toLocaleString("en-US")} |`
+        `| ${providerById(row.providerId).label} | ${row.pendingLookups} | ${row.heldLookups} | $${row.worstUsd.toFixed(2)} | ${row.worstCredits.toLocaleString("en-US")} |`
     ),
-    `| Verifiers (Treg, up to ${CHECKS_PER_FOUND} checks per lookup) | - | $${plan.verifierWorstUsd.toFixed(2)} | - |`,
+    ...(plan.rows.some((row) => row.heldLookups)
+      ? [
+          "",
+          "The stage stops at the first held lookup until it is resolved (see Held units in the README).",
+        ]
+      : []),
+    `| Verifiers (Treg, up to ${CHECKS_PER_FOUND} checks per lookup) | - | - | $${plan.verifierWorstUsd.toFixed(2)} | - |`,
     "",
     `Treg worst case: $${treg.toFixed(2)}.`,
     "Clay does not publish its credits per lookup: its row assumes the catalog figure, and the smoke stage measures it.",

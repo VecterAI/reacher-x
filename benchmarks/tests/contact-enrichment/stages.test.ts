@@ -352,6 +352,28 @@ test("a live stage stops cleanly on its budget, holds a unit that failed mid-cal
   }
 });
 
+test("a stop asked for while the budget is read prevents the call", async () => {
+  const { root, store, calls, deps } = await liveFixture();
+  try {
+    await store.withLock(async () => {
+      const controller = new AbortController();
+      const result = await runLiveStage(
+        deps({
+          signal: controller.signal,
+          budget: { check: async () => controller.abort() },
+        })
+      );
+      assert.match(result.stopped ?? "", /Stopped on request/);
+      assert.equal(calls.length, 0);
+      // Nothing was started, so nothing is held.
+      const again = await runLiveStage(deps());
+      assert.equal(again.stopped, null);
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("metered credits keep room for the next call, charge unknown credits at the most a call uses, and a refused-unsent call runs again later", async () => {
   const { root, store, calls, approval, deps } = await liveFixture();
   const contextOnly = (maxCredits: number, perCall = 100) => ({
@@ -406,7 +428,7 @@ test("metered credits keep room for the next call, charge unknown credits at the
   }
 });
 
-test("a stage plan counts only lookups still to run and prices them at the catalog's worst case", async () => {
+test("a stage plan counts only lookups still to run, prices them at the frozen worst case and never rounds the approval below it", async () => {
   const { root, store, frozen, deps } = await liveFixture();
   try {
     await store.withLock(async () => {
@@ -436,6 +458,14 @@ test("a stage plan counts only lookups still to run and prices them at the catal
         { context: 100, clay: 1 }
       );
       assert.match(text, /Stage pilot: 100 people/);
+      // The approval is never rounded below the estimate.
+      const approvalJson = JSON.parse(text.slice(text.indexOf("{")));
+      const tregLimit = approvalJson.spend.accountLimits[0].maxAdditionalUsd;
+      const tregEstimate = Number(
+        /Treg worst case: \$(\d+\.\d{2})/.exec(text)![1]
+      );
+      assert.ok(tregEstimate > 0);
+      assert.ok(tregLimit >= tregEstimate - 0.005);
       assert.match(text, /approvals\/pilot\.json/);
       assert.doesNotMatch(text, /@|linkedin\.com|Synthetic Person/);
     });

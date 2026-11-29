@@ -310,6 +310,8 @@ function checkpointedVerifiers(
         beforeCall: async () => {
           if (deps.signal?.aborted) throw new BudgetStop("Stopped on request.");
           await deps.budget.check(deps.verifierAccounts);
+          // A stop asked for while the balance was read wins.
+          if (deps.signal?.aborted) throw new BudgetStop("Stopped on request.");
         },
       });
     } catch (error) {
@@ -431,6 +433,9 @@ export async function runLiveStage(
                   `${spec.id} reached its approved credits for this stage.`
                 );
               await deps.budget.check(deps.accountsOf(spec.id));
+              // A stop asked for while the balance was read wins.
+              if (deps.signal?.aborted)
+                throw new BudgetStop("Stopped on request.");
             },
             afterCall: async (outcome) => {
               if (!meter) return;
