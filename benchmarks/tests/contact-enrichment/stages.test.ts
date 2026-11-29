@@ -25,8 +25,11 @@ import {
 } from "../../contact-enrichment/dryRun/synthetic";
 import { datasetDigest } from "../../contact-enrichment/setup/dataset";
 import {
+  CONTACT_FROZEN_PATH,
   CONTACT_STAGES,
   freezeDataset,
+  loadFrozenDataset,
+  saveFrozenDataset,
   stagePeople,
 } from "../../contact-enrichment/setup/freeze";
 import {
@@ -116,6 +119,39 @@ test("the freeze draws 120, always keeps the anchors, and puts every bucket and 
     }),
     frozen
   );
+});
+
+test("a frozen dataset whose stage order was changed is refused", async () => {
+  const root = await mkdtemp(join(tmpdir(), "reacherx-contact-"));
+  try {
+    const people = syntheticPeople();
+    const frozen = freezeDataset({
+      inputs: [{ file: "a.json", text: JSON.stringify(people) }],
+      anchorsText: null,
+      seed: 171,
+      frozenAt: FROZEN_AT,
+    });
+    const store = new FileCheckpointStore(root, "ce-freeze");
+    await store.withLock(() => saveFrozenDataset(store, frozen));
+    assert.equal(
+      (await loadFrozenDataset(store)).order.join(),
+      frozen.order.join()
+    );
+    const swapped = [...frozen.order];
+    [swapped[9], swapped[10]] = [swapped[10]!, swapped[9]!];
+    await store.withLock(() =>
+      store.writePrivate(
+        CONTACT_FROZEN_PATH,
+        JSON.stringify({ ...frozen, order: swapped })
+      )
+    );
+    await assert.rejects(
+      loadFrozenDataset(store),
+      /not the one its seed gives/
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("an anchor stands for its duplicates, even when an earlier record shares its profile", () => {
@@ -420,6 +456,8 @@ test("dev prospects map to input records with opaque IDs, buckets by headline or
   assert.equal(linkedInBucket("Content creator").subType, "creator");
   assert.equal(linkedInBucket("Open to work: data roles").subType, "candidate");
   assert.equal(linkedInBucket("Engineer at Example").bucket, "linkedin_b2b");
+  assert.equal(linkedInBucket("Seeking investors").bucket, "linkedin_b2b");
+  assert.equal(linkedInBucket("Seeking a new role").subType, "candidate");
   // Employees with owner or director titles are not founders.
   assert.equal(
     linkedInBucket("Product Owner at Example").bucket,
@@ -482,6 +520,22 @@ test("dev prospects map to input records with opaque IDs, buckets by headline or
   assert.equal(handleOnly.personaBucket, "x_handle_only");
   assert.equal(handleOnly.companyDomain, null);
   assert.equal(await x({ screen_name: "synthetic_z" }), null);
+  // A link hub falls through to the next site the prospect has.
+  const fallback = personSchema.parse(
+    await prospectRecord(
+      {
+        _id: "doc3",
+        platform: "twitter",
+        websiteUrl: "https://linktr.ee/synthetic",
+        websiteHref: "https://www.example.net/",
+        data: {
+          user: { screen_name: "synthetic_w", name: "Synthetic Person" },
+        },
+      },
+      resolve
+    )
+  );
+  assert.equal(fallback.companyDomain, "example.net");
 
   // A t.co link is read from its redirect, never followed.
   const seen: RequestInit[] = [];
@@ -497,6 +551,16 @@ test("dev prospects map to input records with opaque IDs, buckets by headline or
     "https://www.example.org/"
   );
   assert.equal(seen[0]?.redirect, "manual");
+  // Only a redirect says where a link points.
+  const notRedirect = (async () =>
+    new Response(null, {
+      status: 200,
+      headers: { location: "https://www.example.org/" },
+    })) as unknown as typeof fetch;
+  assert.equal(
+    await resolveShortLink("https://t.co/abc123", notRedirect),
+    null
+  );
   assert.equal(
     await resolveShortLink("https://example.org/x", fetcher),
     "https://example.org/x"

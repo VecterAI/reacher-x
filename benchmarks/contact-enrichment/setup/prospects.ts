@@ -57,8 +57,9 @@ export function companyDomainOf(website: string | null | undefined) {
 const FOUNDER = /\b(?:co-?founder|founder|founding|ceo)\b/i;
 const CREATOR =
   /\b(?:creator|youtuber|influencer|podcaster|newsletter|author|coach)\b/i;
+// Job-seeking wording only: "seeking investors" is not a candidate.
 const CANDIDATE =
-  /\b(?:open to work|seeking|looking for (?:a |new )?(?:role|position|opportunit))/i;
+  /\b(?:open to work|(?:seeking|looking for) (?:an? )?(?:new )?(?:role|position|job|opportunit))/i;
 
 /** LinkedIn founders, creators and candidates apart from everyone else. */
 export function linkedInBucket(headline: string | null): {
@@ -149,11 +150,15 @@ export async function prospectRecord(
     const xHandle = text(user.screen_name);
     const fullName = text(user.name);
     if (!xHandle || !fullName) return null;
-    const website =
-      text(prospect.data.websiteUrl) ??
-      text(prospect.data.websiteHref) ??
-      (text(user.url) ? await resolveLink(text(user.url)!) : null);
-    const companyDomain = companyDomainOf(website);
+    // The first site that is a company domain; a link hub falls through.
+    let companyDomain: string | null = null;
+    for (const site of [
+      text(prospect.data.websiteUrl),
+      text(prospect.data.websiteHref),
+    ])
+      companyDomain ??= companyDomainOf(site);
+    if (companyDomain === null && text(user.url))
+      companyDomain = companyDomainOf(await resolveLink(text(user.url)!));
     const names = splitName(fullName);
     // "X with a domain" needs a real name and a company domain; anything
     // else is handle-only.
@@ -192,7 +197,10 @@ export async function resolveShortLink(
       redirect: "manual",
       signal: AbortSignal.timeout(10_000),
     });
-    return response.headers.get("location");
+    // Only a redirect says where the link points.
+    return response.status >= 300 && response.status < 400
+      ? response.headers.get("location")
+      : null;
   } catch {
     return null;
   }

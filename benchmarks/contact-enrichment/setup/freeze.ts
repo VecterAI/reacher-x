@@ -192,13 +192,14 @@ export async function loadFrozenDataset(store: FileCheckpointStore) {
     throw new RunnerStateError(
       "The frozen dataset's digest does not match its contents."
     );
-  const ids = frozen.people.map((person) => person.id).sort();
+  // The order is derived, so it must be exactly what the seed gives: a
+  // swapped pair would put another person in a stage under the same IDs.
   if (
-    frozen.order.length !== ids.length ||
-    [...frozen.order].sort().join() !== ids.join()
+    stageOrder(frozen.people, frozen.anchors, frozen.seed).join() !==
+    frozen.order.join()
   )
     throw new RunnerStateError(
-      "The frozen stage order does not list each person once."
+      "The frozen stage order is not the one its seed gives."
     );
   return frozen;
 }
