@@ -84,7 +84,7 @@ export function ProspectCardFooter({
 
   return (
     <footer className="overflow-hidden">
-      <div className="scroll-fade-x flex scrollbar-none items-center gap-2 overflow-x-auto [overflow-y:clip]">
+      <div className="flex scrollbar-none items-center gap-2 overflow-x-auto [overflow-y:clip]">
         <ProspectOutreachProgressBadge
           planGenerationStatus={planGenerationStatus}
           progress={outreachProgress}
@@ -118,6 +118,9 @@ export function ProspectCardFooter({
               srLabel={`${entitySingular} match score`}
               suffix="% match"
               animateOnMount={false}
+              // NumberFlow is costly to mount, and cards mount as they scroll
+              // in; start it on the first hover, when it first animates.
+              animate={animationKey > 0}
             />
           </Badge>
         )}

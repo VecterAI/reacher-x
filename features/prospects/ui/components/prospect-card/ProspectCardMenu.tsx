@@ -8,7 +8,10 @@ import * as React from "react";
 import { useMutation } from "convex/react";
 import { useRouter } from "next/navigation";
 import { api } from "@/convex/_generated/api";
-import { ProspectCardMenuView } from "./ProspectCardMenuView";
+import {
+  ProspectCardMenuButton,
+  ProspectCardMenuView,
+} from "./ProspectCardMenuView";
 import { usePanelStack } from "@/features/prospects/contexts/PanelStackContext";
 import { useProspectProfile } from "@/features/prospects/contexts/ProspectProfileContext";
 import { useProspectDmState } from "@/features/prospects/hooks/useProspectDmState";
@@ -57,7 +60,7 @@ function LiveProspectCardMenu({
   onStatusChange,
 }: ProspectCardMenuProps) {
   const router = useRouter();
-  const [menuOpen, setMenuOpen] = React.useState(false);
+  const [menuOpen, setMenuOpen] = React.useState(true);
   const { openProfile } = useTwitterProfileNavigation();
   const openLinkedInProfile = useLinkedInProfileNavigation();
   const { pushPanel } = usePanelStack();
@@ -246,7 +249,28 @@ function LiveProspectCardMenu({
   );
 }
 
+// Every visible card has a menu, so until one is first opened it is only its
+// button; the menu then mounts already open.
 export function ProspectCardMenu(props: ProspectCardMenuProps) {
+  const [activated, setActivated] = React.useState(false);
+  if (!activated) {
+    return (
+      <ProspectCardMenuButton
+        aria-haspopup="menu"
+        aria-expanded={false}
+        onClick={(e) => {
+          e.stopPropagation();
+          setActivated(true);
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== "ArrowDown") return;
+          e.preventDefault();
+          e.stopPropagation();
+          setActivated(true);
+        }}
+      />
+    );
+  }
   return props.actions ? (
     <LocalProspectCardMenu {...props} actions={props.actions} />
   ) : (
@@ -262,7 +286,7 @@ function LocalProspectCardMenu({
   twitterUsername,
   status,
 }: ProspectCardMenuProps & { actions: ProspectCardMenuActions }) {
-  const [menuOpen, setMenuOpen] = React.useState(false);
+  const [menuOpen, setMenuOpen] = React.useState(true);
   const handle =
     (action: () => void): React.MouseEventHandler =>
     (event) => {

@@ -47,6 +47,17 @@ interface ProspectCardMenuViewProps {
   handleUnarchive: React.MouseEventHandler;
 }
 
+/** The menu's trigger, also shown alone until the menu is first opened. */
+export function ProspectCardMenuButton(
+  props: React.ComponentProps<typeof Button>
+) {
+  return (
+    <Button size="xsIcon" variant="ghost" aria-label="More options" {...props}>
+      <MoreHorizIcon className="fill-muted-foreground" aria-hidden />
+    </Button>
+  );
+}
+
 /** One menu tree for live data and local demonstrations. */
 export function ProspectCardMenuView({
   menuOpen,
@@ -72,14 +83,7 @@ export function ProspectCardMenuView({
   return (
     <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
       <DropdownMenuTrigger asChild>
-        <Button
-          size="xsIcon"
-          variant="ghost"
-          onClick={(e) => e.stopPropagation()}
-          aria-label="More options"
-        >
-          <MoreHorizIcon className="fill-muted-foreground" aria-hidden />
-        </Button>
+        <ProspectCardMenuButton onClick={(e) => e.stopPropagation()} />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuLabel>↳ Menu</DropdownMenuLabel>
@@ -122,9 +126,7 @@ export function ProspectCardMenuView({
               key={opt.value}
               disabled={isPreviewMode || status === "archived"}
               title={
-                status === "archived"
-                  ? "Unarchive to change status"
-                  : undefined
+                status === "archived" ? "Unarchive to change status" : undefined
               }
               onClick={(e) => handleStatusChange(e, opt.value)}
             >

@@ -20,6 +20,8 @@ export interface AnimatedNumberProps extends React.HTMLAttributes<HTMLSpanElemen
   isolate?: boolean;
   willChange?: boolean;
   animateOnMount?: boolean;
+  /** Render static text instead of mounting NumberFlow. Defaults to true. */
+  animate?: boolean;
 }
 
 /**
@@ -36,6 +38,7 @@ export default function AnimatedNumber({
   isolate = true,
   willChange = true,
   animateOnMount = false,
+  animate = true,
   className,
   style,
   ...rest
@@ -71,7 +74,7 @@ export default function AnimatedNumber({
     setDisplay(rounded);
   }, [rounded]);
 
-  if (!active || !isSupported || !canAnimate) {
+  if (!animate || !active || !isSupported || !canAnimate) {
     return (
       <span
         className={cn("inline-flex items-baseline", className)}
