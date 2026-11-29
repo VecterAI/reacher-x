@@ -5,6 +5,7 @@ import {
   asRecord,
   contact,
   contacts,
+  linkedInUrlToSend,
   LookupStop,
   notApplicable,
   okBody,
@@ -64,7 +65,7 @@ export async function crustdataLookup(
         step: `crustdata:${kind}`,
         endpoint: "crustdata.people.enrich",
         body: {
-          professional_network_profile_urls: [linkedinUrl],
+          professional_network_profile_urls: [linkedInUrlToSend(linkedinUrl)],
           fields: [...FIELDS[kind]],
         },
         headers: { "x-api-version": API_VERSION },

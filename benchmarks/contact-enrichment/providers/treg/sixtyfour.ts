@@ -4,6 +4,7 @@ import {
   asList,
   contact,
   contacts,
+  linkedInUrlToSend,
   okBody,
   recordBody,
   requireSecret,
@@ -25,7 +26,7 @@ export function sixtyfourLead(person: Person) {
       name: person.fullName,
       company: person.company,
       domain: person.companyDomain,
-      linkedin: person.linkedinUrl,
+      linkedin: person.linkedinUrl && linkedInUrlToSend(person.linkedinUrl),
     }).filter(([, field]) => field !== null)
   );
 }

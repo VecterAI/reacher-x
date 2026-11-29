@@ -4,6 +4,7 @@ import {
   asRecord,
   contact,
   contacts,
+  linkedInUrlToSend,
   LookupStop,
   okBody,
   recordBody,
@@ -42,7 +43,7 @@ export function contextTask(person: Person, kind: ContactKind) {
   const identifiers = [
     person.company && `company: ${person.company}`,
     person.companyDomain && `company domain: ${person.companyDomain}`,
-    person.linkedinUrl && `LinkedIn: ${person.linkedinUrl}`,
+    person.linkedinUrl && `LinkedIn: ${linkedInUrlToSend(person.linkedinUrl)}`,
     person.xHandle && `X: @${person.xHandle}`,
   ].filter(Boolean);
   const who = identifiers.length

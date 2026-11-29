@@ -104,6 +104,19 @@ export async function waitToPoll(
   await clock.sleep(Math.min(args.waitMs, args.maxWaitMs - waited));
 }
 
+/**
+ * A LinkedIn URL as sent to a provider, with its slug percent-encoded. The
+ * stored form keeps the slug decoded (`/in/jörg`), the one form used for
+ * dedupe and identity and part of the dataset's hash; providers get a valid
+ * URI (`/in/j%C3%B6rg`), which Clay requires.
+ */
+export function linkedInUrlToSend(url: string) {
+  const slug = /^https:\/\/www\.linkedin\.com\/in\/([^/?#\s]+)$/.exec(url)?.[1];
+  return slug === undefined
+    ? url
+    : `https://www.linkedin.com/in/${encodeURIComponent(slug)}`;
+}
+
 /** A required key; a setup error naming the variable, never its value. */
 export function requireSecret(
   secrets: Readonly<Record<string, string>>,

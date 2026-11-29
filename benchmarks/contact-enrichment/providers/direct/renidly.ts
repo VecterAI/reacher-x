@@ -6,6 +6,7 @@ import {
   asRecord,
   contact,
   contacts,
+  linkedInUrlToSend,
   LookupStop,
   notApplicable,
   recordBody,
@@ -72,7 +73,7 @@ export async function renidlyLookup(
 
       if (kind === "phone") {
         const data = await send("/api/phones/v1/find", {
-          url: person.linkedinUrl!,
+          url: linkedInUrlToSend(person.linkedinUrl!),
         });
         if (data?.found !== true) return { contacts: [] };
         return {
@@ -93,7 +94,7 @@ export async function renidlyLookup(
 
       const data = person.linkedinUrl
         ? await send("/api/emails/v1/find/linkedin", {
-            url: person.linkedinUrl,
+            url: linkedInUrlToSend(person.linkedinUrl),
           })
         : await send("/api/emails/v1/find", {
             first_name: person.firstName!,

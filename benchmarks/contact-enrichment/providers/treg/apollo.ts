@@ -6,6 +6,7 @@ import {
   asRecord,
   contact,
   contacts,
+  linkedInUrlToSend,
   LookupStop,
   notApplicable,
   okBody,
@@ -36,7 +37,8 @@ const IN_PROGRESS = new Set(["pending", "in_progress", "processing"]);
 
 /** The strongest identifier we hold: the LinkedIn URL, else name + domain. */
 function identify(person: Person, kind: ContactKind): Record<string, string> {
-  if (person.linkedinUrl) return { linkedin_url: person.linkedinUrl };
+  if (person.linkedinUrl)
+    return { linkedin_url: linkedInUrlToSend(person.linkedinUrl) };
   return kind === "email"
     ? {
         first_name: person.firstName!,

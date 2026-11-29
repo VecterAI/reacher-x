@@ -6,6 +6,7 @@ import {
   contact,
   contacts,
   isFetchFailure,
+  linkedInUrlToSend,
   LookupStop,
   okBody,
   recordBody,
@@ -50,16 +51,17 @@ function firstString(raw: unknown): unknown {
  * the profile URL, full name and company name (`clay routines get`).
  */
 export function clayInputs(person: Person, kind: ContactKind) {
+  const profile = person.linkedinUrl && linkedInUrlToSend(person.linkedinUrl);
   const inputs =
     kind === "email"
       ? {
           "Full Name": person.fullName,
           "Company Name": person.company,
           "Company Domain": person.companyDomain,
-          "Social Profile URL": person.linkedinUrl,
+          "Social Profile URL": profile,
         }
       : {
-          "Social Profile URL": person.linkedinUrl,
+          "Social Profile URL": profile,
           "Full Name": person.fullName,
           "Company Name": person.company,
           "Company Domain": person.companyDomain,

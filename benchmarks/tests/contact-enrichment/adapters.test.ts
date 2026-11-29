@@ -21,6 +21,7 @@ import {
 } from "../../contact-enrichment/providers/live";
 import {
   lookupOutcomeSchema,
+  personSchema,
   type ContactKind,
   type LookupOutcome,
   type Person,
@@ -1332,6 +1333,64 @@ test("Sixtyfour: no email or phone is not_found, a phone string is found, an err
     sixtyfour("phone", fullLead, { status: 500, body: { detail: "agent" } }),
   ]);
   assert.equal(failed.outcome.status, "error");
+});
+
+test("every adapter sends a LinkedIn URL percent-encoded, while the stored form stays decoded", async () => {
+  const stored = personSchema.parse({
+    ...linked,
+    linkedinUrl: "https://www.linkedin.com/in/J%C3%B6rg-Synthetic/",
+  });
+  // The stored form, used for dedupe and identity, is unchanged.
+  assert.equal(
+    stored.linkedinUrl,
+    "https://www.linkedin.com/in/jörg-synthetic"
+  );
+  const encoded = "https://www.linkedin.com/in/j%C3%B6rg-synthetic";
+  for (const [providerId, kind] of [
+    ["renidly", "email"],
+    ["renidly", "phone"],
+    ["context", "email"],
+    ["clay", "email"],
+    ["clay", "phone"],
+    ["apollo", "email"],
+    ["apollo", "phone"],
+    ["crustdata", "phone"],
+    ["sixtyfour", "email"],
+  ] as const) {
+    const sent: string[] = [];
+    const transport: Transport = async (request) => {
+      sent.push(JSON.stringify([request.url, request.query, request.body]));
+      return {
+        step: request.step,
+        request: { method: request.method, url: request.url },
+        response: { status: 500, body: { message: "down" }, headers: {} },
+        latencyMs: 1,
+      };
+    };
+    await liveLookup({
+      transport,
+      balances: async (request) => ({
+        step: request.step,
+        request: { method: request.method, url: request.url },
+        response: { status: 200, body: { balance: 1 }, headers: {} },
+        latencyMs: 1,
+      }),
+      secrets: SECRETS,
+      clock: fakeClock().clock,
+      contextMode: "ultra",
+      clay: CLAY,
+    })(providerById(providerId), stored, kind);
+    const label = `${providerId} ${kind}`;
+    assert.ok(sent.length > 0, label);
+    assert.ok(
+      sent.some((text) => text.includes(encoded)),
+      label
+    );
+    assert.ok(
+      sent.every((text) => !text.includes("jörg")),
+      label
+    );
+  }
 });
 
 test("lookupOrSkip keeps ineligible people away from the live adapters", async () => {
