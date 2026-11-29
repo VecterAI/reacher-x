@@ -16,25 +16,23 @@ import {
 } from "../outcome";
 
 /**
- * Clay's Clay-managed work email and phone functions, run through Routines
- * set up in the Clay app (one per kind) and called with our own key. A run is
- * started, then polled; its credits are the balance read before less the
- * balance read after, so Clay lookups must not run alongside each other.
- * https://developers.clay.com
+ * Clay's managed Work Email and Mobile Phone Number functions, run as
+ * routines with our own key. Every workspace has them already; their IDs
+ * differ per workspace and come from `clay routines list`. A run is started,
+ * then polled; its credits are the balance read before less the balance read
+ * after, so Clay lookups must not run alongside each other.
+ * https://developers.clay.com/routines/clay-managed-functions
  */
 const BASE = "https://api.clay.com/public/v0";
 const KEY = "CLAY_API_KEY";
 export const CLAY_POLL_MS = 5_000;
 export const CLAY_MAX_WAIT_MS = 300_000;
 
-// Field names the routine's output may use, best first.
-const EMAIL_FIELDS = ["work_email", "email", "workEmail"] as const;
-const PHONE_FIELDS = [
-  "phone",
-  "mobile_phone",
-  "phone_number",
-  "mobilePhone",
-] as const;
+// The output field of each managed routine (`clay functions get`).
+const OUTPUT_FIELD: Readonly<Record<ContactKind, string>> = {
+  email: "Work Email",
+  phone: "Mobile Phone",
+};
 
 /** A string field, or the first string of an array field. */
 function firstString(raw: unknown): unknown {
@@ -43,16 +41,28 @@ function firstString(raw: unknown): unknown {
     : raw;
 }
 
-/** The routine's inputs, without the ones we do not hold. */
-export function clayInputs(person: Person) {
+/**
+ * The managed routine's inputs, without the ones we do not hold. Work Email
+ * needs the full name, company name and domain; Mobile Phone Number needs
+ * the profile URL, full name and company name (`clay routines get`).
+ */
+export function clayInputs(person: Person, kind: ContactKind) {
+  const inputs =
+    kind === "email"
+      ? {
+          "Full Name": person.fullName,
+          "Company Name": person.company,
+          "Company Domain": person.companyDomain,
+          "Social Profile URL": person.linkedinUrl,
+        }
+      : {
+          "Social Profile URL": person.linkedinUrl,
+          "Full Name": person.fullName,
+          "Company Name": person.company,
+          "Company Domain": person.companyDomain,
+        };
   return Object.fromEntries(
-    Object.entries({
-      full_name: person.fullName,
-      first_name: person.firstName,
-      last_name: person.lastName,
-      company_domain: person.companyDomain,
-      linkedin_url: person.linkedinUrl,
-    }).filter(([, field]) => field !== null)
+    Object.entries(inputs).filter(([, field]) => field !== null)
   );
 }
 
@@ -113,7 +123,7 @@ async function runRoutine(
     step: `clay:${kind}:run`,
     method: "POST",
     url: `${BASE}/routines/${encodeURIComponent(routineId)}/run`,
-    body: { items: [{ id: person.id, inputs: clayInputs(person) }] },
+    body: { items: [{ id: person.id, inputs: clayInputs(person, kind) }] },
     secretHeaders: auth,
   });
   const runId = asRecord(recordBody(started, okBody(started))).routine_run_id;
@@ -142,11 +152,10 @@ async function runRoutine(
     if (item.status !== "complete")
       throw new LookupStop("error", "The Clay routine failed for the item.");
     const result = asRecord(item.result);
-    const fields = kind === "email" ? EMAIL_FIELDS : PHONE_FIELDS;
     return {
-      contacts: contacts(
-        fields.map((field) => contact(firstString(result[field])))
-      ).slice(0, 1),
+      contacts: contacts([
+        contact(firstString(result[OUTPUT_FIELD[kind]])),
+      ]).slice(0, 1),
     };
   }
 }

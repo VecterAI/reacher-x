@@ -7,9 +7,11 @@ import {
 } from "../../core/calls/http";
 import type { Clock } from "../../core/execution/workspaceRun";
 import {
+  applies,
   lookupOrSkip,
   providerById,
 } from "../../contact-enrichment/providers/catalog";
+import { clayInputs } from "../../contact-enrichment/providers/direct/clay";
 import { contextTask } from "../../contact-enrichment/providers/direct/context";
 import { NotSent } from "../../contact-enrichment/providers/outcome";
 import {
@@ -516,13 +518,21 @@ const clayRun = (person: Person, kind: ContactKind, routine: string) =>
         {
           id: person.id,
           inputs: Object.fromEntries(
-            Object.entries({
-              full_name: person.fullName,
-              first_name: person.firstName,
-              last_name: person.lastName,
-              company_domain: person.companyDomain,
-              linkedin_url: person.linkedinUrl,
-            }).filter(([, value]) => value !== null)
+            Object.entries(
+              kind === "email"
+                ? {
+                    "Full Name": person.fullName,
+                    "Company Name": person.company,
+                    "Company Domain": person.companyDomain,
+                    "Social Profile URL": person.linkedinUrl,
+                  }
+                : {
+                    "Social Profile URL": person.linkedinUrl,
+                    "Full Name": person.fullName,
+                    "Company Name": person.company,
+                    "Company Domain": person.companyDomain,
+                  }
+            ).filter(([, value]) => value !== null)
           ),
         },
       ],
@@ -559,7 +569,7 @@ test("Clay runs the email routine, polls until complete and measures credits by 
       2,
       complete(linked.id, {
         status: "complete",
-        result: { work_email: [EMAIL, EMAIL_2] },
+        result: { "Work Email": [EMAIL, EMAIL_2] },
       })
     ),
     balance("email", "after", { body: { balance: 997.5 } }),
@@ -578,7 +588,10 @@ test("a refused closing Clay balance read keeps the finished result, with credit
     clayPoll(
       "email",
       1,
-      complete(linked.id, { status: "complete", result: { work_email: EMAIL } })
+      complete(linked.id, {
+        status: "complete",
+        result: { "Work Email": EMAIL },
+      })
     ),
     balance("email", "after", { status: 429, body: { message: "slow down" } }),
   ]);
@@ -586,16 +599,16 @@ test("a refused closing Clay balance read keeps the finished result, with credit
   assert.equal(outcome.credits, null);
 });
 
-test("Clay reads a phone from its alternative field names; a name-only input omits nulls", async () => {
-  const { outcome } = await run("clay", named, "phone", [
+test("Clay reads the Mobile Phone output and ignores other fields", async () => {
+  const { outcome } = await run("clay", linked, "phone", [
     balance("phone", "before", { body: { balance: 10 } }),
-    clayRun(named, "phone", "rt-phone"),
+    clayRun(linked, "phone", "rt-phone"),
     clayPoll(
       "phone",
       1,
-      complete(named.id, {
+      complete(linked.id, {
         status: "complete",
-        result: { mobile_phone: PHONES[2] },
+        result: { "Mobile Phone": PHONES[2], phone: PHONES[0] },
       })
     ),
     balance("phone", "after", { body: { balance: 9 } }),
@@ -645,6 +658,35 @@ test("Clay: an empty result is not_found, a failed item an error, and an unread 
   ]);
   assert.equal(topUp.outcome.status, "error");
   assert.equal(topUp.outcome.credits, null);
+});
+
+test("Clay takes only people with its managed routines' required inputs", () => {
+  const spec = providerById("clay");
+  // Work Email: full name, company name and domain.
+  assert.equal(applies(spec, named, "email"), true);
+  assert.equal(applies(spec, { ...named, company: null }, "email"), false);
+  assert.equal(
+    applies(spec, { ...linked, companyDomain: null }, "email"),
+    false
+  );
+  // Mobile Phone Number: profile URL, full name and company name.
+  assert.equal(applies(spec, linked, "phone"), true);
+  assert.equal(applies(spec, named, "phone"), false);
+  assert.equal(applies(spec, { ...linked, company: null }, "phone"), false);
+  assert.equal(applies(spec, handleOnly, "email"), false);
+});
+
+test("Clay's inputs leave out the fields a person does not have", () => {
+  assert.deepEqual(clayInputs(named, "email"), {
+    "Full Name": "Synthetic Person",
+    "Company Name": "Example Corp",
+    "Company Domain": "example.com",
+  });
+  assert.deepEqual(clayInputs({ ...linked, companyDomain: null }, "phone"), {
+    "Social Profile URL": "https://www.linkedin.com/in/synthetic-person-001",
+    "Full Name": "Synthetic Person",
+    "Company Name": "Example Corp",
+  });
 });
 
 test("a Clay run that never completes times out after the maximum wait", async () => {

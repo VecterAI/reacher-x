@@ -160,15 +160,21 @@ export const PROVIDERS: readonly ProviderSpec[] = [
     // Not on treg.to (checked 27 Nov 2026): called with our own key.
     transport: "direct",
     kinds: ["email", "phone"],
+    // Clay's own estimate per run (`clay routines get`, 29 Nov 2026), charged
+    // whether or not it finds; live credits come from the balance. Each run
+    // also uses a few action executions, a separate Clay budget.
     pricing: {
-      email: credits(
-        1,
-        0,
-        "Clay-managed work email, credits measured in smoke"
+      email: credits(1.1, 1.1, "Clay-managed Work Email, Clay's estimate"),
+      phone: credits(
+        10.3,
+        10.3,
+        "Clay-managed Mobile Phone Number, Clay's estimate"
       ),
-      phone: credits(1, 0, "Clay-managed phone, credits measured in smoke"),
     },
-    eligible: (person) => hasLinkedIn(person) || hasNameAndDomain(person),
+    // The managed routines' required inputs.
+    eligible: (person, kind) =>
+      person.company !== null &&
+      (kind === "email" ? person.companyDomain !== null : hasLinkedIn(person)),
   },
 ];
 
