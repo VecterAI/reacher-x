@@ -66,7 +66,7 @@ export default function AnimatedNumber({
   );
 
   const [display, setDisplay] = React.useState<number>(() =>
-    active && animateOnMount ? 0 : rounded
+    active && animateOnMount && animate ? 0 : rounded
   );
 
   // Sync displayed value when the computed number changes

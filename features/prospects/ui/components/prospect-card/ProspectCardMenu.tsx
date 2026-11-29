@@ -49,6 +49,8 @@ interface ProspectCardMenuProps {
   onStatusChange?: (newStatus: ProspectStatus) => void;
 }
 
+type MountedMenuProps = ProspectCardMenuProps & { focusFirstItem: boolean };
+
 function LiveProspectCardMenu({
   prospectId,
   platform,
@@ -58,7 +60,8 @@ function LiveProspectCardMenu({
   mode = "default",
   onViewProfile,
   onStatusChange,
-}: ProspectCardMenuProps) {
+  focusFirstItem,
+}: MountedMenuProps) {
   const router = useRouter();
   const [menuOpen, setMenuOpen] = React.useState(true);
   const { openProfile } = useTwitterProfileNavigation();
@@ -228,6 +231,7 @@ function LiveProspectCardMenu({
     <ProspectCardMenuView
       menuOpen={menuOpen}
       setMenuOpen={setMenuOpen}
+      focusFirstItem={focusFirstItem}
       platform={platform}
       profileUrl={profileUrl}
       resolvedTwitterUsername={resolvedTwitterUsername}
@@ -250,31 +254,40 @@ function LiveProspectCardMenu({
 }
 
 // Every visible card has a menu, so until one is first opened it is only its
-// button; the menu then mounts already open.
+// button; the menu then mounts already open. A keyboard open focuses the first
+// item, as the menu's own trigger does.
 export function ProspectCardMenu(props: ProspectCardMenuProps) {
-  const [activated, setActivated] = React.useState(false);
-  if (!activated) {
+  const [openedWith, setOpenedWith] = React.useState<
+    "pointer" | "keyboard" | null
+  >(null);
+  if (!openedWith) {
     return (
       <ProspectCardMenuButton
         aria-haspopup="menu"
         aria-expanded={false}
         onClick={(e) => {
           e.stopPropagation();
-          setActivated(true);
+          // Enter and Space click with detail 0.
+          setOpenedWith(e.detail === 0 ? "keyboard" : "pointer");
         }}
         onKeyDown={(e) => {
           if (e.key !== "ArrowDown") return;
           e.preventDefault();
           e.stopPropagation();
-          setActivated(true);
+          setOpenedWith("keyboard");
         }}
       />
     );
   }
+  const focusFirstItem = openedWith === "keyboard";
   return props.actions ? (
-    <LocalProspectCardMenu {...props} actions={props.actions} />
+    <LocalProspectCardMenu
+      {...props}
+      actions={props.actions}
+      focusFirstItem={focusFirstItem}
+    />
   ) : (
-    <LiveProspectCardMenu {...props} />
+    <LiveProspectCardMenu {...props} focusFirstItem={focusFirstItem} />
   );
 }
 
@@ -285,7 +298,8 @@ function LocalProspectCardMenu({
   profileUrl,
   twitterUsername,
   status,
-}: ProspectCardMenuProps & { actions: ProspectCardMenuActions }) {
+  focusFirstItem,
+}: MountedMenuProps & { actions: ProspectCardMenuActions }) {
   const [menuOpen, setMenuOpen] = React.useState(true);
   const handle =
     (action: () => void): React.MouseEventHandler =>
@@ -297,6 +311,7 @@ function LocalProspectCardMenu({
     <ProspectCardMenuView
       menuOpen={menuOpen}
       setMenuOpen={setMenuOpen}
+      focusFirstItem={focusFirstItem}
       platform={platform}
       profileUrl={profileUrl}
       resolvedTwitterUsername={

@@ -1,5 +1,6 @@
 "use client";
 import type * as React from "react";
+import { useRef } from "react";
 import type {
   ProspectStatus,
   ProspectStatusMenuOption,
@@ -28,6 +29,8 @@ import {
 interface ProspectCardMenuViewProps {
   menuOpen: boolean;
   setMenuOpen: (open: boolean) => void;
+  /** Focus the first enabled item when the menu first opens. */
+  focusFirstItem?: boolean;
   platform: "twitter" | "linkedin";
   profileUrl?: string;
   resolvedTwitterUsername?: string;
@@ -62,6 +65,7 @@ export function ProspectCardMenuButton(
 export function ProspectCardMenuView({
   menuOpen,
   setMenuOpen,
+  focusFirstItem = false,
   platform,
   profileUrl,
   resolvedTwitterUsername,
@@ -80,12 +84,24 @@ export function ProspectCardMenuView({
   handleArchive,
   handleUnarchive,
 }: ProspectCardMenuViewProps) {
+  // Radix focuses the first item only when its own trigger opens the menu
+  // from the keyboard, so do it for a keyboard open that mounted the menu.
+  // Focus already inside the menu keeps Radix from moving it to the menu.
+  const focusFirstItemRef = useRef(focusFirstItem);
+  const focusFirstItemOnMount = (content: HTMLDivElement | null) => {
+    if (!content || !focusFirstItemRef.current) return;
+    focusFirstItemRef.current = false;
+    content
+      .querySelector<HTMLElement>('[role="menuitem"]:not([data-disabled])')
+      ?.focus();
+  };
+
   return (
     <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
       <DropdownMenuTrigger asChild>
         <ProspectCardMenuButton onClick={(e) => e.stopPropagation()} />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent ref={focusFirstItemOnMount} align="end">
         <DropdownMenuLabel>↳ Menu</DropdownMenuLabel>
         <DropdownMenuSeparator />
 

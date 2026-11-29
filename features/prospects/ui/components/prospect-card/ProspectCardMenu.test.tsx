@@ -47,8 +47,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("the menu mounts open on the first click without clicking the card", () => {
-  const onCardClick = vi.fn();
+function renderMenu(onCardClick = vi.fn()) {
   act(() => {
     root.render(
       <div onClick={onCardClick}>
@@ -62,12 +61,36 @@ test("the menu mounts open on the first click without clicking the card", () => 
       </div>
     );
   });
+  return host.querySelector("button")!;
+}
+
+const press = (target: Element, key: string) =>
+  act(() => {
+    target.dispatchEvent(
+      new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })
+    );
+  });
+
+test("the menu mounts open on the first click without clicking the card", () => {
+  const onCardClick = vi.fn();
+  const button = renderMenu(onCardClick);
   expect(document.querySelector('[role="menu"]')).toBeNull();
 
   act(() => {
-    host.querySelector("button")!.click();
+    button.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
   });
 
   expect(document.querySelector('[role="menu"]')).not.toBeNull();
   expect(onCardClick).not.toHaveBeenCalled();
+});
+
+test("ArrowDown opens the menu on its first item, so Enter selects it", () => {
+  press(renderMenu(), "ArrowDown");
+
+  const focused = document.activeElement!;
+  expect(focused.getAttribute("role")).toBe("menuitem");
+  expect(focused.textContent).toBe("Agent");
+
+  press(focused, "Enter");
+  expect(actions.onOpenAgent).toHaveBeenCalledOnce();
 });

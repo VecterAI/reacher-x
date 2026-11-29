@@ -2,34 +2,39 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { ScrollArea } from "@/shared/ui/components/ScrollArea";
 import { VirtualProspectGrid } from "./VirtualProspectGrid";
 
-const measureElement = vi.hoisted(() => vi.fn());
+// happy-dom has no layout or ResizeObserver: the test gives the viewport a
+// height, and this records which elements are being observed.
+class FakeResizeObserver {
+  static all = new Set<FakeResizeObserver>();
+  observed = new Set<Element>();
+  constructor() {
+    FakeResizeObserver.all.add(this);
+  }
+  observe(element: Element) {
+    this.observed.add(element);
+  }
+  unobserve(element: Element) {
+    this.observed.delete(element);
+  }
+  disconnect() {
+    this.observed.clear();
+  }
+}
 
-// Every row is "visible", so the test exercises how cards register for measuring.
-vi.mock("@tanstack/react-virtual", () => ({
-  observeElementRect: vi.fn(),
-  useVirtualizer: ({ count }: { count: number }) => ({
-    getVirtualItems: () =>
-      Array.from({ length: count }, (_, index) => ({
-        index,
-        key: index,
-        start: index * 110,
-        end: index * 110 + 110,
-      })),
-    getTotalSize: () => count * 110,
-    measure: vi.fn(),
-    scrollToIndex: vi.fn(),
-    range: { startIndex: 0, endIndex: count - 1 },
-    measureElement,
-  }),
-}));
+const isObserved = (element: Element) =>
+  [...FakeResizeObserver.all].some((observer) =>
+    observer.observed.has(element)
+  );
 
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("ResizeObserver", FakeResizeObserver);
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -38,31 +43,46 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  FakeResizeObserver.all.clear();
   vi.unstubAllGlobals();
-  measureElement.mockClear();
 });
 
+// The feed mounts the grid inside an existing ScrollArea, as here.
 const render = (items: string[]) =>
   act(() => {
     root.render(
-      <VirtualProspectGrid
-        items={items}
-        getKey={(item) => item}
-        renderItem={(item) => <span>{item}</span>}
-      />
+      <ScrollArea>
+        {items.length > 0 && (
+          <VirtualProspectGrid
+            items={items}
+            getKey={(item) => item}
+            renderItem={(item) => <span>{item}</span>}
+          />
+        )}
+      </ScrollArea>
     );
   });
 
-test("re-registers a card for measuring when its row changes", () => {
-  render(["b", "c"]);
-  measureElement.mockClear();
+const unobservedCards = () =>
+  [...host.querySelectorAll('[role="listitem"]')]
+    .filter((card) => !isObserved(card))
+    .map((card) => card.textContent);
 
-  // Prepending shifts every row; "b" stays first in its row but moves to row 1.
-  render(["a", "b", "c"]);
+test("cards that move to another row stay observed for measuring", () => {
+  render([]);
+  Object.defineProperty(
+    host.querySelector('[data-slot="scroll-area-viewport"]'),
+    "clientHeight",
+    { value: 800 }
+  );
+  render(["a", "b", "c", "d"]);
 
-  const registered = measureElement.mock.calls
-    .map(([node]) => node as HTMLElement | null)
-    .filter((node): node is HTMLElement => node !== null)
-    .map((node) => `${node.textContent}@${node.getAttribute("data-index")}`);
-  expect(registered).toEqual(expect.arrayContaining(["b@1", "c@2"]));
+  // One column here, and each row's first card is the one that measures it.
+  // Removing the first card moves every card up a row...
+  render(["b", "c", "d"]);
+  expect(unobservedCards()).toEqual([]);
+
+  // ...and adding one above moves every card down a row.
+  render(["a", "b", "c", "d"]);
+  expect(unobservedCards()).toEqual([]);
 });

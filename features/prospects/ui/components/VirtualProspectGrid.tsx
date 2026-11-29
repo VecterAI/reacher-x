@@ -1,7 +1,14 @@
 "use client";
 
 import { observeElementRect, useVirtualizer } from "@tanstack/react-virtual";
-import { memo, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  memo,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { getGridColumnCount } from "@/features/prospects/lib/prospectGridColumns";
 import { useScrollAreaViewportRef } from "@/shared/ui/components/ScrollArea";
 import { useIsMobile } from "@/shared/ui/hooks/useMobile";
@@ -94,8 +101,18 @@ export function VirtualProspectGrid<T>({
     ? 1
     : Math.max(1, Math.min(fitColumns, items.length));
 
+  // Rows are keyed by their first card, so a card keeps a single measuring
+  // registration as it moves between rows (a column change, items added or
+  // removed above it). Keyed by index, a card moving to another row could be
+  // unobserved when a different card took over its old row.
+  const getRowKey = useCallback(
+    (index: number) => getKey(items[index * columns]),
+    [columns, getKey, items]
+  );
+
   const virtualizer = useVirtualizer({
     count: Math.ceil(items.length / columns),
+    getItemKey: getRowKey,
     getScrollElement: () => viewportRef?.current ?? null,
     estimateSize: () => ESTIMATED_ROW_HEIGHT_PX,
     overscan: OVERSCAN_ROWS,
@@ -125,20 +142,6 @@ export function VirtualProspectGrid<T>({
     };
   });
 
-  // One ref per row, so a card that moves to another row (after a column
-  // change, or items added above it) is registered for measuring again.
-  const measureRefs = useRef(
-    new Map<number, (node: HTMLDivElement | null) => void>()
-  );
-  const measureRow = (index: number) => {
-    let ref = measureRefs.current.get(index);
-    if (!ref) {
-      ref = (node) => virtualizer.measureElement(node);
-      measureRefs.current.set(index, ref);
-    }
-    return ref;
-  };
-
   // One grid of visible cards keyed by item, so a column change reflows them
   // instead of remounting; padding stands in for the rows that aren't mounted.
   const rows = virtualizer.getVirtualItems();
@@ -166,7 +169,7 @@ export function VirtualProspectGrid<T>({
             key={getKey(item)}
             // The first card of a row measures it; cards stretch to row height,
             // so every card carries its row index in case it stays observed.
-            ref={offset === 0 ? measureRow(row.index) : undefined}
+            ref={offset === 0 ? virtualizer.measureElement : undefined}
             data-index={row.index}
             role="listitem"
             aria-setsize={items.length}
