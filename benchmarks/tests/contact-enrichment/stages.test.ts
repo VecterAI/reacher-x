@@ -17,6 +17,7 @@ import {
   type ContactApproval,
   type LiveStepDeps,
 } from "../../contact-enrichment/steps/live";
+import { planStage, renderPlan } from "../../contact-enrichment/steps/plan";
 import {
   syntheticAnchors,
   syntheticPeople,
@@ -293,6 +294,42 @@ test("a live stage stops cleanly on its budget, holds a unit that failed mid-cal
         ),
         /gives it no metered credit limit/
       );
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a stage plan counts only lookups still to run and prices them at the catalog's worst case", async () => {
+  const { root, store, frozen, deps } = await liveFixture();
+  try {
+    await store.withLock(async () => {
+      const plan = (stage: "smoke" | "pilot") =>
+        planStage({
+          store,
+          frozen,
+          stage,
+          providers: ["apollo", "context"],
+          contextMode: "ultra",
+        });
+      const before = await plan("smoke");
+      const apollo = before.rows.find((row) => row.providerId === "apollo")!;
+      assert.ok(apollo.pendingLookups > 0);
+      // Phone $0.234 and email $0.026 per lookup, at most.
+      assert.ok(apollo.worstUsd <= apollo.pendingLookups * 0.234 + 1e-9);
+      const context = before.rows.find((row) => row.providerId === "context")!;
+      assert.equal(context.worstCredits, context.pendingLookups * 100);
+      await runLiveStage(deps());
+      const after = await plan("smoke");
+      assert.ok(after.rows.every((row) => row.pendingLookups === 0));
+      const pilot = await plan("pilot");
+      const text = renderPlan(pilot, {
+        treg: "treg:synthetic",
+        renidly: "renidly:synthetic",
+      });
+      assert.match(text, /Stage pilot: 100 people/);
+      assert.match(text, /approvals\/pilot\.json/);
+      assert.doesNotMatch(text, /@|linkedin\.com|Synthetic Person/);
     });
   } finally {
     await rm(root, { recursive: true, force: true });
