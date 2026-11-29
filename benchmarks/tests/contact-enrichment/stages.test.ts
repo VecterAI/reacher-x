@@ -28,7 +28,16 @@ import {
   freezeDataset,
   stagePeople,
 } from "../../contact-enrichment/setup/freeze";
-import { PERSONA_BUCKETS } from "../../contact-enrichment/setup/schema";
+import {
+  companyDomainOf,
+  linkedInBucket,
+  prospectRecord,
+  resolveShortLink,
+} from "../../contact-enrichment/setup/prospects";
+import {
+  PERSONA_BUCKETS,
+  personSchema,
+} from "../../contact-enrichment/setup/schema";
 
 // Synthetic data only.
 const FROZEN_AT = "2026-11-30T12:00:00.000Z";
@@ -334,4 +343,90 @@ test("a stage plan counts only lookups still to run and prices them at the catal
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("dev prospects map to input records with opaque IDs, buckets by headline or domain, and no link-hub domains", async () => {
+  assert.equal(companyDomainOf("https://www.Example.com/about"), "example.com");
+  assert.equal(companyDomainOf("https://linktr.ee/synthetic"), null);
+  assert.equal(companyDomainOf("https://synthetic.substack.com"), null);
+  assert.equal(companyDomainOf(null), null);
+  assert.deepEqual(linkedInBucket("Co-founder at Example"), {
+    bucket: "founder_creator_candidate",
+    subType: "founder",
+  });
+  assert.equal(linkedInBucket("Content creator").subType, "creator");
+  assert.equal(linkedInBucket("Open to work: data roles").subType, "candidate");
+  assert.equal(linkedInBucket("Engineer at Example").bucket, "linkedin_b2b");
+
+  const resolved: string[] = [];
+  const resolve = async (url: string) => {
+    resolved.push(url);
+    return "https://www.example.org/";
+  };
+  const linkedIn = await prospectRecord(
+    {
+      _id: "doc1",
+      platform: "linkedin",
+      qualificationStatus: "qualified",
+      data: {
+        firstName: "Synthetic",
+        lastName: "Person",
+        headline: "Engineer at Example",
+        url: "https://www.linkedin.com/in/synthetic-person",
+      },
+      qualificationProfileData: { position: [{ companyName: "Example" }] },
+    },
+    resolve
+  );
+  const parsedLinkedIn = personSchema.parse(linkedIn);
+  assert.equal(parsedLinkedIn.personaBucket, "linkedin_b2b");
+  assert.equal(parsedLinkedIn.company, "Example");
+  assert.match(parsedLinkedIn.id, /^ce-dev-[0-9a-f]{12}$/);
+  assert.doesNotMatch(parsedLinkedIn.id, /synthetic/i);
+
+  const x = (user: Record<string, unknown>) =>
+    prospectRecord(
+      { _id: "doc2", platform: "twitter", data: { user } },
+      resolve
+    );
+  const withDomain = personSchema.parse(
+    await x({
+      screen_name: "synthetic_x",
+      name: "Synthetic Person",
+      url: "https://t.co/abc123",
+    })
+  );
+  assert.equal(withDomain.personaBucket, "x_with_domain");
+  assert.equal(withDomain.companyDomain, "example.org");
+  assert.deepEqual(resolved, ["https://t.co/abc123"]);
+  // No real two-word name, or no link: handle-only, with no domain kept.
+  const handleOnly = personSchema.parse(
+    await x({
+      screen_name: "synthetic_y",
+      name: "synthetic 🚀 builds",
+      url: "https://t.co/abc124",
+    })
+  );
+  assert.equal(handleOnly.personaBucket, "x_handle_only");
+  assert.equal(handleOnly.companyDomain, null);
+  assert.equal(await x({ screen_name: "synthetic_z" }), null);
+
+  // A t.co link is read from its redirect, never followed.
+  const seen: RequestInit[] = [];
+  const fetcher = (async (_url: string, init: RequestInit) => {
+    seen.push(init);
+    return new Response(null, {
+      status: 301,
+      headers: { location: "https://www.example.org/" },
+    });
+  }) as unknown as typeof fetch;
+  assert.equal(
+    await resolveShortLink("https://t.co/abc123", fetcher),
+    "https://www.example.org/"
+  );
+  assert.equal(seen[0]?.redirect, "manual");
+  assert.equal(
+    await resolveShortLink("https://example.org/x", fetcher),
+    "https://example.org/x"
+  );
 });
