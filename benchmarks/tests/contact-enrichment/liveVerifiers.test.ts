@@ -196,25 +196,23 @@ test("MillionVerifier results map to verdicts", async () => {
   }
 });
 
-test("a MillionVerifier error is retried once, then fails instead of becoming a verdict", async () => {
+test("a MillionVerifier check is retried only after an unbilled failure, and an error never becomes a verdict", async () => {
+  // A non-2xx answer from Treg is not billed: tried once more.
   const recovered = verifiers([
-    million(1, 200, mvAnswer("error")),
+    million(1, 503, { message: "busy" }),
     million(2, 200, mvAnswer("ok")),
   ]);
   assert.equal(await recovered.live.verifyEmail(EMAIL), "verified_deliverable");
   recovered.done();
 
+  // An answer that came back may have been billed: it fails at once.
   const errorField = verifiers([
     million(1, 200, mvAnswer("unknown", "Insufficient credits")),
-    million(2, 503, { message: "busy" }),
   ]);
   await assert.rejects(errorField.live.verifyEmail(EMAIL), VerifierFailure);
   errorField.done();
 
-  const twice = verifiers([
-    million(1, 200, mvAnswer("error")),
-    million(2, 200, mvAnswer("error")),
-  ]);
+  const twice = verifiers([million(1, 200, mvAnswer("error"))]);
   await assert.rejects(twice.live.verifyEmail(EMAIL), (error) => {
     assert.ok(error instanceof VerifierFailure);
     assert.equal(error.message.includes(EMAIL), false);
@@ -303,7 +301,7 @@ test("a +1 mobile asks HLR for its US status", async () => {
   done();
 });
 
-test("failed phone checks are retried once, then throw VerifierFailure without the number", async () => {
+test("failed phone checks are retried only when unbilled, then throw VerifierFailure without the number", async () => {
   const recovered = verifiers([
     trestle(1, US_LANDLINE, 500, { message: "down" }),
     trestle(
@@ -326,9 +324,9 @@ test("failed phone checks are retried once, then throw VerifierFailure without t
   });
   trestleDown.done();
 
+  // A 2xx Trestle answer is always billed: never repeated.
   const trestleError = verifiers([
     trestle(1, US_LANDLINE, 200, line({ error: { name: "InternalError" } })),
-    trestle(2, US_LANDLINE, 429, { message: "slow down" }),
   ]);
   await trestleError.live.lookupPhone(US_LANDLINE).catch((error) => {
     failures.push(error);
@@ -345,7 +343,28 @@ test("failed phone checks are retried once, then throw VerifierFailure without t
   });
   hlrDown.done();
 
-  assert.equal(failures.length, 3);
+  // An answer with no validity verdict established nothing.
+  const trestleEmpty = verifiers([trestle(1, US_LANDLINE, 200, {})]);
+  await trestleEmpty.live.lookupPhone(US_LANDLINE).catch((error) => {
+    failures.push(error);
+  });
+  trestleEmpty.done();
+
+  // An HLR per-result error is free: tried once more.
+  const hlrRecovered = verifiers([
+    trestle(1, US_MOBILE, 200, line({ line_type: "Mobile" })),
+    hlr(1, US_MOBILE, 200, {
+      results: [{ error: "INTERNAL_ERROR", credits_spent: 0 }],
+    }),
+    hlr(2, US_MOBILE, 200, hlrAnswer("LIVE")),
+  ]);
+  assert.equal(
+    await hlrRecovered.live.lookupPhone(US_MOBILE),
+    "verified_mobile"
+  );
+  hlrRecovered.done();
+
+  assert.equal(failures.length, 4);
   for (const error of failures) {
     assert.ok(error instanceof VerifierFailure);
     for (const value of VALUES)
@@ -354,7 +373,7 @@ test("failed phone checks are retried once, then throw VerifierFailure without t
   }
 });
 
-test("a timed-out verifier call counts as a failed check; a missing token is a setup error", async () => {
+test("a timed-out verifier call fails without a retry, since it may have been billed; a missing token is a setup error", async () => {
   let calls = 0;
   const live = liveVerifiers({
     transport: async () => {
@@ -364,7 +383,7 @@ test("a timed-out verifier call counts as a failed check; a missing token is a s
     secrets: { TREG_TOKEN: "test-treg" },
   });
   await assert.rejects(live.verifyEmail(EMAIL), VerifierFailure);
-  assert.equal(calls, 2);
+  assert.equal(calls, 1);
   const noToken = liveVerifiers({
     transport: async () => assert.fail("nothing is sent"),
     secrets: {},

@@ -49,9 +49,15 @@ const SERVICE_LINES = new Set(["tollfree", "premium", "voicemail"]);
 const loose = z.record(z.string(), z.unknown());
 const asRecord = (value: unknown) => loose.catch({}).parse(value);
 
-type Attempt<T> = { ok: true; value: T } | { ok: false; reason: string };
+// `free` marks a failure the provider does not bill (a non-2xx answer from
+// Treg, an HLR per-result error); only those are tried again. A timeout or a
+// network failure may already have been answered and billed, and a 2xx
+// answer from TrestleIQ is always billed, so neither is repeated.
+type Attempt<T> =
+  | { ok: true; value: T }
+  | { ok: false; reason: string; free: boolean };
 
-/** Runs a check, once more if it fails, then gives up with VerifierFailure. */
+/** Runs a check, once more only after an unbilled failure, then gives up with VerifierFailure. */
 async function twice<T>(
   what: string,
   check: (attempt: number) => Promise<Attempt<T>>
@@ -61,8 +67,9 @@ async function twice<T>(
     const result = await check(attempt);
     if (result.ok) return result.value;
     reason = result.reason;
+    if (!result.free) break;
   }
-  throw new VerifierFailure(`${what} failed twice (${reason}).`);
+  throw new VerifierFailure(`${what} failed (${reason}).`);
 }
 
 /** One Treg call: its body as an object, or why the call failed. */
@@ -75,9 +82,10 @@ async function tregBody(
     const { exchange } = await sendTreg(deps, call);
     const { status, body } = exchange.response;
     if (status < 200 || status >= 300)
-      return { ok: false, reason: `HTTP ${status}` };
+      return { ok: false, reason: `HTTP ${status}`, free: true };
     const parsed = loose.safeParse(body);
-    if (!parsed.success) return { ok: false, reason: "unreadable body" };
+    if (!parsed.success)
+      return { ok: false, reason: "unreadable body", free: false };
     return { ok: true, value: tregOutput(parsed.data) };
   } catch (error) {
     // fetch's timeout, abort and network failures; anything else propagates.
@@ -86,7 +94,7 @@ async function tregBody(
       (error instanceof Error &&
         (error.name === "AbortError" || error.name === "TimeoutError"))
     )
-      return { ok: false, reason: error.name };
+      return { ok: false, reason: error.name, free: false };
     throw error;
   }
 }
@@ -132,9 +140,10 @@ export function liveVerifiers(deps: LiveVerifierDeps): Verifiers {
       if (!answer.ok) return answer;
       const result = text(answer.value.result);
       if (text(answer.value.error))
-        return { ok: false, reason: "verifier error" };
-      if (!result) return { ok: false, reason: "no result" };
-      if (result === "error") return { ok: false, reason: "error result" };
+        return { ok: false, reason: "verifier error", free: false };
+      if (!result) return { ok: false, reason: "no result", free: false };
+      if (result === "error")
+        return { ok: false, reason: "error result", free: false };
       return { ok: true, value: millionVerifierVerdict(result) };
     });
 
@@ -156,8 +165,14 @@ export function liveVerifiers(deps: LiveVerifierDeps): Verifiers {
       if (!answer.ok) return answer;
       const results = answer.value.results;
       if (!Array.isArray(results) || !results.length)
-        return { ok: false, reason: "no result" };
-      const status = text(asRecord(results[0]).live_status);
+        return { ok: false, reason: "no result", free: false };
+      const first = asRecord(results[0]);
+      // INSUFFICIENT_CREDIT, TOO_MANY_REQUESTS, INTERNAL_ERROR and the like:
+      // no verdict, and not billed.
+      const error = text(first.error);
+      if (error !== null && error !== "NONE")
+        return { ok: false, reason: "lookup error", free: true };
+      const status = text(first.live_status);
       return {
         ok: true,
         value: status !== null && status in HLR_LIVE ? HLR_LIVE[status]! : null,
@@ -174,7 +189,10 @@ export function liveVerifiers(deps: LiveVerifierDeps): Verifiers {
       });
       if (!answer.ok) return answer;
       if (answer.value.error !== null && answer.value.error !== undefined)
-        return { ok: false, reason: "verifier error" };
+        return { ok: false, reason: "verifier error", free: false };
+      // An answer without a validity verdict established nothing.
+      if (typeof answer.value.is_valid !== "boolean")
+        return { ok: false, reason: "no verdict", free: false };
       return { ok: true, value: answer.value };
     });
     if (line.is_valid === false) return "invalid_unassigned";
