@@ -79,8 +79,10 @@ export const contactApprovalSchema = z.strictObject({
     })
   ),
   // Credits for this stage, counted from the provider's own answers.
-  // `perCall` is the most one lookup can use: room for it is kept before each
-  // call, and a lookup whose credits are unknown is charged it.
+  // `perCall` is the most one lookup of either kind can use. Before each call
+  // room is kept for the most a lookup of that kind can use (its frozen price,
+  // never above `perCall`), and a lookup whose credits are unknown is charged
+  // that figure.
   metered: z.array(
     z.strictObject({
       providerId: z.enum(METERED_PROVIDERS),
@@ -90,6 +92,38 @@ export const contactApprovalSchema = z.strictObject({
   ),
 });
 export type ContactApproval = z.infer<typeof contactApprovalSchema>;
+
+const amountOrNull = z.number().nonnegative().nullable();
+const pricingSchema = z.object({
+  foundUsd: amountOrNull,
+  missUsd: amountOrNull,
+  foundCredits: amountOrNull,
+  missCredits: amountOrNull,
+});
+const frozenPricingSchema = z.object({
+  email: pricingSchema,
+  phone: pricingSchema,
+});
+
+/** A provider's prices as they stood at the freeze, never today's catalog. */
+export function frozenPricing(frozen: FrozenDataset, id: string) {
+  const frozenPrice = frozen.prices.find((item) => item.providerId === id);
+  if (!frozenPrice) throw new Error(`The freeze has no prices for ${id}.`);
+  return frozenPricingSchema.parse(frozenPrice.pricing);
+}
+
+/** The most credits one lookup of this kind can use, at the frozen prices. */
+export function frozenCreditsPerKind(
+  frozen: FrozenDataset,
+  id: string,
+  kind: ContactKind
+) {
+  const price = frozenPricing(frozen, id)[kind];
+  return Math.max(price.foundCredits ?? 0, price.missCredits ?? 0);
+}
+
+// Ledger sums of fractional credits pick up float noise (44.500000000000014).
+const CREDIT_EPSILON = 1e-9;
 
 export const approvalPath = (stage: ContactStage) =>
   `${CONTACT_PRIVATE_DIR}/approvals/${stage}.json`;
@@ -417,6 +451,15 @@ export async function runLiveStage(
             deps.variantOf(spec.id)
           );
           const meter = metered.get(spec.id);
+          // The most this lookup can use: its kind's frozen price (perCall
+          // when the freeze has none), never above the approval's perCall,
+          // which is lower for Context.dev's fast mode.
+          const room = meter
+            ? Math.min(
+                meter.perCall,
+                frozenCreditsPerKind(frozen, spec.id, kind) || meter.perCall
+              )
+            : 0;
           const result = await runUnit(store, {
             unitId,
             taskId: person.id,
@@ -427,8 +470,11 @@ export async function runLiveStage(
             beforeCall: async () => {
               if (deps.signal?.aborted)
                 throw new BudgetStop("Stopped on request.");
-              // Room for the most one more call can use.
-              if (meter && used(spec.id) + meter.perCall > meter.maxCredits)
+              // Room for the most this call can use.
+              if (
+                meter &&
+                used(spec.id) + room > meter.maxCredits + CREDIT_EPSILON
+              )
                 throw new BudgetStop(
                   `${spec.id} reached its approved credits for this stage.`
                 );
@@ -439,10 +485,10 @@ export async function runLiveStage(
             },
             afterCall: async (outcome) => {
               if (!meter) return;
-              // Unknown credits are charged the most a call can use.
+              // Unknown credits are charged the most this call can use.
               ledger[unitId] = {
                 providerId: spec.id,
-                credits: outcome.credits ?? meter.perCall,
+                credits: outcome.credits ?? room,
               };
               await store.writePrivate(ledgerPath, JSON.stringify(ledger));
             },

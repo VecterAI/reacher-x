@@ -1,4 +1,3 @@
-import { z } from "zod";
 import type { FileCheckpointStore } from "../../core/execution/checkpoints";
 import { applies, providerById } from "../providers/catalog";
 import {
@@ -11,6 +10,8 @@ import { normalizeEmail } from "../validation/email";
 import {
   METERED_PROVIDERS,
   approvalPath,
+  frozenCreditsPerKind,
+  frozenPricing,
   lookupUnitId,
   verifyUnitId,
   type ContactApproval,
@@ -29,18 +30,6 @@ const PHONE_CHECK_USD = 0.015 + 0.013216;
 // Contacts a provider may return per lookup that each need a check.
 const CHECKS_PER_FOUND = 2;
 
-const amountOrNull = z.number().nonnegative().nullable();
-const pricingSchema = z.object({
-  foundUsd: amountOrNull,
-  missUsd: amountOrNull,
-  foundCredits: amountOrNull,
-  missCredits: amountOrNull,
-});
-const frozenPricingSchema = z.object({
-  email: pricingSchema,
-  phone: pricingSchema,
-});
-
 export type PlanRow = Readonly<{
   providerId: string;
   pendingLookups: number;
@@ -57,15 +46,10 @@ export type StagePlan = Readonly<{
   verifierWorstUsd: number;
 }>;
 
-/** The most credits one lookup of a provider can use, at the frozen prices. */
+/** The most credits one lookup of a provider can use, of either kind, at the frozen prices. */
 export function frozenCreditsPerLookup(frozen: FrozenDataset, id: string) {
-  const frozenPrice = frozen.prices.find((item) => item.providerId === id);
-  if (!frozenPrice) throw new Error(`The freeze has no prices for ${id}.`);
-  const pricing = frozenPricingSchema.parse(frozenPrice.pricing);
   return Math.max(
-    ...CONTACT_KINDS.map((kind) =>
-      Math.max(pricing[kind].foundCredits ?? 0, pricing[kind].missCredits ?? 0)
-    )
+    ...CONTACT_KINDS.map((kind) => frozenCreditsPerKind(frozen, id, kind))
   );
 }
 
@@ -87,11 +71,7 @@ export async function planStage(args: {
   for (const id of args.providers) {
     const spec = providerById(id);
     // Prices as they stood at the freeze, never today's catalog.
-    const frozenPrice = args.frozen.prices.find(
-      (item) => item.providerId === id
-    );
-    if (!frozenPrice) throw new Error(`The freeze has no prices for ${id}.`);
-    const pricing = frozenPricingSchema.parse(frozenPrice.pricing);
+    const pricing = frozenPricing(args.frozen, id);
     let pending = 0;
     let held = 0;
     let usd = 0;
@@ -126,7 +106,7 @@ export async function planStage(args: {
         credits +=
           id === "context" && args.contextMode === "fast"
             ? 10
-            : Math.max(price.foundCredits ?? 0, price.missCredits ?? 0);
+            : frozenCreditsPerKind(args.frozen, id, kind);
         if (kind === "email") emails += 1;
         else phones += 1;
       }

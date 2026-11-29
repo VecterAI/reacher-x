@@ -432,6 +432,59 @@ test("metered credits keep room for the next call, charge unknown credits at the
   }
 });
 
+test("a metered stage approved at exactly its plan's total runs every lookup, keeping room per kind", async () => {
+  const { root, store, frozen, calls, approval, deps } = await liveFixture();
+  try {
+    await store.withLock(async () => {
+      const plan = await planStage({
+        store,
+        frozen,
+        stage: "pilot",
+        providers: ["clay"],
+        contextMode: "ultra",
+        variantOf: () => "",
+      });
+      const planned = JSON.parse(
+        (() => {
+          const text = renderPlan(
+            plan,
+            { treg: "treg:synthetic", renidly: "renidly:synthetic" },
+            { context: 100, clay: frozenCreditsPerLookup(frozen, "clay") }
+          );
+          return text.slice(text.indexOf("{"));
+        })()
+      ) as ContactApproval;
+      const kinds: string[] = [];
+      const result = await runLiveStage(
+        deps({
+          stage: "pilot",
+          approval: {
+            ...approval,
+            providers: ["clay"],
+            metered: planned.metered,
+          },
+          // Each lookup uses exactly Clay's frozen estimate for its kind.
+          lookup: async (spec, person, kind) => {
+            calls.push(`${spec.id}|${kind}|${person.id}`);
+            kinds.push(kind);
+            return {
+              ...(await syntheticLookup(spec, person, kind)),
+              credits: kind === "email" ? 1.1 : 10.3,
+            };
+          },
+        })
+      );
+      // The last Clay lookup is a 1.1-credit email, after which the ledger
+      // holds the plan's total less 1.1 (with float noise).
+      assert.equal(kinds.at(-1), "email");
+      assert.equal(result.stopped, null);
+      assert.equal(kinds.length, plan.rows[0]!.pendingLookups);
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("a stage plan counts only lookups still to run, prices them at the frozen worst case and never rounds the approval below it", async () => {
   const { root, store, frozen, deps } = await liveFixture();
   try {
