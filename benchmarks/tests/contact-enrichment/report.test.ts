@@ -239,6 +239,16 @@ test("the frozen draw takes 30 per bucket, spreads sub-types in proportion, and 
   );
   // The same person repeated under one id is still one person.
   assert.equal(stratifiedDataset([...larger, { ...pool[0]! }], 7).length, 120);
+  // Anchor emails follow the benchmark's syntax rule, punycode TLDs included.
+  const punycode = {
+    personId: drawn[0]!.id,
+    emails: ["p001@company-1.xn--p1ai"],
+    phones: [],
+  };
+  assert.match(datasetDigest(drawn, [punycode]), /^[0-9a-f]{64}$/);
+  assert.throws(() =>
+    datasetDigest(drawn, [{ ...punycode, emails: ["not an email"] }])
+  );
   const anchors = syntheticAnchors(drawn);
   assert.equal(datasetDigest(drawn, anchors), datasetDigest(drawn, anchors));
   assert.notEqual(

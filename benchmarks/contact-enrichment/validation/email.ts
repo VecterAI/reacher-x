@@ -97,6 +97,10 @@ const PERSONAL_DOMAINS = new Set([
 
 export const normalizeEmail = (value: string) => value.trim().toLowerCase();
 
+/** RFC syntax only, the same rule as the first free check; no deliverability. */
+export const isEmailSyntax = (email: string) =>
+  SYNTAX.test(normalizeEmail(email));
+
 export const emailDomain = (email: string) =>
   normalizeEmail(email).split("@")[1] ?? "";
 
@@ -112,8 +116,8 @@ export async function localEmailCheck(
   email: string,
   hasMx: MxCheck
 ): Promise<EmailVerdict | null> {
+  if (!isEmailSyntax(email)) return "invalid_syntax";
   const normalized = normalizeEmail(email);
-  if (!SYNTAX.test(normalized)) return "invalid_syntax";
   const [local, domain] = normalized.split("@") as [string, string];
   if (DISPOSABLE_DOMAINS.has(domain)) return "disposable";
   if (!(await hasMx(domain))) return "no_mx";

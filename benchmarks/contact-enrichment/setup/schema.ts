@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { identifierSchema } from "../../core/setup/manifest";
+import { isEmailSyntax } from "../validation/email";
 
 /**
  * Issue #171: the frozen input dataset and what each provider lookup returns.
@@ -108,7 +109,11 @@ export type Person = z.infer<typeof personSchema>;
  */
 export const anchorSchema = z.strictObject({
   personId: identifierSchema,
-  emails: z.array(z.string().email()).default([]),
+  // The benchmark's own syntax rule (punycode TLDs included); deliverability
+  // is checked apart.
+  emails: z
+    .array(z.string().refine(isEmailSyntax, "Invalid email syntax"))
+    .default([]),
   phones: z.array(z.string().regex(/^\+[1-9]\d{6,14}$/)).default([]),
 });
 export type Anchor = z.infer<typeof anchorSchema>;
