@@ -185,7 +185,7 @@ const ms = (value: number | null) =>
 const perHit = (usd: number | null, credits: number | null) =>
   [
     ...(usd !== null ? [money(usd)] : []),
-    ...(credits !== null ? [`${whole(credits)} credits`] : []),
+    ...(credits !== null ? [`${fixed(credits, 2)} credits`] : []),
   ].join(" + ") || "-";
 const label = (id: string) => PROVIDERS.find((item) => item.id === id)!.label;
 

@@ -4,6 +4,7 @@ import { PersonalDataError } from "../../core/analysis/publish";
 import {
   assertContactAggregateOnly,
   contactPersonalDataFindings,
+  renderContactReport,
 } from "../../contact-enrichment/analysis/report";
 import { dryRun } from "../../contact-enrichment/dryRun/dryRun";
 import {
@@ -50,6 +51,15 @@ test("the dry run covers every provider and both kinds, and its report holds tot
   assert.doesNotMatch(markdown, /@|linkedin\.com|\+44|Synthetic Person/);
   // Repeatable: the same seed gives the same report.
   assert.deepEqual((await dryRun()).report, report);
+});
+
+test("the report keeps a fractional credits-per-hit rate", async () => {
+  const { report } = await dryRun();
+  // Three credits for two verified hits is 1.5, not 2.
+  const copy = structuredClone(report);
+  for (const row of copy.metrics)
+    if (row.providerId === "clay") row.creditsPerHit = 1.5;
+  assert.match(renderContactReport(copy), /\b1\.50 credits\b/);
 });
 
 test("the report refuses emails, phone numbers, links, personal fields, free-text run IDs and unapproved values", async () => {
