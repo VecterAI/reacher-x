@@ -23,9 +23,11 @@ export const EMAIL_VERDICTS = [
 ] as const;
 export type EmailVerdict = (typeof EMAIL_VERDICTS)[number];
 
-// RFC 5322 unquoted local part (dot-separated atoms) and a DNS domain.
+// RFC 5322 unquoted local part (dot-separated atoms) and a DNS domain whose
+// labels, the punycode TLD included, are 1 to 63 characters and never start
+// or end with a hyphen.
 const SYNTAX =
-  /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+(?:[A-Za-z]{2,}|xn--[A-Za-z0-9-]+)$/;
+  /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+(?:[A-Za-z]{2,63}|xn--[A-Za-z0-9-]{0,58}[A-Za-z0-9])$/;
 
 // Common role prefixes; a role address reaches a team, not the person.
 const ROLE_LOCAL_PARTS = new Set([

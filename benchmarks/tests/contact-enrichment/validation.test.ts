@@ -33,6 +33,29 @@ test("free email checks stop malformed, disposable, role and no-MX addresses bef
   // #171's order: MX before role, so a role address on a dead domain is no_mx.
   assert.equal(await localEmailCheck("info@no-mail.test", mx), "no_mx");
   assert.equal(await localEmailCheck("p001@company-1.xn--p1ai", mx), null);
+  // DNS labels never end with a hyphen and stop at 63 characters.
+  assert.equal(
+    await localEmailCheck("p001@company-1.xn--p1ai-", mx),
+    "invalid_syntax"
+  );
+  assert.equal(
+    await localEmailCheck("p001@company-1-.test", mx),
+    "invalid_syntax"
+  );
+  const label = (length: number) => "a".repeat(length);
+  assert.equal(await localEmailCheck(`p001@${label(63)}.test`, mx), null);
+  assert.equal(
+    await localEmailCheck(`p001@${label(64)}.test`, mx),
+    "invalid_syntax"
+  );
+  assert.equal(
+    await localEmailCheck(`p001@company-1.xn--${label(59)}`, mx),
+    null
+  );
+  assert.equal(
+    await localEmailCheck(`p001@company-1.xn--${label(60)}`, mx),
+    "invalid_syntax"
+  );
   assert.equal(await localEmailCheck(" P001@Company-1.test ", mx), null);
   assert.equal(await localEmailCheck("sean.o'connor@company-1.test", mx), null);
   assert.equal(
