@@ -57,6 +57,18 @@ export type StagePlan = Readonly<{
   verifierWorstUsd: number;
 }>;
 
+/** The most credits one lookup of a provider can use, at the frozen prices. */
+export function frozenCreditsPerLookup(frozen: FrozenDataset, id: string) {
+  const frozenPrice = frozen.prices.find((item) => item.providerId === id);
+  if (!frozenPrice) throw new Error(`The freeze has no prices for ${id}.`);
+  const pricing = frozenPricingSchema.parse(frozenPrice.pricing);
+  return Math.max(
+    ...CONTACT_KINDS.map((kind) =>
+      Math.max(pricing[kind].foundCredits ?? 0, pricing[kind].missCredits ?? 0)
+    )
+  );
+}
+
 export async function planStage(args: {
   store: FileCheckpointStore;
   frozen: FrozenDataset;
@@ -139,15 +151,23 @@ export async function planStage(args: {
 export function renderPlan(
   plan: StagePlan,
   accounts: Readonly<{ treg: string; renidly: string }>,
-  // The most one lookup can use: Context.dev's price for its mode; Clay's is
-  // not published, so its figure is only a starting point for the smoke.
+  // The most one lookup can use: Context.dev's price for its mode, and Clay's
+  // own per-run estimate for its dearer routine.
   perCall: Readonly<Record<(typeof METERED_PROVIDERS)[number], number>>
 ) {
   const treg = plan.rows
     .filter((row) => providerById(row.providerId).transport === "treg")
     .reduce((sum, row) => sum + row.worstUsd, plan.verifierWorstUsd);
+  // Rounded up to two decimals, never below the estimate.
   const credits = (id: string) =>
-    plan.rows.find((row) => row.providerId === id)?.worstCredits ?? 0;
+    Math.max(
+      0,
+      Math.ceil(
+        (plan.rows.find((row) => row.providerId === id)?.worstCredits ?? 0) *
+          100 -
+          1e-9
+      ) / 100
+    );
   const approval: ContactApproval = {
     approvalReference: `<who approved, where>`,
     approvedAt: "<ISO time>",
@@ -179,7 +199,7 @@ export function renderPlan(
     "| --- | --- | --- | --- | --- |",
     ...plan.rows.map(
       (row) =>
-        `| ${providerById(row.providerId).label} | ${row.pendingLookups} | ${row.heldLookups} | $${row.worstUsd.toFixed(2)} | ${row.worstCredits.toLocaleString("en-US")} |`
+        `| ${providerById(row.providerId).label} | ${row.pendingLookups} | ${row.heldLookups} | $${row.worstUsd.toFixed(2)} | ${credits(row.providerId).toLocaleString("en-US")} |`
     ),
     ...(plan.rows.some((row) => row.heldLookups)
       ? [
@@ -190,7 +210,7 @@ export function renderPlan(
     `| Verifiers (Treg, up to ${CHECKS_PER_FOUND} checks per lookup) | - | - | $${plan.verifierWorstUsd.toFixed(2)} | - |`,
     "",
     `Treg worst case: $${treg.toFixed(2)}.`,
-    "Clay does not publish its credits per lookup: its row assumes the catalog figure, and the smoke stage measures it.",
+    "Clay's row uses Clay's own estimate per run; its live credits are measured from the balance, and its runs also use action executions, a separate Clay budget not counted here.",
     `To approve, save this as ${approvalPath(plan.stage)} with the limits you accept:`,
     "",
     JSON.stringify(approval, null, 2),

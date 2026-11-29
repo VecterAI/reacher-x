@@ -29,7 +29,7 @@ import {
   stageBudget,
 } from "./steps/live";
 import { prospectRecord, resolveShortLink } from "./setup/prospects";
-import { planStage, renderPlan } from "./steps/plan";
+import { frozenCreditsPerLookup, planStage, renderPlan } from "./steps/plan";
 import { liveVerifiers } from "./validation/live";
 
 const USAGE = `Usage:
@@ -182,7 +182,7 @@ async function plan(root: string, stage: ContactStage) {
       },
       {
         context: contextModeOf(environment) === "fast" ? 10 : 100,
-        clay: providerById("clay").pricing.email.foundCredits ?? 1,
+        clay: frozenCreditsPerLookup(frozen, "clay"),
       }
     )
   );

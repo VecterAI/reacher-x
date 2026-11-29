@@ -18,7 +18,11 @@ import {
   type ContactApproval,
   type LiveStepDeps,
 } from "../../contact-enrichment/steps/live";
-import { planStage, renderPlan } from "../../contact-enrichment/steps/plan";
+import {
+  frozenCreditsPerLookup,
+  planStage,
+  renderPlan,
+} from "../../contact-enrichment/steps/plan";
 import {
   syntheticAnchors,
   syntheticPeople,
@@ -458,6 +462,7 @@ test("a stage plan counts only lookups still to run, prices them at the frozen w
         { context: 100, clay: 1 }
       );
       assert.match(text, /Stage pilot: 100 people/);
+      assert.match(text, /\| Apollo \|[^\n]*\| 0 \|\n/);
       // The approval is never rounded below the estimate.
       const approvalJson = JSON.parse(text.slice(text.indexOf("{")));
       const tregLimit = approvalJson.spend.accountLimits[0].maxAdditionalUsd;
@@ -468,6 +473,36 @@ test("a stage plan counts only lookups still to run, prices them at the frozen w
       assert.ok(tregLimit >= tregEstimate - 0.005);
       assert.match(text, /approvals\/pilot\.json/);
       assert.doesNotMatch(text, /@|linkedin\.com|Synthetic Person/);
+
+      // Clay's room per call is its dearer routine at the frozen prices, and
+      // fractional credits are rounded up to two decimals, never below.
+      assert.equal(frozenCreditsPerLookup(frozen, "clay"), 10.3);
+      const clayText = renderPlan(
+        {
+          stage: "smoke",
+          people: 10,
+          rows: [
+            {
+              providerId: "clay",
+              pendingLookups: 8,
+              heldLookups: 0,
+              worstUsd: 0,
+              worstCredits: 3 * 1.1 + 5 * 10.3,
+            },
+          ],
+          verifierWorstUsd: 0,
+        },
+        { treg: "treg:synthetic", renidly: "renidly:synthetic" },
+        { context: 100, clay: frozenCreditsPerLookup(frozen, "clay") }
+      );
+      const clayMeter = JSON.parse(clayText.slice(clayText.indexOf("{")))
+        .metered[0];
+      assert.deepEqual(clayMeter, {
+        providerId: "clay",
+        maxCredits: 54.8,
+        perCall: 10.3,
+      });
+      assert.match(clayText, /\| Clay \| 8 \| 0 \| \$0\.00 \| 54\.8 \|/);
     });
   } finally {
     await rm(root, { recursive: true, force: true });
