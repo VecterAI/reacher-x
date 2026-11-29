@@ -129,6 +129,8 @@ export type LookupContext = Readonly<{
   send(request: HttpRequest): Promise<Exchange>;
   /** One Treg call through `send`. */
   treg(call: TregCall): Promise<Exchange>;
+  /** Runs work that is not part of the lookup's latency (a balance read). */
+  untimed<T>(task: () => Promise<T>): Promise<T>;
   /** Credits the provider reported; null when it did not. */
   setCredits(credits: number | null): void;
 }>;
@@ -157,7 +159,10 @@ export async function runLookup(
   work: (context: LookupContext) => Promise<LookupResult>
 ): Promise<LookupOutcome> {
   const exchanges: Exchange[] = [];
-  let failedMs = 0;
+  // Latency is the lookup's whole wait by the clock, polls and the sleeps
+  // between them included, less untimed work (Clay's balance reads).
+  const startedAt = deps.clock.now();
+  let untimedMs = 0;
   let credits: number | null = null;
   // Only the first request can be refused unsent. Once one got through (a
   // started run, a submitted reveal) the lookup may be billed, so a later
@@ -165,7 +170,6 @@ export async function runLookup(
   // again); a rerun would pay for the started work twice.
   let accepted = false;
   const send = async (request: HttpRequest) => {
-    const started = deps.clock.now();
     try {
       const exchange = await deps.transport(request);
       exchanges.push(exchange);
@@ -173,7 +177,6 @@ export async function runLookup(
       accepted = true;
       return exchange;
     } catch (error) {
-      failedMs += Math.max(0, deps.clock.now() - started);
       if (isTimeout(error))
         throw new LookupStop("timeout", `${request.step} timed out.`);
       // fetch reports a network failure as a TypeError; anything else
@@ -191,6 +194,14 @@ export async function runLookup(
     treg: async (call) =>
       (await sendTreg({ transport: send, secrets: deps.secrets }, call))
         .exchange,
+    untimed: async (task) => {
+      const before = deps.clock.now();
+      try {
+        return await task();
+      } finally {
+        untimedMs += deps.clock.now() - before;
+      }
+    },
     setCredits: (value) => {
       credits = value;
     },
@@ -222,9 +233,7 @@ export async function runLookup(
     kind: args.kind,
     status,
     contacts: status === "found" ? dedupe(contacts) : [],
-    latencyMs:
-      exchanges.reduce((sum, exchange) => sum + exchange.latencyMs, 0) +
-      failedMs,
+    latencyMs: Math.max(0, deps.clock.now() - startedAt - untimedMs),
     // Treg reports cash per call; a lookup without any report stays unpriced.
     costUsd:
       args.billing !== "treg"

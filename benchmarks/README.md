@@ -252,7 +252,7 @@ pnpm benchmark:contact --live <stage>         # run a stage under its approval (
   - verified hit rate (the best contact), strict and including catch-all domains or non-mobile lines;
   - work and personal email side by side;
   - precision over every contact returned;
-  - cost per verified hit, latency (p50, p95) and error rate;
+  - cost per verified hit, latency (p50, p95; a lookup's whole wait, polls and the waits between them included, Clay's balance reads not) and error rate;
   - the anchors' wrong-person rate.
 - **Waterfall.** Every ordered chain of one to three providers is replayed on the saved outputs, calling a step only when the earlier ones found nothing verified. It reports the best chain of each length by coverage over everyone, then fewest providers billed in credits, then cash cost.
 - **Report.** Totals only. A strict schema takes only approved values in its text fields, and the run ID has one fixed shape, so no name or date fits anywhere. A scan refuses personal fields, links, email addresses and phone numbers in the report or its Markdown; figures are printed with thousands separators so none reads as a phone number.

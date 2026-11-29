@@ -88,14 +88,17 @@ export async function clayLookup(
     async (context) => {
       // Read through the unrecorded transport: Clay's answer also names the
       // key's owner (a user ID, name and email). Only the number is kept.
+      // Not timed: a balance read is not part of the lookup.
       const balance = async (step: string) => {
         try {
-          const { response } = await deps.balances({
-            step,
-            method: "GET",
-            url: `${BASE}/credits/balance`,
-            secretHeaders: auth,
-          });
+          const { response } = await context.untimed(() =>
+            deps.balances({
+              step,
+              method: "GET",
+              url: `${BASE}/credits/balance`,
+              secretHeaders: auth,
+            })
+          );
           // A refused or failed read leaves the credits unknown, never the
           // lookup failed or its finished result lost.
           if (response.status < 200 || response.status >= 300) return null;

@@ -97,7 +97,15 @@ function fakeClock() {
       now += ms;
     },
   };
-  return { clock, sleeps };
+  // A replayed exchange takes its saved latency on this clock.
+  const timed =
+    (transport: Transport): Transport =>
+    async (request) => {
+      const answer = await transport(request);
+      now += answer.latencyMs;
+      return answer;
+    };
+  return { clock, sleeps, timed };
 }
 
 /** Replays the exchanges and checks every one was asked for. */
@@ -132,15 +140,15 @@ async function run(
   exchanges: readonly Exchange[],
   overrides: Partial<LiveLookupDeps> = {}
 ) {
-  const { clock, sleeps } = fakeClock();
+  const { clock, sleeps, timed } = fakeClock();
   const saved = replay(exchanges.filter((item) => !isBalanceRead(item)));
   const balances = replay(exchanges.filter(isBalanceRead));
   const recorded: Exchange[] = [];
   const outcome = await liveLookup({
-    transport: recordingTransport(saved.transport, (item) => {
+    transport: recordingTransport(timed(saved.transport), (item) => {
       recorded.push(item);
     }),
-    balances: balances.transport,
+    balances: timed(balances.transport),
     secrets: SECRETS,
     clock,
     contextMode: "ultra",
@@ -596,8 +604,9 @@ test("Clay runs the email routine, polls until complete and measures credits by 
   assert.deepEqual(found(outcome), [[EMAIL, null]]);
   assert.equal(outcome.credits, 2.5);
   assert.deepEqual(sleeps, [5_000, 5_000]);
-  // The run and its polls; balance reads are not the lookup's latency.
-  assert.equal(outcome.latencyMs, 150);
+  // The run, its polls and the waits between them; balance reads are not
+  // the lookup's latency.
+  assert.equal(outcome.latencyMs, 50 * 3 + 10_000);
   assert.equal(outcome.costUsd, null);
 });
 
@@ -800,7 +809,8 @@ test("a refused Clay poll after the run started waits and asks again, honouring 
 
   // Refused until the maximum wait: a timeout outcome, never NotSent, and
   // the wait never runs past the maximum.
-  const waits = [5_000, 10_000, 20_000, 40_000, 60_000, 60_000, 60_000, 45_000];
+  // Each 50 ms poll counts too, so the last wait is what is left of 300 s.
+  const waits = [5_000, 10_000, 20_000, 40_000, 60_000, 60_000, 60_000, 44_650];
   const stuck = await run("clay", linked, "email", [
     balance("email", "before", { body: { balance: 100 } }),
     clayRun(linked, "email", "rt-email"),
@@ -1025,7 +1035,8 @@ test("Apollo phone polls a pending reveal to success, ranks mobiles first and su
   assert.deepEqual(sleeps, [10_000, 10_000]);
   // Settled from Apollo's 8 credits, not Treg's reservation headers.
   assert.equal(outcome.costUsd, 8 * 0.026);
-  assert.equal(outcome.latencyMs, 700);
+  // The submission, both polls and the waits between them.
+  assert.equal(outcome.latencyMs, 100 + 300 * 2 + 20_000);
 });
 
 test("a refused Apollo phone poll after the reveal was submitted waits and asks again", async () => {
@@ -1069,11 +1080,12 @@ test("a refused Apollo phone poll after the reveal was submitted waits and asks 
 test("an Apollo phone reveal still pending after the maximum wait is a timeout", async () => {
   const { outcome, sleeps } = await run("apollo", linked, "phone", [
     phoneFind({ linkedin_url: linked.linkedinUrl! }, submitted),
-    ...Array.from({ length: 60 }, (_, i) => phoneResult(i + 1, resultPending)),
+    ...Array.from({ length: 59 }, (_, i) => phoneResult(i + 1, resultPending)),
   ]);
   assert.equal(outcome.status, "timeout");
-  assert.equal(sleeps.length, 60);
-  assert.ok(sleeps.every((ms) => ms === 10_000));
+  // The maximum wait counts each 300 ms poll too: 58 full waits, then what
+  // is left of the 600 s.
+  assert.deepEqual(sleeps, [...Array<number>(58).fill(10_000), 2_600]);
   assert.equal(outcome.costUsd, 0.026);
 });
 
