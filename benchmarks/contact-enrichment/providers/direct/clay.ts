@@ -1,0 +1,149 @@
+import type { ContactKind, LookupOutcome, Person } from "../../setup/schema";
+import {
+  amount,
+  asList,
+  asRecord,
+  contact,
+  contacts,
+  LookupStop,
+  okBody,
+  recordBody,
+  requireSecret,
+  runLookup,
+  type LiveLookupDeps,
+  type LookupContext,
+} from "../outcome";
+
+/**
+ * Clay's Clay-managed work email and phone functions, run through Routines
+ * set up in the Clay app (one per kind) and called with our own key. A run is
+ * started, then polled; its credits are the balance read before less the
+ * balance read after, so Clay lookups must not run alongside each other.
+ * https://developers.clay.com
+ */
+const BASE = "https://api.clay.com/public/v0";
+const KEY = "CLAY_API_KEY";
+export const CLAY_POLL_MS = 5_000;
+export const CLAY_MAX_WAIT_MS = 300_000;
+
+// Field names the routine's output may use, best first.
+const EMAIL_FIELDS = ["work_email", "email", "workEmail"] as const;
+const PHONE_FIELDS = [
+  "phone",
+  "mobile_phone",
+  "phone_number",
+  "mobilePhone",
+] as const;
+
+/** A string field, or the first string of an array field. */
+function firstString(raw: unknown): unknown {
+  return Array.isArray(raw)
+    ? raw.find((item) => typeof item === "string" && item.trim())
+    : raw;
+}
+
+/** The routine's inputs, without the ones we do not hold. */
+export function clayInputs(person: Person) {
+  return Object.fromEntries(
+    Object.entries({
+      full_name: person.fullName,
+      first_name: person.firstName,
+      last_name: person.lastName,
+      company_domain: person.companyDomain,
+      linkedin_url: person.linkedinUrl,
+    }).filter(([, field]) => field !== null)
+  );
+}
+
+export async function clayLookup(
+  deps: LiveLookupDeps,
+  person: Person,
+  kind: ContactKind
+): Promise<LookupOutcome> {
+  if (!deps.clay)
+    throw new Error(
+      "Clay routines are not configured: set the email and phone routine IDs."
+    );
+  const routineId =
+    kind === "email" ? deps.clay.emailRoutineId : deps.clay.phoneRoutineId;
+  const auth = { "clay-api-key": requireSecret(deps.secrets, KEY) };
+
+  return runLookup(
+    deps,
+    { providerId: "clay", person, kind, billing: "credits" },
+    async (context) => {
+      const balance = async (step: string) => {
+        try {
+          const exchange = await context.send({
+            step,
+            method: "GET",
+            url: `${BASE}/credits/balance`,
+            secretHeaders: auth,
+          });
+          return amount(recordBody(exchange, okBody(exchange)).balance);
+        } catch (error) {
+          // An unread balance leaves the credits unknown, never the lookup failed.
+          if (error instanceof LookupStop) return null;
+          throw error;
+        }
+      };
+      const before = await balance(`clay:${kind}:balance#before`);
+      try {
+        return await runRoutine(context, routineId, auth);
+      } finally {
+        const after = await balance(`clay:${kind}:balance#after`);
+        const spent = before === null || after === null ? null : before - after;
+        // A negative difference means credits were added mid-run: unknown.
+        context.setCredits(spent !== null && spent >= 0 ? spent : null);
+      }
+    }
+  );
+}
+
+async function runRoutine(
+  context: LookupContext,
+  routineId: string,
+  auth: Readonly<Record<string, string>>
+) {
+  const { person, kind, deps } = context;
+  const started = await context.send({
+    step: `clay:${kind}:run`,
+    method: "POST",
+    url: `${BASE}/routines/${encodeURIComponent(routineId)}/run`,
+    body: { items: [{ id: person.id, inputs: clayInputs(person) }] },
+    secretHeaders: auth,
+  });
+  const runId = asRecord(recordBody(started, okBody(started))).routine_run_id;
+  if (typeof runId !== "string" || !runId)
+    throw new LookupStop("error", "Clay returned no routine run ID.");
+
+  const since = deps.clock.now();
+  for (let poll = 1; ; poll += 1) {
+    if (deps.clock.now() - since >= CLAY_MAX_WAIT_MS)
+      throw new LookupStop("timeout", "The Clay run did not finish in time.");
+    await deps.clock.sleep(CLAY_POLL_MS);
+    const exchange = await context.send({
+      step: `clay:${kind}:results#${poll}`,
+      method: "GET",
+      url: `${BASE}/routines/run/${encodeURIComponent(runId)}/results`,
+      secretHeaders: auth,
+    });
+    if (exchange.response.status === 202) continue;
+    const body = recordBody(exchange, okBody(exchange));
+    if (body.status !== "complete")
+      throw new LookupStop("error", "The Clay run answered an unknown status.");
+    const item = asList(body.data)
+      .map(asRecord)
+      .find((row) => row.id === person.id);
+    if (!item) throw new LookupStop("error", "The Clay run lost the item.");
+    if (item.status !== "complete")
+      throw new LookupStop("error", "The Clay routine failed for the item.");
+    const result = asRecord(item.result);
+    const fields = kind === "email" ? EMAIL_FIELDS : PHONE_FIELDS;
+    return {
+      contacts: contacts(
+        fields.map((field) => contact(firstString(result[field])))
+      ).slice(0, 1),
+    };
+  }
+}
