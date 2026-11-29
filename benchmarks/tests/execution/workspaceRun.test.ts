@@ -420,6 +420,8 @@ test("a pair's second workspace asks the deployment to copy the first one's setu
               evidence: "profile",
               weight: 5,
               terms: [],
+              label: "Synthetic fit",
+              description: "A synthetic profile fit.",
             },
           ],
         };
@@ -1251,6 +1253,8 @@ test("a continuation keeps a criteria hash only while the criteria are unchanged
       evidence: "either",
       weight: 5,
       terms: ["synthetic"],
+      label: "Synthetic fit",
+      description: "A synthetic profile fit.",
     },
   ]);
   const resumeWith = async (
@@ -1443,4 +1447,23 @@ test("a stopped cycle is continued, and never while its discovery is running or 
     "benchmarkPeopleSearch:deploymentActivity",
   ]);
   assert.ok(!spent.calls.some((call) => call.args[1] === "set"));
+});
+
+test("the criteria hash covers each criterion's label and description", () => {
+  const criterion = {
+    kind: "required",
+    category: "profile_fit",
+    evidence: "either",
+    weight: 5,
+    terms: ["synthetic"],
+    label: "Synthetic fit",
+    description: "A synthetic profile fit.",
+  };
+  const base = hashCriteria([criterion]);
+  assert.equal(hashCriteria([{ ...criterion }]), base);
+  assert.notEqual(hashCriteria([{ ...criterion, label: "Another fit" }]), base);
+  assert.notEqual(
+    hashCriteria([{ ...criterion, description: "Another profile fit." }]),
+    base
+  );
 });

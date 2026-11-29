@@ -194,8 +194,10 @@ export const prepareWorkspace = internalAction({
 });
 
 /**
- * The scoring fields of a workspace's criteria, in a stable order, so the
- * runner can tell whether a learning pair scored with the same criteria.
+ * The fields of a workspace's criteria that qualification reads (the scoring
+ * fields plus the label and description the evaluator prompt shows), in a
+ * stable order, so the runner can tell whether a learning pair scored with
+ * the same criteria.
  * Null when the workspace is gone; `criteria` is null when it has no
  * targeting spec.
  */
@@ -213,6 +215,8 @@ export const setupCriteria = internalQuery({
         evidence: criterion.evidence,
         weight: criterion.weight,
         terms: [...criterion.terms].sort(),
+        label: criterion.label,
+        description: criterion.description,
       };
       return { key: JSON.stringify(fields), fields };
     });

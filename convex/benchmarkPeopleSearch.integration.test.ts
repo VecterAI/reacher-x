@@ -599,7 +599,7 @@ describe("benchmark learning pairs share one setup (#195)", () => {
     expect(names).not.toContain("Benchmark run-1_p02_off");
   });
 
-  test("setupCriteria lists the scoring fields in a stable order", async () => {
+  test("setupCriteria lists the fields qualification reads, in a stable order", async () => {
     const t = convexTest(schema, modules);
     const { source } = await seedSource(t);
     const read = () =>
@@ -614,6 +614,8 @@ describe("benchmark learning pairs share one setup (#195)", () => {
         evidence: "either",
         weight: 5,
         terms: ["a", "b"],
+        label: "role",
+        description: "",
       },
       {
         kind: "required",
@@ -621,6 +623,8 @@ describe("benchmark learning pairs share one setup (#195)", () => {
         evidence: "profile",
         weight: 5,
         terms: ["a", "b"],
+        label: "city",
+        description: "",
       },
     ]);
     // Reordered criteria are the same setup.

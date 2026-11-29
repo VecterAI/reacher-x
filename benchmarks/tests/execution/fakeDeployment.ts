@@ -110,6 +110,8 @@ export function fakeDeployment(
           evidence: "either",
           weight: 5,
           terms: ["synthetic"],
+          label: "Synthetic fit",
+          description: "A synthetic profile fit.",
         },
       ],
     }),

@@ -379,6 +379,8 @@ const setupCriteriaSchema = z
           evidence: z.string(),
           weight: z.number(),
           terms: z.array(z.string()),
+          label: z.string(),
+          description: z.string(),
         })
       )
       .nullable(),
@@ -396,6 +398,8 @@ export function hashCriteria(criteria: SetupCriteria): string {
     evidence: item.evidence,
     weight: item.weight,
     terms: item.terms,
+    label: item.label,
+    description: item.description,
   }));
   return createHash("sha256")
     .update(JSON.stringify(canonical))
@@ -595,10 +599,10 @@ export class ConvexReacherXDriver {
   }
 
   /**
-   * A short hash of the workspace's criteria as scoring uses them (kind,
-   * category, evidence, weight, terms), or null when the workspace or its
-   * criteria are gone; throws when the read fails. Equal hashes mean two
-   * workspaces score with the same criteria (labels, descriptions and search
+   * A short hash of the workspace's criteria as qualification reads them
+   * (kind, category, evidence, weight, terms, label, description), or null
+   * when the workspace or its criteria are gone; throws when the read fails.
+   * Equal hashes mean two workspaces score with the same criteria (search
    * hints are not covered; a copied pair shares those too).
    */
   async criteriaHash(workspace: BenchmarkWorkspace): Promise<string | null> {

@@ -284,6 +284,8 @@ export function syntheticDeployment(
               evidence: "either",
               weight: 5,
               terms: [workspace.setupId],
+              label: "Synthetic fit",
+              description: "A synthetic profile fit.",
             },
           ],
         };
