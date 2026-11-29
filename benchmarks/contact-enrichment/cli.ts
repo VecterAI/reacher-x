@@ -250,6 +250,7 @@ async function live(root: string, stage: ContactStage) {
         approval,
         lookup: liveLookup({
           transport,
+          balances,
           secrets,
           clock: systemClock,
           contextMode: contextModeOf(environment),

@@ -5,8 +5,8 @@ import {
   asRecord,
   contact,
   contacts,
+  isFetchFailure,
   LookupStop,
-  NotSent,
   okBody,
   recordBody,
   requireSecret,
@@ -20,7 +20,8 @@ import {
  * routines with our own key. Every workspace has them already; their IDs
  * differ per workspace and come from `clay routines list`. A run is started,
  * then polled; its credits are the balance read before less the balance read
- * after, so Clay lookups must not run alongside each other.
+ * after, so Clay lookups must not run alongside each other. Balance reads are
+ * not recorded.
  * https://developers.clay.com/routines/clay-managed-functions
  */
 const BASE = "https://api.clay.com/public/v0";
@@ -83,20 +84,22 @@ export async function clayLookup(
     deps,
     { providerId: "clay", person, kind, billing: "credits" },
     async (context) => {
+      // Read through the unrecorded transport: Clay's answer also names the
+      // key's owner (a user ID, name and email). Only the number is kept.
       const balance = async (step: string) => {
         try {
-          const exchange = await context.send({
+          const { response } = await deps.balances({
             step,
             method: "GET",
             url: `${BASE}/credits/balance`,
             secretHeaders: auth,
           });
-          return amount(recordBody(exchange, okBody(exchange)).balance);
+          // A refused or failed read leaves the credits unknown, never the
+          // lookup failed or its finished result lost.
+          if (response.status < 200 || response.status >= 300) return null;
+          return amount(asRecord(response.body).balance);
         } catch (error) {
-          // An unread or refused balance read leaves the credits unknown,
-          // never the lookup failed or its finished result lost.
-          if (error instanceof LookupStop || error instanceof NotSent)
-            return null;
+          if (isFetchFailure(error)) return null;
           throw error;
         }
       };

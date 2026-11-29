@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  recordingTransport,
   replayTransport,
   type Exchange,
   type Transport,
@@ -113,6 +114,17 @@ function replay(exchanges: readonly Exchange[]) {
   };
 }
 
+/** For lookups that read no balance. */
+const NO_BALANCES: Transport = async () => {
+  throw new Error("No balance read was expected.");
+};
+const isBalanceRead = (saved: Exchange) =>
+  saved.request.url.endsWith("/credits/balance");
+
+/**
+ * Runs one lookup on saved exchanges. Balance reads are answered by their own
+ * transport, as in the CLI; `recorded` is what the recording transport saw.
+ */
 async function run(
   providerId: string,
   person: Person,
@@ -121,9 +133,14 @@ async function run(
   overrides: Partial<LiveLookupDeps> = {}
 ) {
   const { clock, sleeps } = fakeClock();
-  const saved = replay(exchanges);
+  const saved = replay(exchanges.filter((item) => !isBalanceRead(item)));
+  const balances = replay(exchanges.filter(isBalanceRead));
+  const recorded: Exchange[] = [];
   const outcome = await liveLookup({
-    transport: saved.transport,
+    transport: recordingTransport(saved.transport, (item) => {
+      recorded.push(item);
+    }),
+    balances: balances.transport,
     secrets: SECRETS,
     clock,
     contextMode: "ultra",
@@ -131,9 +148,10 @@ async function run(
     ...overrides,
   })(providerById(providerId), person, kind);
   saved.done();
+  balances.done();
   lookupOutcomeSchema.parse(outcome);
   if (outcome.status !== "found") assert.deepEqual(outcome.contacts, []);
-  return { outcome, sleeps };
+  return { outcome, sleeps, recorded };
 }
 
 type Reply = Readonly<{
@@ -464,6 +482,7 @@ test("a fetch timeout or network failure becomes an outcome; any other transport
   const lookup = (transport: Transport) =>
     liveLookup({
       transport,
+      balances: NO_BALANCES,
       secrets: SECRETS,
       clock: fakeClock().clock,
       contextMode: "ultra",
@@ -577,8 +596,57 @@ test("Clay runs the email routine, polls until complete and measures credits by 
   assert.deepEqual(found(outcome), [[EMAIL, null]]);
   assert.equal(outcome.credits, 2.5);
   assert.deepEqual(sleeps, [5_000, 5_000]);
-  assert.equal(outcome.latencyMs, 250);
+  // The run and its polls; balance reads are not the lookup's latency.
+  assert.equal(outcome.latencyMs, 150);
   assert.equal(outcome.costUsd, null);
+});
+
+test("Clay's balance reads go through the unrecorded transport and keep only the number", async () => {
+  // Clay's balance answer names the key's owner.
+  const owner = { id: 7, name: "Synthetic Owner", email: "owner@example.org" };
+  const { outcome, recorded } = await run("clay", linked, "email", [
+    balance("email", "before", { body: { balance: 1000, user: owner } }),
+    clayRun(linked, "email", "rt-email"),
+    clayPoll(
+      "email",
+      1,
+      complete(linked.id, {
+        status: "complete",
+        result: { "Work Email": EMAIL },
+      })
+    ),
+    balance("email", "after", { body: { balance: 998.9, user: owner } }),
+  ]);
+  assert.equal(outcome.credits, 1000 - 998.9);
+  assert.deepEqual(
+    recorded.map((item) => item.step),
+    ["clay:email:run", "clay:email:results#1"]
+  );
+  assert.ok(recorded.every((item) => !isBalanceRead(item)));
+  assert.doesNotMatch(JSON.stringify(recorded), /owner@example\.org|Owner/);
+  // A failed read leaves the credits unknown.
+  const failing: Transport = async () => {
+    throw new TypeError("fetch failed");
+  };
+  const unread = await run(
+    "clay",
+    linked,
+    "email",
+    [
+      clayRun(linked, "email", "rt-email"),
+      clayPoll(
+        "email",
+        1,
+        complete(linked.id, {
+          status: "complete",
+          result: { "Work Email": EMAIL },
+        })
+      ),
+    ],
+    { balances: failing }
+  );
+  assert.deepEqual(found(unread.outcome), [[EMAIL, null]]);
+  assert.equal(unread.outcome.credits, null);
 });
 
 test("a refused closing Clay balance read keeps the finished result, with credits unknown", async () => {
@@ -715,6 +783,7 @@ test("Clay without routines, or any provider without its key, is a setup error t
     try {
       await liveLookup({
         transport: saved.transport,
+        balances: NO_BALANCES,
         secrets: SECRETS,
         clock,
         contextMode: "ultra",
@@ -1107,6 +1176,7 @@ test("lookupOrSkip keeps ineligible people away from the live adapters", async (
   const outcome = await lookupOrSkip(
     liveLookup({
       transport: saved.transport,
+      balances: NO_BALANCES,
       secrets: SECRETS,
       clock: fakeClock().clock,
       contextMode: "ultra",
@@ -1121,6 +1191,7 @@ test("lookupOrSkip keeps ineligible people away from the live adapters", async (
   await assert.rejects(
     liveLookup({
       transport: saved.transport,
+      balances: NO_BALANCES,
       secrets: SECRETS,
       clock: fakeClock().clock,
       contextMode: "ultra",

@@ -12,7 +12,11 @@ import type { ContactKind, LookupOutcome, Person } from "../setup/schema";
  */
 
 export type LiveLookupDeps = Readonly<{
+  // Every provider exchange goes through it (the CLI records them privately).
   transport: Transport;
+  // Balance reads only, never recorded: a balance answer can name the key's
+  // owner, so only the number is kept.
+  balances: Transport;
   secrets: Readonly<Record<string, string>>;
   clock: Clock;
   contextMode: "ultra" | "fast";
@@ -72,6 +76,10 @@ export function requireSecret(
 const isTimeout = (error: unknown) =>
   error instanceof Error &&
   (error.name === "AbortError" || error.name === "TimeoutError");
+
+/** A fetch timeout, abort or network failure (fetch's TypeError). */
+export const isFetchFailure = (error: unknown) =>
+  isTimeout(error) || error instanceof TypeError;
 
 export type LookupContext = Readonly<{
   deps: LiveLookupDeps;
