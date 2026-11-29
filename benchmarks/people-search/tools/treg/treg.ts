@@ -35,7 +35,11 @@ export type TregCall = Readonly<{
   headers?: Readonly<Record<string, string>>;
 }>;
 
-export async function callTreg(context: SearchContext, call: TregCall) {
+// All a Treg call needs; contact lookups reuse it without a search context.
+export type TregClient = Pick<SearchContext, "transport" | "secrets">;
+
+/** Sends a Treg call and returns its exchange whatever the status, for callers that read misses. */
+export async function sendTreg(context: TregClient, call: TregCall) {
   const exchange = await context.transport({
     step: call.step,
     method: "POST",
@@ -49,7 +53,13 @@ export async function callTreg(context: SearchContext, call: TregCall) {
     },
     secretHeaders: { "X-Treg-Token": secret(context.secrets, "TREG_TOKEN") },
   });
-  return { exchange, body: requireOk(exchange), ...tregMetadata(exchange) };
+  return { exchange, ...tregMetadata(exchange) };
+}
+
+/** A Treg call that must succeed; any non-2xx answer throws. */
+export async function callTreg(context: TregClient, call: TregCall) {
+  const sent = await sendTreg(context, call);
+  return { ...sent, body: requireOk(sent.exchange) };
 }
 
 const header = (exchange: Exchange, name: string) =>
