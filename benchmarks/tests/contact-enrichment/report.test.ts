@@ -112,7 +112,7 @@ test("the report refuses emails, phone numbers, links, personal fields, free-tex
   );
 });
 
-test("the frozen draw takes 30 per bucket, spreads sub-types in proportion, and refuses a short bucket", () => {
+test("the frozen draw takes 30 per bucket, spreads sub-types in proportion, and refuses a short bucket or a shared id", () => {
   const pool = syntheticPeople();
   // Repeats of the same profile count once.
   assert.equal(
@@ -221,6 +221,24 @@ test("the frozen draw takes 30 per bucket, spreads sub-types in proportion, and 
     () => stratifiedDataset(pool.slice(1), 7),
     /linkedin_b2b has 29 people; it needs 30/
   );
+  // Two different people under one id stop the draw: results join on it.
+  assert.throws(
+    () =>
+      stratifiedDataset(
+        [
+          ...larger,
+          {
+            ...pool[0]!,
+            linkedinUrl: "https://www.linkedin.com/in/synthetic-other",
+            xHandle: null,
+          },
+        ],
+        7
+      ),
+    /1 pair\(s\) of different people share an id: records 0 and 130/
+  );
+  // The same person repeated under one id is still one person.
+  assert.equal(stratifiedDataset([...larger, { ...pool[0]! }], 7).length, 120);
   const anchors = syntheticAnchors(drawn);
   assert.equal(datasetDigest(drawn, anchors), datasetDigest(drawn, anchors));
   assert.notEqual(

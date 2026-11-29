@@ -110,7 +110,21 @@ export function stratifiedDataset(
     throw new Error(
       `${invalid.length} record(s) do not match the input schema: ${invalid.slice(0, 10).join("; ")}`
     );
-  const people = dedupePeople(parsed.map((result) => result.data!));
+  const records = parsed.map((result) => result.data!);
+  const people = dedupePeople(records);
+  // Results are joined to people by id, so two different people must not
+  // share one. Positions only, never values.
+  const firstAt = new Map<string, number>();
+  const clashes = people.flatMap((person) => {
+    const index = records.indexOf(person);
+    const earlier = firstAt.get(person.id);
+    if (earlier === undefined) firstAt.set(person.id, index);
+    return earlier === undefined ? [] : [`records ${earlier} and ${index}`];
+  });
+  if (clashes.length)
+    throw new Error(
+      `${clashes.length} pair(s) of different people share an id: ${clashes.slice(0, 10).join("; ")}`
+    );
   return PERSONA_BUCKETS.flatMap((bucket, index) => {
     const inBucket = people.filter((person) => person.personaBucket === bucket);
     if (inBucket.length < perBucket)
