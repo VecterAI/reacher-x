@@ -8,8 +8,9 @@ import { useIsMobile } from "@/shared/ui/hooks/useMobile";
 
 const MIN_CARD_WIDTH_REM = 20;
 const GAP_PX = 12;
-const ESTIMATED_ROW_HEIGHT_PX = 110;
-const OVERSCAN_ROWS = 3;
+const ESTIMATED_ROW_HEIGHT_PX = 160;
+const OVERSCAN_ROWS = 2;
+const RESIZE_SETTLE_MS = 120;
 
 // Visible rows depend only on the viewport's height, so skip width-only
 // resizes; otherwise the sidebar animation re-renders every frame.
@@ -57,11 +58,12 @@ export function VirtualProspectGrid<T>({
     const list = listRef.current;
     const viewport = viewportRef?.current;
     if (!list || !viewport) return;
+    const remPx =
+      parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    let width = list.clientWidth;
     const update = () => {
-      const remPx =
-        parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
       setFitColumns(
-        getGridColumnCount(list.clientWidth, MIN_CARD_WIDTH_REM * remPx, GAP_PX)
+        getGridColumnCount(width, MIN_CARD_WIDTH_REM * remPx, GAP_PX)
       );
       setScrollMargin(
         Math.round(
@@ -72,9 +74,19 @@ export function VirtualProspectGrid<T>({
       );
     };
     update();
-    const observer = new ResizeObserver(update);
+    // Regroup once the width settles, so the sidebar slide runs without
+    // re-rendering and the columns change once, not mid-animation.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const observer = new ResizeObserver(([entry]) => {
+      width = entry.contentRect.width;
+      clearTimeout(timer);
+      timer = setTimeout(update, RESIZE_SETTLE_MS);
+    });
     observer.observe(list);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      clearTimeout(timer);
+    };
   }, [viewportRef]);
 
   // auto-fit collapses empty tracks, so a short list stretches to fill the row.
