@@ -1,0 +1,300 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { FileCheckpointStore } from "../../core/execution/checkpoints";
+import { BudgetStop } from "../../core/execution/spend";
+import {
+  syntheticLookup,
+  syntheticVerifiers,
+} from "../../contact-enrichment/dryRun/synthetic";
+import { PROVIDERS } from "../../contact-enrichment/providers/catalog";
+import {
+  lookupRunId,
+  reportRunId,
+  runLiveStage,
+  type ContactApproval,
+  type LiveStepDeps,
+} from "../../contact-enrichment/steps/live";
+import {
+  syntheticAnchors,
+  syntheticPeople,
+} from "../../contact-enrichment/dryRun/synthetic";
+import { datasetDigest } from "../../contact-enrichment/setup/dataset";
+import {
+  CONTACT_STAGES,
+  freezeDataset,
+  stagePeople,
+} from "../../contact-enrichment/setup/freeze";
+import { PERSONA_BUCKETS } from "../../contact-enrichment/setup/schema";
+
+// Synthetic data only.
+const FROZEN_AT = "2026-11-30T12:00:00.000Z";
+
+/** A pool with spare people, so a draw has a choice in every bucket. */
+function pool() {
+  const base = syntheticPeople();
+  const spare = base.map((person, i) => ({
+    ...person,
+    id: `ce-syn-${500 + i}`,
+    linkedinUrl: person.linkedinUrl
+      ? `https://www.linkedin.com/in/synthetic-spare-${i}`
+      : null,
+    xHandle: person.xHandle ? `spare_${i}` : null,
+  }));
+  return [...base, ...spare];
+}
+
+test("the freeze draws 120, always keeps the anchors, and puts every bucket and the anchors in the smoke set", () => {
+  const people = pool();
+  // Anchors from the spare half, which a plain draw need not pick.
+  const anchors = syntheticAnchors(people.slice(120)).slice(0, 4);
+  const frozen = freezeDataset({
+    inputs: [
+      { file: "a.json", text: JSON.stringify(people.slice(0, 200)) },
+      // An export with a records array is read too.
+      {
+        file: "b.json",
+        text: JSON.stringify({ source: "x", records: people.slice(200) }),
+      },
+    ],
+    anchorsText: JSON.stringify(anchors),
+    seed: 171,
+    frozenAt: FROZEN_AT,
+  });
+  assert.equal(frozen.people.length, 120);
+  const ids = new Set(frozen.people.map((person) => person.id));
+  for (const anchor of anchors) assert.ok(ids.has(anchor.personId));
+  assert.deepEqual(
+    frozen.sources.map(({ file, records }) => [file, records]),
+    [
+      ["a.json", 200],
+      ["b.json", 40],
+    ]
+  );
+  assert.equal(
+    frozen.datasetSha256,
+    datasetDigest(frozen.people, frozen.anchors)
+  );
+  const smoke = stagePeople(frozen, "smoke");
+  assert.equal(smoke.length, CONTACT_STAGES.smoke);
+  assert.deepEqual(
+    [...new Set(smoke.map((person) => person.personaBucket))].sort(),
+    [...PERSONA_BUCKETS].sort()
+  );
+  const smokeIds = new Set(smoke.map((person) => person.id));
+  for (const anchor of anchors) assert.ok(smokeIds.has(anchor.personId));
+  // Each stage widens the one before.
+  const pilot = stagePeople(frozen, "pilot");
+  assert.deepEqual(pilot.slice(0, 10), smoke);
+  assert.equal(stagePeople(frozen, "main").length, 120);
+  // Repeatable.
+  assert.deepEqual(
+    freezeDataset({
+      inputs: [
+        { file: "a.json", text: JSON.stringify(people.slice(0, 200)) },
+        {
+          file: "b.json",
+          text: JSON.stringify({ source: "x", records: people.slice(200) }),
+        },
+      ],
+      anchorsText: JSON.stringify(anchors),
+      seed: 171,
+      frozenAt: FROZEN_AT,
+    }),
+    frozen
+  );
+});
+
+test("the freeze refuses unknown or repeated anchors, bad anchor records and inputs that are not people lists", () => {
+  const people = pool();
+  const freeze = (anchorsText: string | null, text = JSON.stringify(people)) =>
+    freezeDataset({
+      inputs: [{ file: "a.json", text }],
+      anchorsText,
+      seed: 1,
+      frozenAt: FROZEN_AT,
+    });
+  assert.equal(freeze(null).anchors.length, 0);
+  const anchor = { personId: people[0]!.id, emails: [], phones: [] };
+  assert.throws(
+    () => freeze(JSON.stringify([{ ...anchor, personId: "ce-nobody" }])),
+    /1 kept person\(s\) are not among the input records/
+  );
+  assert.throws(
+    () => freeze(JSON.stringify([anchor, anchor])),
+    /Two anchors name the same person/
+  );
+  // Positions and fields only, never the value.
+  assert.throws(
+    () => freeze(JSON.stringify([{ ...anchor, phones: ["555"] }])),
+    (error: Error) =>
+      /Anchor 0: phones\.0/.test(error.message) &&
+      !error.message.includes("555")
+  );
+  assert.throws(() => freeze(null, "{}"), /must be an array of people/);
+  assert.throws(() => freeze(null, "not json"), /is not JSON/);
+});
+
+// The live stage, on synthetic people with a synthetic lookup, a temporary
+// private store and a fake budget: no network.
+async function liveFixture() {
+  const root = await mkdtemp(join(tmpdir(), "reacherx-contact-"));
+  const people = syntheticPeople();
+  const frozen = freezeDataset({
+    inputs: [{ file: "a.json", text: JSON.stringify(people) }],
+    anchorsText: JSON.stringify(syntheticAnchors(people)),
+    seed: 171,
+    frozenAt: FROZEN_AT,
+  });
+  const store = new FileCheckpointStore(root, lookupRunId(frozen));
+  const calls: string[] = [];
+  const checks: string[][] = [];
+  const approval: ContactApproval = {
+    approvalReference: "synthetic",
+    approvedAt: FROZEN_AT,
+    providers: PROVIDERS.map((spec) => spec.id),
+    spend: {
+      approvalReference: "synthetic",
+      approvedAt: FROZEN_AT,
+      accountLimits: [{ accountId: "treg:synthetic", maxAdditionalUsd: 50 }],
+    },
+    credits: [],
+    metered: [
+      { providerId: "context", maxCredits: 100_000 },
+      { providerId: "clay", maxCredits: 1_000 },
+    ],
+  };
+  const deps = (overrides: Partial<LiveStepDeps> = {}): LiveStepDeps => ({
+    store,
+    frozen,
+    stage: "smoke",
+    approval,
+    lookup: async (spec, person, kind) => {
+      calls.push(`${spec.id}|${kind}|${person.id}`);
+      return syntheticLookup(spec, person, kind);
+    },
+    verifiers: syntheticVerifiers,
+    budget: { check: async (ids) => void checks.push([...ids]) },
+    accountsOf: (id) => (id === "renidly" ? [] : ["treg:synthetic"]),
+    verifierAccounts: ["treg:synthetic"],
+    ...overrides,
+  });
+  return { root, store, frozen, calls, checks, approval, deps };
+}
+
+test("a live stage checkpoints every lookup, reuses them in later stages and reports totals only", async () => {
+  const { root, store, frozen, calls, checks, approval, deps } =
+    await liveFixture();
+  try {
+    await store.withLock(async () => {
+      const smoke = await runLiveStage(deps());
+      assert.equal(smoke.stopped, null);
+      assert.equal(smoke.report?.runId, reportRunId(frozen, "smoke"));
+      assert.equal(smoke.report?.people.total, 10);
+      assert.match(smoke.markdown ?? "", /## Waterfall/);
+      const smokeCalls = calls.length;
+      assert.ok(smokeCalls > 0);
+      // The budget is checked before every paid call.
+      assert.ok(checks.length >= smokeCalls);
+      // Run again: nothing is looked up twice.
+      await runLiveStage(deps());
+      assert.equal(calls.length, smokeCalls);
+      // The pilot looks up only its 90 new people.
+      const pilot = await runLiveStage(deps({ stage: "pilot" }));
+      assert.equal(pilot.report?.people.total, 100);
+      const smokeIds = new Set(
+        stagePeople(frozen, "smoke").map((person) => person.id)
+      );
+      assert.ok(
+        calls
+          .slice(smokeCalls)
+          .every((call) => !smokeIds.has(call.split("|")[2]!))
+      );
+      // A provider left out of the approval is left out of the report.
+      const withoutClay = await runLiveStage(
+        deps({
+          approval: {
+            ...approval,
+            providers: approval.providers.filter((id) => id !== "clay"),
+          },
+        })
+      );
+      assert.equal(withoutClay.stopped, null);
+      assert.ok(
+        withoutClay.report?.metrics.every((row) => row.providerId !== "clay")
+      );
+      assert.doesNotMatch(withoutClay.markdown ?? "", /\| Clay \|/);
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a live stage stops cleanly on its budget, holds a unit that failed mid-call, and runs only approved providers", async () => {
+  const { root, store, calls, approval, deps } = await liveFixture();
+  try {
+    await store.withLock(async () => {
+      let allowed = 3;
+      const stopped = await runLiveStage(
+        deps({
+          budget: {
+            check: async () => {
+              if (allowed-- <= 0)
+                throw new BudgetStop(
+                  "treg:synthetic reached its approved amount."
+                );
+            },
+          },
+        })
+      );
+      assert.equal(stopped.report, null);
+      assert.match(stopped.stopped ?? "", /reached its approved amount/);
+      assert.equal(calls.length, 3);
+
+      // A lookup that throws after it started is held, not repeated.
+      await assert.rejects(
+        runLiveStage(
+          deps({
+            lookup: async () => {
+              throw new Error("socket hang up");
+            },
+          })
+        ),
+        /socket hang up/
+      );
+      const held = await runLiveStage(deps());
+      assert.equal(held.report, null);
+      assert.equal(held.held, 1);
+      assert.match(held.stopped ?? "", /held for review/);
+
+      // A metered provider stops at its credits (the pilot's new people need
+      // new calls); a provider left out of the approval is never called.
+      const before = calls.length;
+      const metered = await runLiveStage(
+        deps({
+          stage: "pilot",
+          approval: {
+            ...approval,
+            providers: ["context"],
+            metered: [{ providerId: "context", maxCredits: 0 }],
+          },
+        })
+      );
+      assert.match(
+        metered.stopped ?? "",
+        /context reached its approved credits/
+      );
+      assert.equal(calls.length, before);
+      await assert.rejects(
+        runLiveStage(
+          deps({ approval: { ...approval, providers: ["clay"], metered: [] } })
+        ),
+        /gives it no metered credit limit/
+      );
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
