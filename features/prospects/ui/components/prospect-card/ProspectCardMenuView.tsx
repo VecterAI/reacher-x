@@ -1,5 +1,6 @@
 "use client";
 import type * as React from "react";
+import { useRef } from "react";
 import type {
   ProspectStatus,
   ProspectStatusMenuOption,
@@ -28,6 +29,8 @@ import {
 interface ProspectCardMenuViewProps {
   menuOpen: boolean;
   setMenuOpen: (open: boolean) => void;
+  /** Focus the first enabled item when the menu first opens. */
+  focusFirstItem?: boolean;
   platform: "twitter" | "linkedin";
   profileUrl?: string;
   resolvedTwitterUsername?: string;
@@ -47,10 +50,22 @@ interface ProspectCardMenuViewProps {
   handleUnarchive: React.MouseEventHandler;
 }
 
+/** The menu's trigger, also shown alone until the menu is first opened. */
+export function ProspectCardMenuButton(
+  props: React.ComponentProps<typeof Button>
+) {
+  return (
+    <Button size="xsIcon" variant="ghost" aria-label="More options" {...props}>
+      <MoreHorizIcon className="fill-muted-foreground" aria-hidden />
+    </Button>
+  );
+}
+
 /** One menu tree for live data and local demonstrations. */
 export function ProspectCardMenuView({
   menuOpen,
   setMenuOpen,
+  focusFirstItem = false,
   platform,
   profileUrl,
   resolvedTwitterUsername,
@@ -69,19 +84,24 @@ export function ProspectCardMenuView({
   handleArchive,
   handleUnarchive,
 }: ProspectCardMenuViewProps) {
+  // Radix focuses the first item only when its own trigger opens the menu
+  // from the keyboard, so do it for a keyboard open that mounted the menu.
+  // Focus already inside the menu keeps Radix from moving it to the menu.
+  const focusFirstItemRef = useRef(focusFirstItem);
+  const focusFirstItemOnMount = (content: HTMLDivElement | null) => {
+    if (!content || !focusFirstItemRef.current) return;
+    focusFirstItemRef.current = false;
+    content
+      .querySelector<HTMLElement>('[role="menuitem"]:not([data-disabled])')
+      ?.focus();
+  };
+
   return (
     <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
       <DropdownMenuTrigger asChild>
-        <Button
-          size="xsIcon"
-          variant="ghost"
-          onClick={(e) => e.stopPropagation()}
-          aria-label="More options"
-        >
-          <MoreHorizIcon className="fill-muted-foreground" aria-hidden />
-        </Button>
+        <ProspectCardMenuButton onClick={(e) => e.stopPropagation()} />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent ref={focusFirstItemOnMount} align="end">
         <DropdownMenuLabel>↳ Menu</DropdownMenuLabel>
         <DropdownMenuSeparator />
 
@@ -122,9 +142,7 @@ export function ProspectCardMenuView({
               key={opt.value}
               disabled={isPreviewMode || status === "archived"}
               title={
-                status === "archived"
-                  ? "Unarchive to change status"
-                  : undefined
+                status === "archived" ? "Unarchive to change status" : undefined
               }
               onClick={(e) => handleStatusChange(e, opt.value)}
             >
