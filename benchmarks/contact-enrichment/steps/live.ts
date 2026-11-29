@@ -35,8 +35,10 @@ import {
   type ContactKind,
   type LookupOutcome,
 } from "../setup/schema";
+import { NotSent } from "../providers/outcome";
 import type { EmailVerdict } from "../validation/email";
 import type { Verifiers } from "../validation/grade";
+import { VerifierFailure } from "../validation/live";
 import type { PhoneVerdict } from "../validation/phone";
 import { evaluate } from "./evaluate";
 
@@ -63,7 +65,11 @@ export const contactApprovalSchema = z.strictObject({
   // left out of the report, never counted as a miss.
   providers: z
     .array(z.enum(PROVIDERS.map((spec) => spec.id) as [string, ...string[]]))
-    .min(1),
+    .min(1)
+    .refine(
+      (ids) => new Set(ids).size === ids.length,
+      "A provider is listed twice."
+    ),
   // USD per cash account (Treg), credits per balance account (Renidly).
   spend: stepSpendApprovalSchema,
   credits: z.array(
@@ -73,10 +79,13 @@ export const contactApprovalSchema = z.strictObject({
     })
   ),
   // Credits for this stage, counted from the provider's own answers.
+  // `perCall` is the most one lookup can use: room for it is kept before each
+  // call, and a lookup whose credits are unknown is charged it.
   metered: z.array(
     z.strictObject({
       providerId: z.enum(METERED_PROVIDERS),
       maxCredits: z.number().finite().nonnegative(),
+      perCall: z.number().finite().positive(),
     })
   ),
 });
@@ -95,12 +104,18 @@ export const reportRunId = (frozen: FrozenDataset, stage: ContactStage) =>
 const digest = (value: string) =>
   createHash("sha256").update(value).digest("hex");
 
-/** Unit IDs carry no personal value: a person ID is opaque, a contact is hashed. */
+/**
+ * Unit IDs carry no personal value: a person ID is opaque, a contact is
+ * hashed. `variant` names how the provider was asked (Context.dev's mode,
+ * Clay's routines), so an answer is reused only for the same question.
+ */
 export const lookupUnitId = (
   providerId: string,
   kind: ContactKind,
-  personId: string
-) => `l-${digest(`${providerId}|${kind}|${personId}`).slice(0, 32)}`;
+  personId: string,
+  variant = ""
+) =>
+  `l-${digest(`${providerId}|${kind}|${personId}${variant ? `|${variant}` : ""}`).slice(0, 32)}`;
 export const verifyUnitId = (kind: ContactKind, value: string) =>
   `v-${digest(`${kind}|${value}`).slice(0, 32)}`;
 
@@ -148,6 +163,8 @@ export type LiveStepDeps = Readonly<{
   budget: StageBudget;
   // The accounts each provider spends on, and those the verifiers spend on.
   accountsOf: (providerId: string) => readonly string[];
+  // How each provider is asked; part of its lookups' identity.
+  variantOf: (providerId: string) => string;
   verifierAccounts: readonly string[];
   signal?: AbortSignal;
 }>;
@@ -167,12 +184,23 @@ type UnitArgs<T extends z.ZodType> = Readonly<{
   schema: T;
   call: () => Promise<z.infer<T>>;
   beforeCall: () => Promise<void>;
+  // Runs once the answer is in, before the unit is marked completed, so what
+  // it records (credits used) survives a crash between the two.
+  afterCall?: (value: z.infer<T>) => Promise<void>;
 }>;
+
+const unsentSchema = z.strictObject({
+  notSent: z.literal(true),
+  httpStatus: z.number().int(),
+  at: z.string(),
+});
 
 /**
  * One unit of paid work: checked against the budget, then pending, started,
  * the call, its saved result, completed. A unit found started (a crash
- * mid-call) or already held is held for review, never run again.
+ * mid-call) is held for review and never run again, since it may have been
+ * billed. A call the provider refused unsent (NotSent) is held with a receipt
+ * saying so, and runs again on the next attempt; the stage stops meanwhile.
  */
 async function runUnit<T extends z.ZodType>(
   store: FileCheckpointStore,
@@ -184,8 +212,14 @@ async function runUnit<T extends z.ZodType>(
       value: args.schema.parse(await store.readArtifact(existing.result)),
       ran: false,
     };
-  if (existing?.status === "needs-review") return { held: true };
   const now = () => new Date().toISOString();
+  const unsent =
+    existing?.status === "needs-review" &&
+    existing.receipt !== null &&
+    unsentSchema.safeParse(await store.readArtifact(existing.receipt)).success
+      ? existing.receipt
+      : null;
+  if (existing?.status === "needs-review" && !unsent) return { held: true };
   if (existing?.status === "started") {
     await store.write({
       unit: existing.unit,
@@ -195,7 +229,7 @@ async function runUnit<T extends z.ZodType>(
     });
     return { held: true };
   }
-  const unit = {
+  const unit = existing?.unit ?? {
     id: args.unitId,
     runId: store.runId,
     taskId: args.taskId,
@@ -212,11 +246,29 @@ async function runUnit<T extends z.ZodType>(
     status: "started",
     startedAt: now(),
     updatedAt: now(),
+    ...(unsent ? { resumedFrom: unsent } : {}),
   });
   let value: z.infer<T>;
   try {
     value = args.schema.parse(await args.call());
   } catch (error) {
+    if (error instanceof NotSent) {
+      const at = now();
+      const receipt = await store.saveResult(`${args.unitId}-unsent`, {
+        notSent: true,
+        httpStatus: error.httpStatus,
+        at,
+      });
+      await store.write({
+        unit,
+        status: "needs-review",
+        receipt,
+        updatedAt: at,
+      });
+      throw new BudgetStop(
+        `${error.message} Nothing was billed; run the same command later to continue.`
+      );
+    }
     // Held: a request may have gone out before the failure.
     await store.write({
       unit,
@@ -226,6 +278,7 @@ async function runUnit<T extends z.ZodType>(
     });
     throw error;
   }
+  await args.afterCall?.(value);
   const result = await store.saveResult(args.unitId, value as JsonValue);
   await store.write({ unit, status: "completed", result, updatedAt: now() });
   return { value, ran: true };
@@ -245,22 +298,34 @@ function checkpointedVerifiers(
     value: string,
     call: () => Promise<string>
   ) => {
-    const outcome = await runUnit(deps.store, {
-      unitId: verifyUnitId(kind, value),
-      taskId: "verify",
-      toolId: kind === "email" ? "verify-email" : "verify-phone",
-      input,
-      schema: verdictSchema,
-      call: async () => ({ verdict: await call() }),
-      beforeCall: async () => {
-        if (deps.signal?.aborted) throw new BudgetStop("Stopped on request.");
-        await deps.budget.check(deps.verifierAccounts);
-      },
-    });
+    let outcome: Awaited<ReturnType<typeof runUnit<typeof verdictSchema>>>;
+    try {
+      outcome = await runUnit(deps.store, {
+        unitId: verifyUnitId(kind, value),
+        taskId: "verify",
+        toolId: kind === "email" ? "verify-email" : "verify-phone",
+        input,
+        schema: verdictSchema,
+        call: async () => ({ verdict: await call() }),
+        beforeCall: async () => {
+          if (deps.signal?.aborted) throw new BudgetStop("Stopped on request.");
+          await deps.budget.check(deps.verifierAccounts);
+        },
+      });
+    } catch (error) {
+      if (error instanceof VerifierFailure)
+        throw new BudgetStop(
+          `An ${kind} check failed and is held for review: ${error.message}`
+        );
+      throw error;
+    }
+    // The first held check stops the stage: no more checks are paid for a
+    // report that cannot be written.
     if ("held" in outcome) {
       held.count += 1;
-      // Never a hit: a held check grades as unverified.
-      return kind === "email" ? "risky_unknown" : "unverified";
+      throw new BudgetStop(
+        `An ${kind} check is held for review; no report until it is resolved.`
+      );
     }
     return outcome.value.verdict;
   };
@@ -285,7 +350,13 @@ function checkpointedVerifiers(
   };
 }
 
-const meterSchema = z.record(z.string(), z.number().nonnegative());
+const ledgerSchema = z.record(
+  z.string(),
+  z.strictObject({
+    providerId: z.string(),
+    credits: z.number().nonnegative(),
+  })
+);
 
 /**
  * One stage: the lookups of its people that have not run yet, then grading
@@ -302,22 +373,25 @@ export async function runLiveStage(
   const input = await store.saveFrozenJson(store.runFile("input.json"), {
     datasetSha256: frozen.datasetSha256,
   });
-  const limits = new Map(
-    approval.metered.map((item) => [item.providerId, item.maxCredits] as const)
+  const metered = new Map(
+    approval.metered.map((item) => [item.providerId as string, item] as const)
   );
   for (const spec of providers)
-    if (isMetered(spec.id) && !limits.has(spec.id))
+    if (isMetered(spec.id) && !metered.has(spec.id))
       throw new BudgetStop(
         `The approval runs ${spec.id} but gives it no metered credit limit.`
       );
-  // This stage's metered credits, kept so a resumed stage counts them too.
-  const meterPath = store.runFile(`metered-${deps.stage}.json`);
-  const savedMeter = await store.readPrivate(meterPath);
-  const meter = new Map(
-    Object.entries(
-      savedMeter === null ? {} : meterSchema.parse(JSON.parse(savedMeter))
-    )
-  );
+  // This stage's metered credits by unit, written before the unit completes,
+  // so a resumed stage counts them and a lookup reused from an earlier stage
+  // is never charged to this one.
+  const ledgerPath = store.runFile(`metered-${deps.stage}.json`);
+  const savedLedger = await store.readPrivate(ledgerPath);
+  const ledger =
+    savedLedger === null ? {} : ledgerSchema.parse(JSON.parse(savedLedger));
+  const used = (providerId: string) =>
+    Object.values(ledger)
+      .filter((entry) => entry.providerId === providerId)
+      .reduce((sum, entry) => sum + entry.credits, 0);
 
   const stop = (message: string, held = 0): LiveStepResult => ({
     report: null,
@@ -326,7 +400,6 @@ export async function runLiveStage(
     stopped: message,
   });
   const outcomes: LookupOutcome[] = [];
-  let held = 0;
   try {
     for (const person of people)
       for (const spec of providers)
@@ -335,8 +408,15 @@ export async function runLiveStage(
             outcomes.push(notApplicable(spec, person, kind));
             continue;
           }
+          const unitId = lookupUnitId(
+            spec.id,
+            kind,
+            person.id,
+            deps.variantOf(spec.id)
+          );
+          const meter = metered.get(spec.id);
           const result = await runUnit(store, {
-            unitId: lookupUnitId(spec.id, kind, person.id),
+            unitId,
             taskId: person.id,
             toolId: spec.id,
             input,
@@ -345,39 +425,36 @@ export async function runLiveStage(
             beforeCall: async () => {
               if (deps.signal?.aborted)
                 throw new BudgetStop("Stopped on request.");
-              const limit = limits.get(spec.id as MeteredProvider);
-              if (limit !== undefined && (meter.get(spec.id) ?? 0) >= limit)
+              // Room for the most one more call can use.
+              if (meter && used(spec.id) + meter.perCall > meter.maxCredits)
                 throw new BudgetStop(
                   `${spec.id} reached its approved credits for this stage.`
                 );
               await deps.budget.check(deps.accountsOf(spec.id));
             },
+            afterCall: async (outcome) => {
+              if (!meter) return;
+              // Unknown credits are charged the most a call can use.
+              ledger[unitId] = {
+                providerId: spec.id,
+                credits: outcome.credits ?? meter.perCall,
+              };
+              await store.writePrivate(ledgerPath, JSON.stringify(ledger));
+            },
           });
-          if ("held" in result) {
-            held += 1;
-            continue;
-          }
-          if (result.ran && isMetered(spec.id)) {
-            meter.set(
-              spec.id,
-              (meter.get(spec.id) ?? 0) + (result.value.credits ?? 0)
+          // The first held lookup stops the stage: nothing more is paid for
+          // a report that cannot be written until it is resolved.
+          if ("held" in result)
+            return stop(
+              "A lookup is held for review; no report until it is resolved.",
+              1
             );
-            await store.writePrivate(
-              meterPath,
-              JSON.stringify(Object.fromEntries(meter))
-            );
-          }
           outcomes.push(result.value);
         }
   } catch (error) {
-    if (error instanceof BudgetStop) return stop(error.message, held);
+    if (error instanceof BudgetStop) return stop(error.message);
     throw error;
   }
-  if (held)
-    return stop(
-      `${held} lookup(s) are held for review; no report until they are resolved.`,
-      held
-    );
 
   const verifierHeld = { count: 0 };
   const stageIds = new Set(people.map((person) => person.id));
@@ -397,11 +474,6 @@ export async function runLiveStage(
       return stop(error.message, verifierHeld.count);
     throw error;
   }
-  if (verifierHeld.count)
-    return stop(
-      `${verifierHeld.count} verification(s) are held for review; no report until they are resolved.`,
-      verifierHeld.count
-    );
   const markdown = renderContactReport(report);
   await store.saveReport(report as unknown as JsonValue);
   await store.writePrivate(store.runFile(`report-${deps.stage}.md`), markdown);

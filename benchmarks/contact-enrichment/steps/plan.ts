@@ -5,11 +5,13 @@ import {
   type ContactStage,
   type FrozenDataset,
 } from "../setup/freeze";
-import { CONTACT_KINDS } from "../setup/schema";
+import { CONTACT_KINDS, lookupOutcomeSchema } from "../setup/schema";
+import { normalizeEmail } from "../validation/email";
 import {
   METERED_PROVIDERS,
   approvalPath,
   lookupUnitId,
+  verifyUnitId,
   type ContactApproval,
 } from "./live";
 
@@ -46,8 +48,12 @@ export async function planStage(args: {
   stage: ContactStage;
   providers: readonly string[];
   contextMode: "ultra" | "fast";
+  variantOf: (providerId: string) => string;
 }): Promise<StagePlan> {
   const people = stagePeople(args.frozen, args.stage);
+  // Checks still owed, counted as lookups' worth: up to CHECKS_PER_FOUND for
+  // each lookup to run, and one for each contact a finished lookup returned
+  // that has no finished check (a phone not yet in E.164 is counted too).
   let emails = 0;
   let phones = 0;
   const rows: PlanRow[] = [];
@@ -59,8 +65,23 @@ export async function planStage(args: {
     for (const person of people)
       for (const kind of CONTACT_KINDS) {
         if (!applies(spec, person, kind)) continue;
-        const done = await args.store.read(lookupUnitId(id, kind, person.id));
-        if (done?.status === "completed") continue;
+        const done = await args.store.read(
+          lookupUnitId(id, kind, person.id, args.variantOf(id))
+        );
+        if (done?.status === "completed") {
+          const outcome = lookupOutcomeSchema.parse(
+            await args.store.readArtifact(done.result)
+          );
+          for (const found of outcome.contacts) {
+            const value =
+              kind === "email" ? normalizeEmail(found.value) : found.value;
+            const check = await args.store.read(verifyUnitId(kind, value));
+            if (check?.status === "completed") continue;
+            if (kind === "email") emails += 1 / CHECKS_PER_FOUND;
+            else phones += 1 / CHECKS_PER_FOUND;
+          }
+          continue;
+        }
         pending += 1;
         const price = spec.pricing[kind];
         usd += Math.max(price.foundUsd ?? 0, price.missUsd ?? 0);
@@ -90,7 +111,10 @@ export async function planStage(args: {
 /** The plan as text, and an approval to fill in; account IDs are key fingerprints, never keys. */
 export function renderPlan(
   plan: StagePlan,
-  accounts: Readonly<{ treg: string; renidly: string }>
+  accounts: Readonly<{ treg: string; renidly: string }>,
+  // The most one lookup can use: Context.dev's price for its mode; Clay's is
+  // not published, so its figure is only a starting point for the smoke.
+  perCall: Readonly<Record<(typeof METERED_PROVIDERS)[number], number>>
 ) {
   const treg = plan.rows
     .filter((row) => providerById(row.providerId).transport === "treg")
@@ -111,7 +135,11 @@ export function renderPlan(
     credits: [{ accountId: accounts.renidly, maxCredits: credits("renidly") }],
     metered: METERED_PROVIDERS.filter((id) =>
       plan.rows.some((row) => row.providerId === id)
-    ).map((providerId) => ({ providerId, maxCredits: credits(providerId) })),
+    ).map((providerId) => ({
+      providerId,
+      maxCredits: credits(providerId),
+      perCall: perCall[providerId],
+    })),
   };
   return [
     `Stage ${plan.stage}: ${plan.people} people. Worst case at catalog prices; lookups done in an earlier stage are not counted.`,
@@ -125,6 +153,7 @@ export function renderPlan(
     `| Verifiers (Treg, up to ${CHECKS_PER_FOUND} checks per lookup) | - | $${plan.verifierWorstUsd.toFixed(2)} | - |`,
     "",
     `Treg worst case: $${treg.toFixed(2)}.`,
+    "Clay does not publish its credits per lookup: its row assumes the catalog figure, and the smoke stage measures it.",
     `To approve, save this as ${approvalPath(plan.stage)} with the limits you accept:`,
     "",
     JSON.stringify(approval, null, 2),

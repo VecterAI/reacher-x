@@ -61,9 +61,16 @@ async function importProspects(root: string) {
   const text = await store.readPrivate(PROSPECTS_EXPORT);
   if (text === null) throw new Error(`No export at ${PROSPECTS_EXPORT}.`);
   const records: NonNullable<Awaited<ReturnType<typeof prospectRecord>>>[] = [];
-  for (const line of text.split("\n")) {
+  for (const [index, line] of text.split("\n").entries()) {
     if (!line.trim().startsWith("{")) continue;
-    const record = await prospectRecord(JSON.parse(line), (url) =>
+    let document: unknown;
+    try {
+      document = JSON.parse(line);
+    } catch {
+      // The parser quotes the text around a bad token: the line number only.
+      throw new Error(`Line ${index + 1} of the export is not JSON.`);
+    }
+    const record = await prospectRecord(document, (url) =>
       resolveShortLink(url)
     );
     if (record) records.push(record);
@@ -122,6 +129,36 @@ const required =
 const contextModeOf = (environment: Record<string, string | undefined>) =>
   environment.CONTACT_CONTEXT_MODE === "fast" ? "fast" : "ultra";
 
+/** Clay's two routines, when both are set. */
+const clayRoutinesOf = (environment: Record<string, string | undefined>) =>
+  environment.CLAY_EMAIL_ROUTINE_ID?.trim() &&
+  environment.CLAY_PHONE_ROUTINE_ID?.trim()
+    ? {
+        emailRoutineId: environment.CLAY_EMAIL_ROUTINE_ID.trim(),
+        phoneRoutineId: environment.CLAY_PHONE_ROUTINE_ID.trim(),
+      }
+    : null;
+
+/** How each provider is asked, so a lookup is reused only for the same question. */
+const variantOf =
+  (environment: Record<string, string | undefined>) => (id: string) => {
+    if (id === "context") return `mode:${contextModeOf(environment)}`;
+    const clay = clayRoutinesOf(environment);
+    if (id === "clay" && clay)
+      return `routines:${clay.emailRoutineId}:${clay.phoneRoutineId}`;
+    return "";
+  };
+
+// The key each provider needs, checked before a stage starts.
+const KEY_OF: Readonly<Record<string, string>> = {
+  renidly: "LINKDAPI_API_KEY",
+  context: "CONTEXT_DEV_API_KEY",
+  clay: "CLAY_API_KEY",
+  apollo: "TREG_TOKEN",
+  crustdata: "TREG_TOKEN",
+  sixtyfour: "TREG_TOKEN",
+};
+
 async function plan(root: string, stage: ContactStage) {
   const environment = await readBenchmarkEnvironment(root);
   const need = required(environment);
@@ -134,12 +171,20 @@ async function plan(root: string, stage: ContactStage) {
     stage,
     providers: ALL_PROVIDERS,
     contextMode: contextModeOf(environment),
+    variantOf: variantOf(environment),
   });
   console.info(
-    renderPlan(result, {
-      treg: `treg:${keyFingerprint(need("TREG_TOKEN"))}`,
-      renidly: `renidly:${keyFingerprint(need("LINKDAPI_API_KEY"))}`,
-    })
+    renderPlan(
+      result,
+      {
+        treg: `treg:${keyFingerprint(need("TREG_TOKEN"))}`,
+        renidly: `renidly:${keyFingerprint(need("LINKDAPI_API_KEY"))}`,
+      },
+      {
+        context: contextModeOf(environment) === "fast" ? 10 : 100,
+        clay: providerById("clay").pricing.email.foundCredits ?? 1,
+      }
+    )
   );
 }
 
@@ -156,17 +201,15 @@ async function live(root: string, stage: ContactStage) {
       `No approval for this stage. Run --plan ${stage} and save the approval to ${approvalPath(stage)}.`
     );
   const approval = contactApprovalSchema.parse(JSON.parse(approvalText));
-  const clayRoutines =
-    environment.CLAY_EMAIL_ROUTINE_ID && environment.CLAY_PHONE_ROUTINE_ID
-      ? {
-          emailRoutineId: environment.CLAY_EMAIL_ROUTINE_ID,
-          phoneRoutineId: environment.CLAY_PHONE_ROUTINE_ID,
-        }
-      : null;
+  const clayRoutines = clayRoutinesOf(environment);
   if (approval.providers.includes("clay") && !clayRoutines)
     throw new Error(
       "The approval runs Clay but CLAY_EMAIL_ROUTINE_ID and CLAY_PHONE_ROUTINE_ID are not set. Leave Clay out or set its routines."
     );
+  // Every key the stage needs, before anything starts: a key missing mid-run
+  // would hold a unit for review.
+  for (const id of approval.providers) need(KEY_OF[id]!);
+  need("TREG_TOKEN");
   const secrets = Object.fromEntries(
     ["TREG_TOKEN", "LINKDAPI_API_KEY", "CONTEXT_DEV_API_KEY", "CLAY_API_KEY"]
       .filter((name) => environment[name]?.trim())
@@ -225,6 +268,7 @@ async function live(root: string, stage: ContactStage) {
           return id === "renidly" && renidly ? [renidly.accountId] : [];
         },
         verifierAccounts: [treg.accountId],
+        variantOf: variantOf(environment),
         signal: controller.signal,
       })
     );

@@ -10,6 +10,7 @@ import {
   syntheticVerifiers,
 } from "../../contact-enrichment/dryRun/synthetic";
 import { PROVIDERS } from "../../contact-enrichment/providers/catalog";
+import { NotSent } from "../../contact-enrichment/providers/outcome";
 import {
   lookupRunId,
   reportRunId,
@@ -172,8 +173,8 @@ async function liveFixture() {
     },
     credits: [],
     metered: [
-      { providerId: "context", maxCredits: 100_000 },
-      { providerId: "clay", maxCredits: 1_000 },
+      { providerId: "context", maxCredits: 100_000, perCall: 100 },
+      { providerId: "clay", maxCredits: 1_000, perCall: 5 },
     ],
   };
   const deps = (overrides: Partial<LiveStepDeps> = {}): LiveStepDeps => ({
@@ -188,6 +189,7 @@ async function liveFixture() {
     verifiers: syntheticVerifiers,
     budget: { check: async (ids) => void checks.push([...ids]) },
     accountsOf: (id) => (id === "renidly" ? [] : ["treg:synthetic"]),
+    variantOf: () => "",
     verifierAccounts: ["treg:synthetic"],
     ...overrides,
   });
@@ -242,7 +244,7 @@ test("a live stage checkpoints every lookup, reuses them in later stages and rep
   }
 });
 
-test("a live stage stops cleanly on its budget, holds a unit that failed mid-call, and runs only approved providers", async () => {
+test("a live stage stops cleanly on its budget, holds a unit that failed mid-call and stops there, and needs a metered limit for a metered provider", async () => {
   const { root, store, calls, approval, deps } = await liveFixture();
   try {
     await store.withLock(async () => {
@@ -274,35 +276,74 @@ test("a live stage stops cleanly on its budget, holds a unit that failed mid-cal
         ),
         /socket hang up/
       );
+      const callsBeforeHeld = calls.length;
       const held = await runLiveStage(deps());
       assert.equal(held.report, null);
       assert.equal(held.held, 1);
       assert.match(held.stopped ?? "", /held for review/);
+      // The first held lookup stops the stage: nothing more is paid for.
+      assert.equal(calls.length, callsBeforeHeld);
 
-      // A metered provider stops at its credits (the pilot's new people need
-      // new calls); a provider left out of the approval is never called.
-      const before = calls.length;
-      const metered = await runLiveStage(
-        deps({
-          stage: "pilot",
-          approval: {
-            ...approval,
-            providers: ["context"],
-            metered: [{ providerId: "context", maxCredits: 0 }],
-          },
-        })
-      );
-      assert.match(
-        metered.stopped ?? "",
-        /context reached its approved credits/
-      );
-      assert.equal(calls.length, before);
       await assert.rejects(
         runLiveStage(
           deps({ approval: { ...approval, providers: ["clay"], metered: [] } })
         ),
         /gives it no metered credit limit/
       );
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("metered credits keep room for the next call, charge unknown credits at the most a call uses, and a refused-unsent call runs again later", async () => {
+  const { root, store, calls, approval, deps } = await liveFixture();
+  const contextOnly = (maxCredits: number, perCall = 100) => ({
+    ...approval,
+    providers: ["context"],
+    metered: [{ providerId: "context" as const, maxCredits, perCall }],
+  });
+  try {
+    await store.withLock(async () => {
+      // No room for one more call: nothing runs.
+      const none = await runLiveStage(deps({ approval: contextOnly(99) }));
+      assert.match(none.stopped ?? "", /context reached its approved credits/);
+      assert.equal(calls.length, 0);
+
+      // Credits a call does not report are charged its most (100), so 250
+      // allows two calls, not more.
+      const unreported = await runLiveStage(
+        deps({
+          approval: contextOnly(250),
+          lookup: async (spec, person, kind) => {
+            calls.push(`${spec.id}|${kind}|${person.id}`);
+            return {
+              ...(await syntheticLookup(spec, person, kind)),
+              credits: null,
+            };
+          },
+        })
+      );
+      assert.match(unreported.stopped ?? "", /reached its approved credits/);
+      assert.equal(calls.length, 2);
+
+      // A call refused before it was sent stops the stage without an
+      // outcome, and the same unit runs again on the next attempt.
+      const refused = await runLiveStage(
+        deps({
+          approval: contextOnly(10_000),
+          lookup: async () => {
+            throw new NotSent("context:email", 429);
+          },
+        })
+      );
+      assert.match(refused.stopped ?? "", /refused before it was sent/);
+      assert.match(refused.stopped ?? "", /Nothing was billed/);
+      const resumed = await runLiveStage(
+        deps({ approval: contextOnly(10_000) })
+      );
+      assert.equal(resumed.stopped, null);
+      assert.ok(resumed.report);
     });
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -320,6 +361,7 @@ test("a stage plan counts only lookups still to run and prices them at the catal
           stage,
           providers: ["apollo", "context"],
           contextMode: "ultra",
+          variantOf: () => "",
         });
       const before = await plan("smoke");
       const apollo = before.rows.find((row) => row.providerId === "apollo")!;
@@ -332,10 +374,11 @@ test("a stage plan counts only lookups still to run and prices them at the catal
       const after = await plan("smoke");
       assert.ok(after.rows.every((row) => row.pendingLookups === 0));
       const pilot = await plan("pilot");
-      const text = renderPlan(pilot, {
-        treg: "treg:synthetic",
-        renidly: "renidly:synthetic",
-      });
+      const text = renderPlan(
+        pilot,
+        { treg: "treg:synthetic", renidly: "renidly:synthetic" },
+        { context: 100, clay: 1 }
+      );
       assert.match(text, /Stage pilot: 100 people/);
       assert.match(text, /approvals\/pilot\.json/);
       assert.doesNotMatch(text, /@|linkedin\.com|Synthetic Person/);
