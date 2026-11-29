@@ -1,6 +1,7 @@
 import { tregOutput } from "../../../people-search/tools/treg/treg";
 import type { ContactKind, LookupOutcome, Person } from "../../setup/schema";
 import {
+  amount,
   asList,
   asRecord,
   contact,
@@ -24,6 +25,8 @@ import {
  */
 export const APOLLO_POLL_MS = 10_000;
 export const APOLLO_MAX_WAIT_MS = 600_000;
+// Treg's catalog rate for one Apollo credit (27 Nov 2026).
+const APOLLO_USD_PER_CREDIT = 0.026;
 // Apollo's placeholder for an email the plan cannot unlock.
 const LOCKED = /^email_not_unlocked@/i;
 // A result still being worked on, rather than settled.
@@ -125,9 +128,11 @@ async function findPhone(context: LookupContext) {
       continue;
     if (result.status !== "success")
       throw new LookupStop("error", "The Apollo phone reveal did not succeed.");
-    const numbers = asList(result.people).flatMap((item) =>
-      asList(asRecord(item).phone_numbers).map(asRecord)
-    );
+    // A company's head-office line is not the person's own number.
+    const numbers = asList(result.people)
+      .flatMap((item) => asList(asRecord(item).phone_numbers).map(asRecord))
+      .filter((number) => number.type_cd !== "work_hq");
+    const credits = amount(result.credits_consumed);
     // Mobiles first; the provider's order otherwise (a stable sort).
     const ranked = [...numbers].sort(
       (a, b) => Number(b.type_cd === "mobile") - Number(a.type_cd === "mobile")
@@ -136,6 +141,9 @@ async function findPhone(context: LookupContext) {
       contacts: contacts(
         ranked.map((number) => contact(number.sanitized_number, number.type_cd))
       ),
+      // Settled from Apollo's own credits; Treg's header on the submission is
+      // only the reserved amount.
+      costUsd: credits === null ? undefined : credits * APOLLO_USD_PER_CREDIT,
     };
   }
 }

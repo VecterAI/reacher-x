@@ -33,6 +33,31 @@ export class LookupStop extends Error {
   }
 }
 
+/**
+ * The provider refused the request before doing any work (rate limit,
+ * capacity, spend cap): nothing was looked up or billed. The lookup is not an
+ * outcome; the stage stops and runs it again later.
+ */
+export class NotSent extends Error {
+  constructor(
+    readonly step: string,
+    readonly httpStatus: number
+  ) {
+    super(`${step} was refused before it was sent (HTTP ${httpStatus}).`);
+  }
+}
+
+// Answers that Treg, Renidly and Context.dev document as refused unsent and
+// unbilled: payment or spend cap (402), timeout before work (408), rate
+// limit (429) and no capacity (503).
+const NOT_SENT_STATUSES = new Set([402, 408, 429, 503]);
+
+/** Throws NotSent for a documented unsent refusal. */
+export function assertSent(exchange: Exchange) {
+  if (NOT_SENT_STATUSES.has(exchange.response.status))
+    throw new NotSent(exchange.step, exchange.response.status);
+}
+
 /** A required key; a setup error naming the variable, never its value. */
 export function requireSecret(
   secrets: Readonly<Record<string, string>>,
@@ -64,6 +89,9 @@ export type LookupResult = Readonly<{
   contacts: readonly Contact[];
   // Overrides the default status for these contacts (found or not_found).
   status?: LookupOutcome["status"];
+  // The settled cash cost, when the provider reports it apart from Treg's
+  // per-call header (which, for an asynchronous call, is only a reservation).
+  costUsd?: number | null;
 }>;
 
 /**
@@ -88,6 +116,7 @@ export async function runLookup(
     try {
       const exchange = await deps.transport(request);
       exchanges.push(exchange);
+      assertSent(exchange);
       return exchange;
     } catch (error) {
       failedMs += Math.max(0, deps.clock.now() - started);
@@ -115,9 +144,11 @@ export async function runLookup(
 
   let status: LookupOutcome["status"];
   let contacts: readonly Contact[] = [];
+  let settledUsd: number | null | undefined;
   try {
     const result = await work(context);
     contacts = result.contacts;
+    settledUsd = result.costUsd;
     status = result.status ?? (contacts.length ? "found" : "not_found");
   } catch (error) {
     if (!(error instanceof LookupStop)) throw error;
@@ -142,9 +173,13 @@ export async function runLookup(
       failedMs,
     // Treg reports cash per call; a lookup without any report stays unpriced.
     costUsd:
-      args.billing === "treg" && costs.length
-        ? costs.reduce((sum, micro) => sum + micro, 0) / 1_000_000
-        : null,
+      args.billing !== "treg"
+        ? null
+        : settledUsd !== undefined && settledUsd !== null
+          ? settledUsd
+          : costs.length
+            ? costs.reduce((sum, micro) => sum + micro, 0) / 1_000_000
+            : null,
     credits: args.billing === "credits" ? credits : null,
   };
 }

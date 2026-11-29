@@ -11,6 +11,7 @@ import {
   providerById,
 } from "../../contact-enrichment/providers/catalog";
 import { contextTask } from "../../contact-enrichment/providers/direct/context";
+import { NotSent } from "../../contact-enrichment/providers/outcome";
 import {
   liveLookup,
   type LiveLookupDeps,
@@ -318,7 +319,29 @@ test("a Renidly phone miss is not_found and a failure envelope or unreadable bod
       data: null,
     },
   });
-  assert.equal(optedOut.outcome.status, "error");
+  // An opted-out person has nothing to find, and is not billed.
+  assert.equal(optedOut.outcome.status, "not_found");
+  // A number listed for several people (a switchboard) is not the person's.
+  const shared = await phone({
+    body: envelope({
+      found: true,
+      phones: [
+        {
+          phone: PHONES[0],
+          type: "direct",
+          line_type: "fixed_line",
+          is_shared: true,
+        },
+        {
+          phone: PHONES[1],
+          type: "mobile",
+          line_type: "mobile",
+          is_shared: false,
+        },
+      ],
+    }),
+  });
+  assert.deepEqual(found(shared.outcome), [[PHONES[1], "mobile/mobile"]]);
   const failed = await phone({
     body: { ...envelope(null), success: false },
   });
@@ -812,13 +835,14 @@ test("Apollo phone polls a pending reveal to success, ranks mobiles first and su
       },
     }),
   ]);
+  // The head-office line is the company's, not the person's.
   assert.deepEqual(found(outcome), [
     [PHONES[4], "mobile"],
     [PHONES[3], "work_direct"],
-    [PHONES[5], "work_hq"],
   ]);
   assert.deepEqual(sleeps, [10_000, 10_000]);
-  assert.equal(outcome.costUsd, 0.234);
+  // Settled from Apollo's 8 credits, not Treg's reservation headers.
+  assert.equal(outcome.costUsd, 8 * 0.026);
   assert.equal(outcome.latencyMs, 700);
 });
 
@@ -920,9 +944,18 @@ test("Crustdata phones come from phone_numbers_info, else phone_numbers; errors 
   ]);
   assert.deepEqual(found(plain.outcome), [[PHONES[7], null]]);
   const failed = await run("crustdata", linked, "phone", [
-    crustdata("phone", { status: 402, body: { error: "credits" } }),
+    crustdata("phone", { status: 500, body: { error: "upstream" } }),
   ]);
   assert.equal(failed.outcome.status, "error");
+  // Refused before it was sent (spend cap, rate limit, no capacity): not an
+  // outcome at all; the stage stops and runs it again later.
+  for (const status of [402, 429, 503])
+    await assert.rejects(
+      run("crustdata", linked, "phone", [
+        crustdata("phone", { status, body: { error: "refused" } }),
+      ]),
+      (error: Error) => error instanceof NotSent && !/\+\d/.test(error.message)
+    );
   const odd = await run("crustdata", linked, "phone", [
     crustdata("phone", { body: { message: "unexpected" } }),
   ]);

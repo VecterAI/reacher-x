@@ -24,10 +24,12 @@ import {
 const BASE = "https://renidly.com";
 const KEY = "LINKDAPI_API_KEY";
 
-/** The envelope's `data`; a failure envelope ends the lookup as an error. */
+/** The envelope's `data` (null for an opted-out person); a failure envelope ends the lookup as an error. */
 function envelopeData(exchange: Exchange) {
   const body = recordBody(exchange, exchange.response.body);
   const status = exchange.response.status;
+  // The person asked Renidly not to share their data: nothing to find, unbilled.
+  if (status === 403 && body.error_code === "OPTED_OUT") return null;
   if (status < 200 || status >= 300 || body.success !== true)
     throw new LookupStop(
       "error",
@@ -72,11 +74,14 @@ export async function renidlyLookup(
         const data = await send("/api/phones/v1/find", {
           url: person.linkedinUrl!,
         });
-        if (data.found !== true) return { contacts: [] };
+        if (data?.found !== true) return { contacts: [] };
         return {
           contacts: contacts(
             asList(data.phones).map((item) => {
               const phone = asRecord(item);
+              // Listed for several people, such as a company switchboard:
+              // not this person's own number.
+              if (phone.is_shared === true) return null;
               const type = [phone.type, phone.line_type]
                 .filter((part) => typeof part === "string" && part.trim())
                 .join("/");
@@ -95,7 +100,7 @@ export async function renidlyLookup(
             last_name: person.lastName!,
             domain: person.companyDomain!,
           });
-      if (data.found !== true) return { contacts: [] };
+      if (data?.found !== true) return { contacts: [] };
       return { contacts: contacts([contact(data.email, data.confidence)]) };
     }
   );
