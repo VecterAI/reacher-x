@@ -1,22 +1,92 @@
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { liveTransport, recordingTransport } from "../core/calls/http";
 import { FileCheckpointStore } from "../core/execution/checkpoints";
+import { keyFingerprint } from "../core/execution/spend";
+import { systemClock } from "../core/execution/workspaceRun";
+import { readBenchmarkEnvironment } from "../core/setup/env";
+import type { JsonValue } from "../core/setup/manifest";
+import { renidlyAccount, tregAccount } from "../core/steps/balances";
 import { dryRun } from "./dryRun/dryRun";
+import { providerById } from "./providers/catalog";
+import { liveLookup } from "./providers/live";
 import {
   CONTACT_ANCHORS_PATH,
   CONTACT_INPUT_DIR,
+  CONTACT_PRIVATE_DIR,
+  CONTACT_STAGES,
   freezeDataset,
+  loadFrozenDataset,
   saveFrozenDataset,
+  type ContactStage,
 } from "./setup/freeze";
+import {
+  approvalPath,
+  contactApprovalSchema,
+  lookupRunId,
+  runLiveStage,
+  stageBudget,
+} from "./steps/live";
+import { prospectRecord, resolveShortLink } from "./setup/prospects";
+import { planStage, renderPlan } from "./steps/plan";
+import { liveVerifiers } from "./validation/live";
 
 const USAGE = `Usage:
   pnpm benchmark:contact --dry-run
-  pnpm benchmark:contact --freeze --seed <n>`;
+  pnpm benchmark:contact --import-prospects
+  pnpm benchmark:contact --freeze --seed <n>
+  pnpm benchmark:contact --plan <smoke|pilot|main>
+  pnpm benchmark:contact --live <smoke|pilot|main>`;
+
+const ALL_PROVIDERS = [
+  "renidly",
+  "context",
+  "apollo",
+  "crustdata",
+  "sixtyfour",
+  "clay",
+];
+
+const PROSPECTS_EXPORT = `${CONTACT_PRIVATE_DIR}/raw/dev-prospects.jsonl`;
+const PROSPECTS_INPUT = `${CONTACT_INPUT_DIR}/dev-prospects.json`;
+
+/**
+ * Maps the private export of the development deployment's prospects
+ * (`npx convex data prospects --format jsonl`) to an input file; prints
+ * counts per bucket only. X short links are resolved one at a time.
+ */
+async function importProspects(root: string) {
+  const store = new FileCheckpointStore(root, "ce-freeze");
+  const text = await store.readPrivate(PROSPECTS_EXPORT);
+  if (text === null) throw new Error(`No export at ${PROSPECTS_EXPORT}.`);
+  const records: NonNullable<Awaited<ReturnType<typeof prospectRecord>>>[] = [];
+  for (const line of text.split("\n")) {
+    if (!line.trim().startsWith("{")) continue;
+    const record = await prospectRecord(JSON.parse(line), (url) =>
+      resolveShortLink(url)
+    );
+    if (record) records.push(record);
+  }
+  await store.withLock(() =>
+    store.writePrivate(PROSPECTS_INPUT, JSON.stringify(records))
+  );
+  const counts = new Map<string, number>();
+  for (const record of records)
+    counts.set(
+      record.personaBucket,
+      (counts.get(record.personaBucket) ?? 0) + 1
+    );
+  console.info(
+    [
+      `Wrote ${records.length} candidate records to ${PROSPECTS_INPUT} (before dedupe).`,
+      ...[...counts].sort().map(([bucket, count]) => `  ${bucket}: ${count}`),
+    ].join("\n")
+  );
+}
 
 /** Reads the private inputs and anchors, freezes the 120, and prints counts only. */
-async function freeze(seed: number) {
-  const root = process.cwd();
+async function freeze(root: string, seed: number) {
   const store = new FileCheckpointStore(root, "ce-freeze");
   const files = (await readdir(join(root, CONTACT_INPUT_DIR)))
     .filter((file) => file.endsWith(".json"))
@@ -32,7 +102,7 @@ async function freeze(seed: number) {
     seed,
     frozenAt: new Date().toISOString(),
   });
-  await saveFrozenDataset(store, frozen);
+  await store.withLock(() => saveFrozenDataset(store, frozen));
   console.info(
     [
       `Frozen ${frozen.people.length} people and ${frozen.anchors.length} anchors from ${frozen.sources.length} input file(s).`,
@@ -41,32 +111,189 @@ async function freeze(seed: number) {
   );
 }
 
+const required =
+  (environment: Record<string, string | undefined>) => (name: string) => {
+    const value = environment[name]?.trim();
+    if (!value) throw new Error(`Set ${name} before a live stage.`);
+    return value;
+  };
+
+/** Context.dev answers in `ultra` mode unless CONTACT_CONTEXT_MODE=fast. */
+const contextModeOf = (environment: Record<string, string | undefined>) =>
+  environment.CONTACT_CONTEXT_MODE === "fast" ? "fast" : "ultra";
+
+async function plan(root: string, stage: ContactStage) {
+  const environment = await readBenchmarkEnvironment(root);
+  const need = required(environment);
+  const frozenStore = new FileCheckpointStore(root, "ce-freeze");
+  const frozen = await loadFrozenDataset(frozenStore);
+  const store = new FileCheckpointStore(root, lookupRunId(frozen));
+  const result = await planStage({
+    store,
+    frozen,
+    stage,
+    providers: ALL_PROVIDERS,
+    contextMode: contextModeOf(environment),
+  });
+  console.info(
+    renderPlan(result, {
+      treg: `treg:${keyFingerprint(need("TREG_TOKEN"))}`,
+      renidly: `renidly:${keyFingerprint(need("LINKDAPI_API_KEY"))}`,
+    })
+  );
+}
+
+async function live(root: string, stage: ContactStage) {
+  const environment = await readBenchmarkEnvironment(root);
+  const need = required(environment);
+  const frozen = await loadFrozenDataset(
+    new FileCheckpointStore(root, "ce-freeze")
+  );
+  const store = new FileCheckpointStore(root, lookupRunId(frozen));
+  const approvalText = await store.readPrivate(approvalPath(stage));
+  if (approvalText === null)
+    throw new Error(
+      `No approval for this stage. Run --plan ${stage} and save the approval to ${approvalPath(stage)}.`
+    );
+  const approval = contactApprovalSchema.parse(JSON.parse(approvalText));
+  const clayRoutines =
+    environment.CLAY_EMAIL_ROUTINE_ID && environment.CLAY_PHONE_ROUTINE_ID
+      ? {
+          emailRoutineId: environment.CLAY_EMAIL_ROUTINE_ID,
+          phoneRoutineId: environment.CLAY_PHONE_ROUTINE_ID,
+        }
+      : null;
+  if (approval.providers.includes("clay") && !clayRoutines)
+    throw new Error(
+      "The approval runs Clay but CLAY_EMAIL_ROUTINE_ID and CLAY_PHONE_ROUTINE_ID are not set. Leave Clay out or set its routines."
+    );
+  const secrets = Object.fromEntries(
+    ["TREG_TOKEN", "LINKDAPI_API_KEY", "CONTEXT_DEV_API_KEY", "CLAY_API_KEY"]
+      .filter((name) => environment[name]?.trim())
+      .map((name) => [name, environment[name]!.trim()])
+  );
+  // Balance reads are not recorded; every provider and verifier exchange is,
+  // privately, for review.
+  const balances = liveTransport();
+  let saved = 0;
+  const transport = recordingTransport(liveTransport(), async (exchange) => {
+    saved += 1;
+    await store.saveResult(
+      `x-${stage}-${Date.now()}-${saved}`,
+      JSON.parse(JSON.stringify(exchange)) as JsonValue
+    );
+  });
+  const treg = tregAccount(need("TREG_TOKEN"), balances);
+  const usesRenidly = approval.providers.includes("renidly");
+  const renidly = usesRenidly
+    ? renidlyAccount(need("LINKDAPI_API_KEY"), balances)
+    : null;
+  const controller = new AbortController();
+  const stop = () => {
+    if (!controller.signal.aborted)
+      console.error(
+        "Stopping after the current call. Run the same command again to continue."
+      );
+    controller.abort();
+  };
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+  try {
+    const result = await store.withLock(() =>
+      runLiveStage({
+        store,
+        frozen,
+        stage,
+        approval,
+        lookup: liveLookup({
+          transport,
+          secrets,
+          clock: systemClock,
+          contextMode: contextModeOf(environment),
+          clay: clayRoutines,
+        }),
+        verifiers: liveVerifiers({ transport, secrets }),
+        budget: stageBudget(
+          store,
+          stage,
+          approval,
+          renidly ? [treg, renidly] : [treg]
+        ),
+        accountsOf: (id) => {
+          const spec = providerById(id);
+          if (spec.transport === "treg") return [treg.accountId];
+          return id === "renidly" && renidly ? [renidly.accountId] : [];
+        },
+        verifierAccounts: [treg.accountId],
+        signal: controller.signal,
+      })
+    );
+    if (result.stopped) {
+      console.error(result.stopped);
+      process.exitCode = 1;
+      return;
+    }
+    console.info(result.markdown);
+  } finally {
+    process.off("SIGINT", stop);
+    process.off("SIGTERM", stop);
+  }
+}
+
+const stageOf = (value: string | undefined): ContactStage => {
+  if (value && value in CONTACT_STAGES) return value as ContactStage;
+  throw new Error(`Name a stage: smoke, pilot or main.\n${USAGE}`);
+};
+
 /**
- * `pnpm benchmark:contact` (issue #171): the dry run on synthetic data, and
- * the freeze of the real dataset. The live stages come next.
+ * `pnpm benchmark:contact` (issue #171): the dry run on synthetic data, the
+ * freeze of the real dataset, a stage's spend plan and the live stages.
  */
 async function main() {
   const { values } = parseArgs({
     options: {
       "dry-run": { type: "boolean", default: false },
+      "import-prospects": { type: "boolean", default: false },
       freeze: { type: "boolean", default: false },
       seed: { type: "string" },
+      plan: { type: "string" },
+      live: { type: "string" },
     },
     strict: true,
   });
-  if (values["dry-run"] && !values.freeze) {
+  const root = process.cwd();
+  const chosen = [
+    values["dry-run"],
+    values["import-prospects"],
+    values.freeze,
+    values.plan !== undefined,
+    values.live !== undefined,
+  ].filter(Boolean).length;
+  if (chosen !== 1) {
+    console.error(USAGE);
+    process.exitCode = 1;
+    return;
+  }
+  if (values["dry-run"]) {
     console.info((await dryRun()).markdown);
     return;
   }
-  if (values.freeze && !values["dry-run"]) {
+  if (values["import-prospects"]) {
+    await importProspects(root);
+    return;
+  }
+  if (values.freeze) {
     const seed = Number(values.seed);
     if (!values.seed || !Number.isSafeInteger(seed) || seed < 0)
       throw new Error(`--freeze needs --seed <n>.\n${USAGE}`);
-    await freeze(seed);
+    await freeze(root, seed);
     return;
   }
-  console.error(USAGE);
-  process.exitCode = 1;
+  if (values.plan !== undefined) {
+    await plan(root, stageOf(values.plan));
+    return;
+  }
+  await live(root, stageOf(values.live));
 }
 
 main().catch((error: unknown) => {
