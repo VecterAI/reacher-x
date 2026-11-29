@@ -74,6 +74,22 @@ test("verifier answers map to verdicts, and nothing unexpected counts as deliver
   assert.equal(millionVerifierVerdict("catch_all"), "catch_all");
   assert.equal(millionVerifierVerdict("invalid"), "invalid_bounce");
   assert.equal(millionVerifierVerdict("something_new"), "risky_unknown");
+  // A failed check is never a verdict; the live verifier retries it.
+  assert.throws(() => millionVerifierVerdict("error"), /failed check/);
+  for (const service of ["TollFree", "toll-free", "Premium", "Voicemail"])
+    assert.equal(
+      lineVerdict({ live: true, lineType: service }),
+      "toll_free_or_service",
+      service
+    );
+  assert.equal(
+    lineVerdict({ live: null, lineType: "TollFree" }),
+    "toll_free_or_service"
+  );
+  assert.equal(
+    lineVerdict({ live: true, lineType: "NonFixedVOIP" }),
+    "verified_other"
+  );
   assert.equal(
     lineVerdict({ live: true, lineType: "mobile" }),
     "verified_mobile"

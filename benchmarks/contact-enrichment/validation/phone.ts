@@ -118,16 +118,20 @@ export function localPhoneCheck(
 
 /**
  * A neutral lookup's answer, mapped to the benchmark's verdicts. HLR Lookup
- * reports whether the line is live; TrestleIQ reports its type. Anything
- * unexpected is unverified, never a hit.
+ * reports whether the line is live; TrestleIQ reports its type. A toll-free,
+ * premium or voicemail line is a service number whatever its status.
+ * Anything unexpected is unverified, never a hit.
  */
 export function lineVerdict(args: {
   live: boolean | null;
   lineType: string | null;
 }): PhoneVerdict {
+  // Letters only, so "TollFree", "toll-free" and "Non-Fixed VoIP" compare.
+  const type = args.lineType?.toLowerCase().replace(/[^a-z]/g, "") ?? "";
+  if (["tollfree", "premium", "voicemail"].includes(type))
+    return "toll_free_or_service";
   if (args.live === false) return "invalid_unassigned";
   if (args.live === null) return "unverified";
-  const type = args.lineType?.toLowerCase() ?? "";
   if (type === "mobile" || type === "wireless") return "verified_mobile";
   if (["landline", "fixed", "voip", "fixedvoip", "nonfixedvoip"].includes(type))
     return "verified_other";
