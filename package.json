@@ -92,6 +92,7 @@
     "@react-email/tailwind": "^2.0.7",
     "@shadcn/react": "^0.2.0",
     "@tanstack/react-table": "^8.21.3",
+    "@tanstack/react-virtual": "^3.14.28",
     "@vercel/analytics": "^2.0.1",
     "@vercel/speed-insights": "^2.0.0",
     "@workos-inc/authkit-nextjs": "^4.1.1",

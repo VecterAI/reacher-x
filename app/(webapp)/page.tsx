@@ -48,6 +48,7 @@ import {
   type ProspectsToolbarTabAttention,
   usePanelStack,
   useProspectProfile,
+  VirtualProspectGrid,
 } from "@/features/prospects";
 import {
   PROSPECTS_PER_PAGE,
@@ -1053,30 +1054,24 @@ export default function ProspectsPage() {
                     </p>
                   ) : (
                     <div className="min-w-0 pb-8">
-                      <ul
+                      <VirtualProspectGrid
                         aria-busy={isLoadingMore}
-                        className={cn(
-                          "grid min-w-0 gap-3",
-                          "grid-cols-1",
-                          "md:[grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr))]"
+                        items={displayProspects}
+                        getKey={(prospect) => prospect._id}
+                        renderItem={(prospect) => (
+                          <ProspectCard
+                            prospect={prospect}
+                            highlightKeywords={prospect.matchedKeywords}
+                            mode="default"
+                            showMenu
+                            unread={!prospect.opened}
+                            onClick={() => {
+                              markSearchResultOpened(prospect.prospectId);
+                              handleProspectClick(prospect.prospectId);
+                            }}
+                          />
                         )}
-                      >
-                        {displayProspects.map((prospect) => (
-                          <li key={prospect._id} className="min-w-0">
-                            <ProspectCard
-                              prospect={prospect}
-                              highlightKeywords={prospect.matchedKeywords}
-                              mode="default"
-                              showMenu
-                              unread={!prospect.opened}
-                              onClick={() => {
-                                markSearchResultOpened(prospect.prospectId);
-                                handleProspectClick(prospect.prospectId);
-                              }}
-                            />
-                          </li>
-                        ))}
-                      </ul>
+                      />
 
                       <InfiniteScrollTrigger
                         hasMore={showLoadMore}
