@@ -38,7 +38,7 @@ import {
 import { NotSent } from "../providers/outcome";
 import type { EmailVerdict } from "../validation/email";
 import type { Verifiers } from "../validation/grade";
-import { VerifierFailure } from "../validation/live";
+import { VerifierFailure, VerifierUnsent } from "../validation/live";
 import type { PhoneVerdict } from "../validation/phone";
 import { evaluate } from "./evaluate";
 
@@ -225,7 +225,8 @@ type UnitArgs<T extends z.ZodType> = Readonly<{
 
 const unsentSchema = z.strictObject({
   notSent: z.literal(true),
-  httpStatus: z.number().int(),
+  // Null for a check whose verifier answered 2xx with an unbilled error.
+  httpStatus: z.number().int().nullable(),
   at: z.string(),
 });
 
@@ -233,8 +234,9 @@ const unsentSchema = z.strictObject({
  * One unit of paid work: checked against the budget, then pending, started,
  * the call, its saved result, completed. A unit found started (a crash
  * mid-call) is held for review and never run again, since it may have been
- * billed. A call the provider refused unsent (NotSent) is held with a receipt
- * saying so, and runs again on the next attempt; the stage stops meanwhile.
+ * billed. A call the provider refused unsent (NotSent), or a check whose every
+ * attempt failed unbilled (VerifierUnsent), is held with a receipt saying so
+ * and runs again on the next attempt; the stage stops meanwhile.
  */
 async function runUnit<T extends z.ZodType>(
   store: FileCheckpointStore,
@@ -286,7 +288,7 @@ async function runUnit<T extends z.ZodType>(
   try {
     value = args.schema.parse(await args.call());
   } catch (error) {
-    if (error instanceof NotSent) {
+    if (error instanceof NotSent || error instanceof VerifierUnsent) {
       const at = now();
       const receipt = await store.saveResult(`${args.unitId}-unsent`, {
         notSent: true,

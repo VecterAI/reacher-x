@@ -21,9 +21,11 @@ import { libPhoneNumberParser, lineVerdict, type PhoneVerdict } from "./phone";
  * only the ground-truth anchors measure ownership.
  *
  * A check that fails (a non-2xx answer, an unreadable body, a timeout, or a
- * verifier reporting its own error) is tried once more, then throws
- * VerifierFailure: a failed check is never turned into a verdict. Messages
- * never carry the email or number checked.
+ * verifier reporting its own error) is tried once more only after an
+ * unbilled failure, then throws VerifierFailure: a failed check is never
+ * turned into a verdict. When every attempt failed unbilled and nothing
+ * billed came before, it throws VerifierUnsent, so the check can run again
+ * later. Messages never carry the email or number checked.
  */
 
 export type LiveVerifierDeps = Readonly<{
@@ -33,6 +35,21 @@ export type LiveVerifierDeps = Readonly<{
 }>;
 
 export class VerifierFailure extends Error {}
+
+/**
+ * Every attempt failed unbilled (a non-2xx answer from Treg, an HLR error
+ * result) and nothing billed came before: like a request refused unsent,
+ * the check is not a result and runs again next time.
+ */
+export class VerifierUnsent extends VerifierFailure {
+  constructor(
+    message: string,
+    // The last attempt's HTTP status; null for an error inside a 2xx answer.
+    readonly httpStatus: number | null
+  ) {
+    super(message);
+  }
+}
 
 // DNS answers that mean the domain has no MX records, not that DNS failed.
 const NO_RECORDS = new Set(["ENOTFOUND", "ENODATA"]);
@@ -55,21 +72,28 @@ const asRecord = (value: unknown) => loose.catch({}).parse(value);
 // answer from TrestleIQ is always billed, so neither is repeated.
 type Attempt<T> =
   | { ok: true; value: T }
-  | { ok: false; reason: string; free: boolean };
+  | { ok: false; reason: string; free: boolean; httpStatus?: number };
 
-/** Runs a check, once more only after an unbilled failure, then gives up with VerifierFailure. */
+/**
+ * Runs a check, once more only after an unbilled failure, then gives up:
+ * VerifierUnsent when every attempt was unbilled, else VerifierFailure.
+ */
 async function twice<T>(
   what: string,
   check: (attempt: number) => Promise<Attempt<T>>
 ): Promise<T> {
-  let reason = "";
+  let failed: Readonly<{ reason: string; free: boolean; httpStatus?: number }> =
+    { reason: "", free: false };
   for (const attempt of [1, 2]) {
     const result = await check(attempt);
     if (result.ok) return result.value;
-    reason = result.reason;
+    failed = result;
     if (!result.free) break;
   }
-  throw new VerifierFailure(`${what} failed (${reason}).`);
+  const message = `${what} failed (${failed.reason}).`;
+  throw failed.free
+    ? new VerifierUnsent(message, failed.httpStatus ?? null)
+    : new VerifierFailure(message);
 }
 
 /** One Treg call: its body as an object, or why the call failed. */
@@ -82,7 +106,12 @@ async function tregBody(
     const { exchange } = await sendTreg(deps, call);
     const { status, body } = exchange.response;
     if (status < 200 || status >= 300)
-      return { ok: false, reason: `HTTP ${status}`, free: true };
+      return {
+        ok: false,
+        reason: `HTTP ${status}`,
+        free: true,
+        httpStatus: status,
+      };
     const parsed = loose.safeParse(body);
     if (!parsed.success)
       return { ok: false, reason: "unreadable body", free: false };
@@ -205,8 +234,19 @@ export function liveVerifiers(deps: LiveVerifierDeps): Verifiers {
     const lineType = text(line.line_type);
     const type = lineType?.toLowerCase().replace(/[^a-z]/g, "") ?? "";
     if (SERVICE_LINES.has(type)) return lineVerdict({ live: null, lineType });
-    if (type === "mobile")
-      return lineVerdict({ live: await mobileLive(e164), lineType });
+    if (type === "mobile") {
+      let live: boolean | null;
+      try {
+        live = await mobileLive(e164);
+      } catch (error) {
+        // TrestleIQ's 2xx answer was billed, so this check is held for
+        // review even when every HLR attempt was free.
+        if (error instanceof VerifierUnsent)
+          throw new VerifierFailure(error.message);
+        throw error;
+      }
+      return lineVerdict({ live, lineType });
+    }
     if (FIXED_LINES.has(type)) {
       // Trestle's activity score (0-100): how recently the line was in use.
       const score =

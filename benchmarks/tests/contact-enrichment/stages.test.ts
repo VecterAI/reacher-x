@@ -11,6 +11,7 @@ import {
 } from "../../contact-enrichment/dryRun/synthetic";
 import { PROVIDERS } from "../../contact-enrichment/providers/catalog";
 import { NotSent } from "../../contact-enrichment/providers/outcome";
+import { VerifierUnsent } from "../../contact-enrichment/validation/live";
 import {
   lookupRunId,
   reportRunId,
@@ -426,6 +427,49 @@ test("metered credits keep room for the next call, charge unknown credits at the
       );
       assert.equal(resumed.stopped, null);
       assert.ok(resumed.report);
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a check whose every attempt failed unbilled stops the stage without holding it, and runs again next time", async () => {
+  const { root, store, deps } = await liveFixture();
+  try {
+    await store.withLock(async () => {
+      let refusals = 0;
+      const stopped = await runLiveStage(
+        deps({
+          verifiers: {
+            ...syntheticVerifiers,
+            verifyEmail: async () => {
+              refusals += 1;
+              throw new VerifierUnsent(
+                "MillionVerifier failed (HTTP 503).",
+                503
+              );
+            },
+          },
+        })
+      );
+      assert.equal(refusals, 1);
+      assert.equal(stopped.held, 0);
+      assert.match(stopped.stopped ?? "", /Nothing was billed/);
+      let checks = 0;
+      const resumed = await runLiveStage(
+        deps({
+          verifiers: {
+            ...syntheticVerifiers,
+            verifyEmail: async (email) => {
+              checks += 1;
+              return syntheticVerifiers.verifyEmail(email);
+            },
+          },
+        })
+      );
+      assert.equal(resumed.stopped, null);
+      assert.ok(resumed.report);
+      assert.ok(checks > 0);
     });
   } finally {
     await rm(root, { recursive: true, force: true });

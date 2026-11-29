@@ -8,6 +8,7 @@ import {
 import {
   liveVerifiers,
   VerifierFailure,
+  VerifierUnsent,
   type LiveVerifierDeps,
 } from "../../contact-enrichment/validation/live";
 import { libPhoneNumberParser } from "../../contact-enrichment/validation/phone";
@@ -383,6 +384,53 @@ test("failed phone checks are retried only when unbilled, then throw VerifierFai
       assert.equal(error.message.includes(value), false, error.message);
     assert.equal(error.message.includes(US_MOBILE.slice(1)), false);
   }
+});
+
+test("a check whose every attempt failed unbilled is unsent, unless a billed answer came before it", async () => {
+  const email = verifiers([
+    million(1, 503, { message: "busy" }),
+    million(2, 500, { message: "down" }),
+  ]);
+  await assert.rejects(email.live.verifyEmail(EMAIL), (error) => {
+    assert.ok(error instanceof VerifierUnsent);
+    assert.equal(error.httpStatus, 500);
+    return true;
+  });
+  email.done();
+
+  const phone = verifiers([
+    trestle(1, US_LANDLINE, 500, { message: "down" }),
+    trestle(2, US_LANDLINE, 502, { message: "bad gateway" }),
+  ]);
+  await assert.rejects(phone.live.lookupPhone(US_LANDLINE), VerifierUnsent);
+  phone.done();
+
+  // An unbilled failure, then one that may have been billed: held.
+  const mixed = verifiers([
+    million(1, 503, { message: "busy" }),
+    million(2, 200, mvAnswer("error")),
+  ]);
+  await assert.rejects(
+    mixed.live.verifyEmail(EMAIL),
+    (error) =>
+      error instanceof VerifierFailure && !(error instanceof VerifierUnsent)
+  );
+  mixed.done();
+
+  // TrestleIQ's 2xx answer was billed, so free HLR failures after it are held.
+  const afterBilled = verifiers([
+    trestle(1, US_MOBILE, 200, line({ line_type: "Mobile" })),
+    hlr(1, US_MOBILE, 502, { message: "bad gateway" }),
+    hlr(2, US_MOBILE, 200, {
+      results: [{ error: "TOO_MANY_REQUESTS", credits_spent: 0 }],
+    }),
+  ]);
+  await assert.rejects(
+    afterBilled.live.lookupPhone(US_MOBILE),
+    (error) =>
+      error instanceof VerifierFailure && !(error instanceof VerifierUnsent)
+  );
+  afterBilled.done();
 });
 
 test("a timed-out verifier call fails without a retry, since it may have been billed; a missing token is a setup error", async () => {
