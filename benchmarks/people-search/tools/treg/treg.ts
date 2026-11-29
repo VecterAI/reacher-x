@@ -28,11 +28,15 @@ export const ROUTE_MAX_COST_USD = "0.05";
 export type TregCall = Readonly<{
   step: string;
   endpoint: string;
+  // Treg relays the method unchanged, so a GET tool is called with GET.
+  method?: HttpRequest["method"];
   body?: unknown;
   query?: HttpRequest["query"];
   routed?: boolean;
   // Non-secret provider headers Treg relays, such as an API version.
   headers?: Readonly<Record<string, string>>;
+  // For slow providers; the transport's default applies otherwise.
+  timeoutMs?: number;
 }>;
 
 // All a Treg call needs; contact lookups reuse it without a search context.
@@ -42,7 +46,7 @@ export type TregClient = Pick<SearchContext, "transport" | "secrets">;
 export async function sendTreg(context: TregClient, call: TregCall) {
   const exchange = await context.transport({
     step: call.step,
-    method: "POST",
+    method: call.method ?? "POST",
     url: `${TREG_CALL}${call.endpoint}`,
     body: call.body,
     query: call.query,
@@ -52,6 +56,7 @@ export async function sendTreg(context: TregClient, call: TregCall) {
       ...(call.routed ? { "X-Treg-Route-Max-Cost": ROUTE_MAX_COST_USD } : {}),
     },
     secretHeaders: { "X-Treg-Token": secret(context.secrets, "TREG_TOKEN") },
+    ...(call.timeoutMs === undefined ? {} : { timeoutMs: call.timeoutMs }),
   });
   return { exchange, ...tregMetadata(exchange) };
 }
