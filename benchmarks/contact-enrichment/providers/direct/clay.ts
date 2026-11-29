@@ -149,7 +149,9 @@ async function runRoutine(
   const started = await context.send({
     step: `clay:${kind}:run`,
     method: "POST",
-    url: `${BASE}/routines/${encodeURIComponent(routineId)}/run`,
+    // A managed routine's ID keeps its colon, as Clay writes it
+    // (`/routines/function:t_abc123/run`); each part is encoded.
+    url: `${BASE}/routines/${routineId.split(":").map(encodeURIComponent).join(":")}/run`,
     body: { items: [{ id: person.id, inputs: clayInputs(person, kind) }] },
     secretHeaders: auth,
   });

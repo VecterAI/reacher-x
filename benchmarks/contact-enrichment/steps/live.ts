@@ -528,7 +528,11 @@ export async function runLiveStage(
     throw error;
   }
   const markdown = renderContactReport(report);
-  await store.saveReport(report as unknown as JsonValue);
+  // One report per stage, so a later stage never overwrites an earlier one.
+  await store.writePrivate(
+    store.runFile(`report-${deps.stage}.json`),
+    JSON.stringify(report, null, 2)
+  );
   await store.writePrivate(store.runFile(`report-${deps.stage}.md`), markdown);
   return { report, markdown, held: 0, stopped: null };
 }

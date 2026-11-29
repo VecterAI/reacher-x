@@ -742,6 +742,26 @@ test("Clay: an empty result is not_found, a failed item an error, and an unread 
   assert.equal(topUp.outcome.credits, null);
 });
 
+test("a Clay routine ID keeps its colon in the run path", async () => {
+  const { outcome } = await run(
+    "clay",
+    linked,
+    "email",
+    [
+      balance("email", "before", { body: { balance: 10 } }),
+      clayRun(linked, "email", "function:t_abc123"),
+      clayPoll(
+        "email",
+        1,
+        complete(linked.id, { status: "complete", result: {} })
+      ),
+      balance("email", "after", { body: { balance: 10 } }),
+    ],
+    { clay: { ...CLAY, emailRoutineId: "function:t_abc123" } }
+  );
+  assert.equal(outcome.status, "not_found");
+});
+
 test("Clay takes only people with its managed routines' required inputs", () => {
   const spec = providerById("clay");
   // Work Email: full name, company name and domain.

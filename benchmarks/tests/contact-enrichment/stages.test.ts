@@ -277,6 +277,16 @@ test("a live stage checkpoints every lookup, reuses them in later stages and rep
       // The pilot looks up only its 90 new people.
       const pilot = await runLiveStage(deps({ stage: "pilot" }));
       assert.equal(pilot.report?.people.total, 100);
+      // Each stage keeps its own report.
+      for (const [stage, total] of [
+        ["smoke", 10],
+        ["pilot", 100],
+      ] as const) {
+        const saved = await store.readPrivate(
+          store.runFile(`report-${stage}.json`)
+        );
+        assert.equal(JSON.parse(saved ?? "null")?.people.total, total, stage);
+      }
       const smokeIds = new Set(
         stagePeople(frozen, "smoke").map((person) => person.id)
       );

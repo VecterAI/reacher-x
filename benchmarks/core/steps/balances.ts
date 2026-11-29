@@ -219,7 +219,7 @@ export function renidlyAccount(
       z.object({ data: z.object({ balance: amount }) }),
       await getBody(transport, accountId, {
         step: "balance:renidly",
-        url: "https://linkdapi.com/api/i/v1/credits/balance/k/",
+        url: "https://renidly.com/api/panel/credits/balance/k/",
         secretHeaders: { "X-AUTHAPI-Key": apiKey },
       }),
       accountId
