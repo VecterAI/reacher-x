@@ -10,9 +10,11 @@ import {
   notApplicable,
   okBody,
   recordBody,
+  refusedPollWaitMs,
   requireSecret,
   runLookup,
   value,
+  waitToPoll,
   type LiveLookupDeps,
   type LookupContext,
 } from "../outcome";
@@ -102,19 +104,24 @@ async function findPhone(context: LookupContext) {
   if (isStub(body, body.person) || !requestId) return { contacts: [] };
 
   const since = deps.clock.now();
+  let wait = APOLLO_POLL_MS;
   for (let poll = 1; ; poll += 1) {
-    if (deps.clock.now() - since >= APOLLO_MAX_WAIT_MS)
-      throw new LookupStop(
-        "timeout",
-        "The Apollo phone reveal did not settle."
-      );
-    await deps.clock.sleep(APOLLO_POLL_MS);
+    await waitToPoll(deps.clock, {
+      since,
+      waitMs: wait,
+      maxWaitMs: APOLLO_MAX_WAIT_MS,
+      timeout: "The Apollo phone reveal did not settle.",
+    });
     const exchange = await context.treg({
       step: `apollo:phone:result#${poll}`,
       endpoint: "apollo.people.phone.result",
       method: "GET",
       query: { request_id: requestId },
     });
+    // The reveal is submitted and billed: a refused poll is asked again later.
+    const refused = refusedPollWaitMs(exchange, wait);
+    wait = refused ?? APOLLO_POLL_MS;
+    if (refused !== null) continue;
     const answer = tregOutput(exchange.response.body);
     if (
       exchange.response.status === 404 &&

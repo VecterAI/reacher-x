@@ -772,6 +772,62 @@ test("a Clay run that never completes times out after the maximum wait", async (
   assert.equal(outcome.credits, 2);
 });
 
+test("a refused Clay poll after the run started waits and asks again, honouring Retry-After; a refused start is not sent", async () => {
+  const refused = (status: number, headers: Record<string, string> = {}) => ({
+    status,
+    headers,
+    body: { message: "slow down" },
+  });
+  const { outcome, sleeps } = await run("clay", linked, "phone", [
+    balance("phone", "before", { body: { balance: 100 } }),
+    clayRun(linked, "phone", "rt-phone"),
+    clayPoll("phone", 1, refused(429, { "retry-after": "30" })),
+    clayPoll("phone", 2, refused(503)),
+    clayPoll(
+      "phone",
+      3,
+      complete(linked.id, {
+        status: "complete",
+        result: { "Mobile Phone": PHONES[2] },
+      })
+    ),
+    balance("phone", "after", { body: { balance: 90 } }),
+  ]);
+  assert.deepEqual(found(outcome), [[PHONES[2], null]]);
+  assert.equal(outcome.credits, 10);
+  // Retry-After, then twice the last wait.
+  assert.deepEqual(sleeps, [5_000, 30_000, 60_000]);
+
+  // Refused until the maximum wait: a timeout outcome, never NotSent, and
+  // the wait never runs past the maximum.
+  const waits = [5_000, 10_000, 20_000, 40_000, 60_000, 60_000, 60_000, 45_000];
+  const stuck = await run("clay", linked, "email", [
+    balance("email", "before", { body: { balance: 100 } }),
+    clayRun(linked, "email", "rt-email"),
+    ...waits.map((_, i) => clayPoll("email", i + 1, refused(429))),
+    balance("email", "after", { body: { balance: 98 } }),
+  ]);
+  assert.equal(stuck.outcome.status, "timeout");
+  assert.deepEqual(stuck.sleeps, waits);
+  assert.equal(stuck.outcome.credits, 2);
+
+  // The first request refused: nothing started, so nothing was billed.
+  await assert.rejects(
+    run("clay", linked, "email", [
+      balance("email", "before", { body: { balance: 100 } }),
+      clay(
+        "clay:email:run",
+        "POST",
+        "/routines/rt-email/run",
+        refused(429),
+        clayRun(linked, "email", "rt-email").request.body
+      ),
+      balance("email", "after", { body: { balance: 100 } }),
+    ]),
+    (error: Error) => error instanceof NotSent && error.httpStatus === 429
+  );
+});
+
 test("Clay without routines, or any provider without its key, is a setup error that names no contact", async () => {
   const errors: unknown[] = [];
   const attempt = async (
@@ -970,6 +1026,44 @@ test("Apollo phone polls a pending reveal to success, ranks mobiles first and su
   // Settled from Apollo's 8 credits, not Treg's reservation headers.
   assert.equal(outcome.costUsd, 8 * 0.026);
   assert.equal(outcome.latencyMs, 700);
+});
+
+test("a refused Apollo phone poll after the reveal was submitted waits and asks again", async () => {
+  const { outcome, sleeps } = await run("apollo", linked, "phone", [
+    phoneFind({ linkedin_url: linked.linkedinUrl! }, submitted),
+    phoneResult(1, {
+      status: 429,
+      headers: { "retry-after": "20" },
+      body: { error: "rate limited" },
+    }),
+    phoneResult(2, {
+      body: {
+        webhook_result: {
+          status: "success",
+          credits_consumed: 8,
+          people: [
+            {
+              phone_numbers: [
+                { sanitized_number: PHONES[4], type_cd: "mobile" },
+              ],
+            },
+          ],
+        },
+      },
+    }),
+  ]);
+  assert.deepEqual(found(outcome), [[PHONES[4], "mobile"]]);
+  assert.deepEqual(sleeps, [10_000, 20_000]);
+  // A submission refused before it was sent is still not an outcome.
+  await assert.rejects(
+    run("apollo", linked, "phone", [
+      phoneFind(
+        { linkedin_url: linked.linkedinUrl! },
+        { status: 503, body: { error: "busy" } }
+      ),
+    ]),
+    NotSent
+  );
 });
 
 test("an Apollo phone reveal still pending after the maximum wait is a timeout", async () => {

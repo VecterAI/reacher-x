@@ -9,8 +9,10 @@ import {
   LookupStop,
   okBody,
   recordBody,
+  refusedPollWaitMs,
   requireSecret,
   runLookup,
+  waitToPoll,
   type LiveLookupDeps,
   type LookupContext,
 } from "../outcome";
@@ -134,16 +136,24 @@ async function runRoutine(
     throw new LookupStop("error", "Clay returned no routine run ID.");
 
   const since = deps.clock.now();
+  let wait = CLAY_POLL_MS;
   for (let poll = 1; ; poll += 1) {
-    if (deps.clock.now() - since >= CLAY_MAX_WAIT_MS)
-      throw new LookupStop("timeout", "The Clay run did not finish in time.");
-    await deps.clock.sleep(CLAY_POLL_MS);
+    await waitToPoll(deps.clock, {
+      since,
+      waitMs: wait,
+      maxWaitMs: CLAY_MAX_WAIT_MS,
+      timeout: "The Clay run did not finish in time.",
+    });
     const exchange = await context.send({
       step: `clay:${kind}:results#${poll}`,
       method: "GET",
       url: `${BASE}/routines/run/${encodeURIComponent(runId)}/results`,
       secretHeaders: auth,
     });
+    // The run is started and billed: a refused poll is asked again later.
+    const refused = refusedPollWaitMs(exchange, wait);
+    wait = refused ?? CLAY_POLL_MS;
+    if (refused !== null) continue;
     if (exchange.response.status === 202) continue;
     const body = recordBody(exchange, okBody(exchange));
     if (body.status !== "complete")

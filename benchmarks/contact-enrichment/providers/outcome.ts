@@ -38,9 +38,9 @@ export class LookupStop extends Error {
 }
 
 /**
- * The provider refused the request before doing any work (rate limit,
- * capacity, spend cap): nothing was looked up or billed. The lookup is not an
- * outcome; the stage stops and runs it again later.
+ * The provider refused the lookup's first request before doing any work
+ * (rate limit, capacity, spend cap): nothing was looked up or billed. The
+ * lookup is not an outcome; the stage stops and runs it again later.
  */
 export class NotSent extends Error {
   constructor(
@@ -60,6 +60,43 @@ const NOT_SENT_STATUSES = new Set([402, 408, 429, 503]);
 export function assertSent(exchange: Exchange) {
   if (NOT_SENT_STATUSES.has(exchange.response.status))
     throw new NotSent(exchange.step, exchange.response.status);
+}
+
+// The longest wait between polls after refusals without a Retry-After.
+const MAX_BACKOFF_MS = 60_000;
+
+/**
+ * The wait before polling again after a refused poll (one of the statuses
+ * above, on a poll of work already started): the provider's Retry-After in
+ * seconds when it gives one, else twice the last wait, at most a minute.
+ * Null when the poll was not refused.
+ */
+export function refusedPollWaitMs(
+  exchange: Exchange,
+  lastWaitMs: number
+): number | null {
+  if (!NOT_SENT_STATUSES.has(exchange.response.status)) return null;
+  const retryAfter = responseHeader(exchange, "retry-after")?.trim();
+  if (retryAfter && /^\d+$/.test(retryAfter)) return Number(retryAfter) * 1000;
+  return Math.min(lastWaitMs * 2, MAX_BACKOFF_MS);
+}
+
+/**
+ * Sleeps before a poll, never past the poll's maximum wait; throws a timeout
+ * once that wait is used up.
+ */
+export async function waitToPoll(
+  clock: Clock,
+  args: Readonly<{
+    since: number;
+    waitMs: number;
+    maxWaitMs: number;
+    timeout: string;
+  }>
+) {
+  const waited = clock.now() - args.since;
+  if (waited >= args.maxWaitMs) throw new LookupStop("timeout", args.timeout);
+  await clock.sleep(Math.min(args.waitMs, args.maxWaitMs - waited));
 }
 
 /** A required key; a setup error naming the variable, never its value. */
@@ -85,7 +122,10 @@ export type LookupContext = Readonly<{
   deps: LiveLookupDeps;
   person: Person;
   kind: ContactKind;
-  /** One request; a timeout or network failure ends the lookup. */
+  /**
+   * One request; a timeout or network failure ends the lookup. A refusal of
+   * the first request throws NotSent; later ones are returned as answers.
+   */
   send(request: HttpRequest): Promise<Exchange>;
   /** One Treg call through `send`. */
   treg(call: TregCall): Promise<Exchange>;
@@ -119,12 +159,18 @@ export async function runLookup(
   const exchanges: Exchange[] = [];
   let failedMs = 0;
   let credits: number | null = null;
+  // Only the first request can be refused unsent. Once one got through (a
+  // started run, a submitted reveal) the lookup may be billed, so a later
+  // refusal is returned for the adapter to handle (a poll waits and asks
+  // again); a rerun would pay for the started work twice.
+  let accepted = false;
   const send = async (request: HttpRequest) => {
     const started = deps.clock.now();
     try {
       const exchange = await deps.transport(request);
       exchanges.push(exchange);
-      assertSent(exchange);
+      if (!accepted) assertSent(exchange);
+      accepted = true;
       return exchange;
     } catch (error) {
       failedMs += Math.max(0, deps.clock.now() - started);
