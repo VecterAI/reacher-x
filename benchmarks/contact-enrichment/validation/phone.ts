@@ -1,3 +1,10 @@
+import {
+  parsePhoneNumberFromString,
+  type MetadataJson,
+  type NumberType,
+} from "libphonenumber-js/core";
+import maxMetadata from "libphonenumber-js/max/metadata";
+
 /**
  * Issue #171, phone validation: normalize to E.164, drop malformed and
  * toll-free or service numbers for free, then one neutral carrier and
@@ -23,9 +30,9 @@ export type PhoneVerdict = (typeof PHONE_VERDICTS)[number];
  * Reads a provider's string: its E.164 form, and whether it is a toll-free,
  * premium or shared-cost (service) number; null when it cannot be read.
  * `internationalOnly` reads numbers already in international form and knows
- * the common service ranges below. The live run passes a full parser
- * (libphonenumber-js, as #171 specifies) that also reads national formats and
- * takes the service flag from the number's type in every country.
+ * the common service ranges below; the dry run uses it. The live run uses
+ * `libPhoneNumberParser`, which also checks each number against its country's
+ * numbering plan and takes the service flag from the number's type.
  */
 export type PhoneParser = (
   value: string
@@ -58,6 +65,39 @@ export const internationalOnly: PhoneParser = (value) => {
   return {
     e164: digits,
     service: SERVICE_RANGES.some((pattern) => pattern.test(digits)),
+  };
+};
+
+// Under tsx's CommonJS loader the JSON metadata arrives wrapped in `default`.
+const loadedMetadata = maxMetadata as MetadataJson | { default: MetadataJson };
+const METADATA =
+  "countries" in loadedMetadata ? loadedMetadata : loadedMetadata.default;
+
+const SERVICE_TYPES: ReadonlySet<NumberType> = new Set([
+  "TOLL_FREE",
+  "PREMIUM_RATE",
+  "SHARED_COST",
+  "UAN",
+  "VOICEMAIL",
+  "PAGER",
+]);
+
+/**
+ * The live parser (#171): libphonenumber-js with full metadata. Reads any
+ * international form (`+`, `00`, a "(0)" trunk prefix), refuses numbers that
+ * are not valid for their country, and flags service numbers by their type in
+ * every country. A national number without a country code is unreadable.
+ */
+export const libPhoneNumberParser: PhoneParser = (value) => {
+  const parsed = parsePhoneNumberFromString(
+    value.trim().replace(/^00/, "+"),
+    METADATA
+  );
+  if (!parsed?.isValid()) return null;
+  const type = parsed.getType();
+  return {
+    e164: parsed.number,
+    service: type !== undefined && SERVICE_TYPES.has(type),
   };
 };
 

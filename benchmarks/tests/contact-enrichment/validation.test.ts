@@ -13,6 +13,7 @@ import {
 } from "../../contact-enrichment/validation/grade";
 import {
   internationalOnly,
+  libPhoneNumberParser,
   lineVerdict,
   localPhoneCheck,
 } from "../../contact-enrichment/validation/phone";
@@ -136,6 +137,32 @@ test("phones are normalized to E.164; national formats, toll-free and service nu
     })).verdict,
     "toll_free_or_service"
   );
+});
+
+test("the live parser checks each number against its country's plan and flags service types", () => {
+  const parse = libPhoneNumberParser;
+  assert.deepEqual(parse("+44 (0)20 7946 0018"), {
+    e164: "+442079460018",
+    service: false,
+  });
+  assert.equal(parse("+39 06 6982 1234")?.e164, "+390669821234");
+  assert.equal(parse("0044 20 7946 0018")?.e164, "+442079460018");
+  assert.equal(parse("+91 98765 43210")?.service, false);
+  for (const service of [
+    "+1 800 555 0100",
+    "+1 900 555 0199",
+    "+44 800 111 1111",
+    "+800 1234 5678",
+    "+33 8 99 12 34 56",
+    "+49 180 1234567",
+    "+61 1300 123 456",
+  ])
+    assert.equal(parse(service)?.service, true, service);
+  // Not valid for its country (a reserved UK drama range), national without
+  // a country code, or not a number at all: unreadable, so malformed.
+  assert.equal(parse("+44 7700 900123"), null);
+  assert.equal(parse("020 7946 0018"), null);
+  assert.equal(localPhoneCheck("not a phone", parse).verdict, "malformed");
 });
 
 test("each unique contact is verified once; another domain is flagged, and only anchors show a wrong person", async () => {
