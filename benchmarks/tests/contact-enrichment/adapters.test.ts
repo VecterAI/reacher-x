@@ -1221,6 +1221,28 @@ test("Crustdata phones come from phone_numbers_info, else phone_numbers; errors 
     }),
   ]);
   assert.deepEqual(found(national.outcome), [["+44 20 7946 0001", "work"]]);
+  // Without a calling code, the number is read in the item's ISO country; a
+  // number not valid there is kept as given, to be graded malformed.
+  const byCountry = await run("crustdata", linked, "phone", [
+    crustdata("phone", {
+      body: crustMatch({
+        phone_numbers_info: [
+          { phone_number: "020 7946 0001", country: "GB", type: "work" },
+          { phone_number: "(202) 555-0102", country: "us", type: "mobile" },
+          { phone_number: "020 7946 0002", country: "US", type: "work" },
+          { phone_number: "020 7946 0003", type: "work" },
+          { phone_number: "020 7946 0004", country: "XX", type: "work" },
+        ],
+      }),
+    }),
+  ]);
+  assert.deepEqual(found(byCountry.outcome), [
+    [PHONES[6], "work"],
+    [PHONES[1], "mobile"],
+    ["020 7946 0002", "work"],
+    ["020 7946 0003", "work"],
+    ["020 7946 0004", "work"],
+  ]);
   const failed = await run("crustdata", linked, "phone", [
     crustdata("phone", { status: 500, body: { error: "upstream" } }),
   ]);

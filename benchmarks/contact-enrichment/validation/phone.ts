@@ -1,5 +1,7 @@
 import {
+  isSupportedCountry,
   parsePhoneNumberFromString,
+  type CountryCode,
   type MetadataJson,
   type NumberType,
 } from "libphonenumber-js/core";
@@ -100,6 +102,23 @@ export const libPhoneNumberParser: PhoneParser = (value) => {
     service: type !== undefined && SERVICE_TYPES.has(type),
   };
 };
+
+/**
+ * A national number in E.164, read in the country a provider gave with it (an
+ * ISO 3166 alpha-2 code); null unless the number is valid there. For
+ * providers that name the country, so no region is ever guessed.
+ */
+export function nationalToE164(number: string, country: string) {
+  const region = country.trim().toUpperCase() as CountryCode;
+  if (!/^[A-Z]{2}$/.test(region) || !isSupportedCountry(region, METADATA))
+    return null;
+  const parsed = parsePhoneNumberFromString(
+    number.trim(),
+    { defaultCountry: region },
+    METADATA
+  );
+  return parsed?.isValid() ? parsed.number : null;
+}
 
 /**
  * The free checks: the E.164 form when it can be read, and the verdict that

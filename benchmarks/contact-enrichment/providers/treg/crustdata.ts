@@ -1,4 +1,5 @@
 import type { ContactKind, LookupOutcome, Person } from "../../setup/schema";
+import { nationalToE164 } from "../../validation/phone";
 import {
   asList,
   asRecord,
@@ -24,13 +25,19 @@ const FIELDS = {
   phone: ["contact.phone_numbers_info"],
 } as const;
 
-/** A detailed phone with its calling code, when the number came without one. */
+/**
+ * A detailed phone with its calling code, when the number came without one:
+ * from `country_code`, else read in the item's ISO `country`. A number valid
+ * in neither stays as given (and is graded malformed).
+ */
 function withCallingCode(phone: Record<string, unknown>) {
   const number = value(phone.phone_number);
+  if (!number || number.startsWith("+")) return number;
   const code = value(phone.country_code)?.replace(/^\+/, "");
-  if (!number || number.startsWith("+") || !code || !/^\d{1,3}$/.test(code))
-    return number;
-  return `+${code} ${number.replace(/^0+/, "")}`;
+  if (code && /^\d{1,3}$/.test(code))
+    return `+${code} ${number.replace(/^0+/, "")}`;
+  const country = value(phone.country);
+  return (country && nationalToE164(number, country)) ?? number;
 }
 
 /** The answer's rows, whether Treg passed the array through or wrapped it in `output`. */
