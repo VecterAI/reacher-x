@@ -90,12 +90,15 @@ function drawBucket(people: readonly Person[], count: number, seed: number) {
 
 /**
  * The frozen draw. Throws when a bucket has fewer people than it needs, so a
- * short bucket is fixed at the source rather than silently shrunk.
+ * short bucket is fixed at the source rather than silently shrunk. People in
+ * `keep` (the anchors) are always drawn and fill their bucket's places first;
+ * the rest of the bucket is drawn as usual.
  */
 export function stratifiedDataset(
   candidates: readonly unknown[],
   seed: number,
-  perBucket = PEOPLE_PER_BUCKET
+  perBucket = PEOPLE_PER_BUCKET,
+  keep: ReadonlySet<string> = new Set()
 ) {
   const parsed = candidates.map((item) => personSchema.safeParse(item));
   const invalid = parsed.flatMap((result, index) =>
@@ -125,13 +128,33 @@ export function stratifiedDataset(
     throw new Error(
       `${clashes.length} pair(s) of different people share an id: ${clashes.slice(0, 10).join("; ")}`
     );
+  const missingKept = [...keep].filter(
+    (id) => !people.some((person) => person.id === id)
+  ).length;
+  if (missingKept)
+    throw new Error(
+      `${missingKept} kept person(s) are not among the input records.`
+    );
   return PERSONA_BUCKETS.flatMap((bucket, index) => {
     const inBucket = people.filter((person) => person.personaBucket === bucket);
     if (inBucket.length < perBucket)
       throw new Error(
         `Bucket ${bucket} has ${inBucket.length} people; it needs ${perBucket}.`
       );
-    return drawBucket(inBucket, perBucket, seed + index);
+    const kept = inBucket.filter((person) => keep.has(person.id));
+    if (kept.length > perBucket)
+      throw new Error(
+        `Bucket ${bucket} has ${kept.length} kept people; it takes ${perBucket}.`
+      );
+    if (!kept.length) return drawBucket(inBucket, perBucket, seed + index);
+    return [
+      ...kept,
+      ...drawBucket(
+        inBucket.filter((person) => !keep.has(person.id)),
+        perBucket - kept.length,
+        seed + index
+      ),
+    ];
   });
 }
 
