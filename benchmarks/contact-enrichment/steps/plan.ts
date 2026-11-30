@@ -1,11 +1,15 @@
 import type { FileCheckpointStore } from "../../core/execution/checkpoints";
-import { applies, providerById } from "../providers/catalog";
+import { applies, providerById, withKinds } from "../providers/catalog";
 import {
   stagePeople,
   type ContactStage,
   type FrozenDataset,
 } from "../setup/freeze";
-import { CONTACT_KINDS, lookupOutcomeSchema } from "../setup/schema";
+import {
+  CONTACT_KINDS,
+  lookupOutcomeSchema,
+  type ContactKind,
+} from "../setup/schema";
 import { normalizeEmail } from "../validation/email";
 import {
   METERED_PROVIDERS,
@@ -44,12 +48,17 @@ export type StagePlan = Readonly<{
   people: number;
   rows: readonly PlanRow[];
   verifierWorstUsd: number;
+  kinds?: ContactApproval["kinds"];
 }>;
 
-/** The most credits one lookup of a provider can use, of either kind, at the frozen prices. */
-export function frozenCreditsPerLookup(frozen: FrozenDataset, id: string) {
+/** The most credits one lookup of a provider can use, of the kinds it runs, at the frozen prices. */
+export function frozenCreditsPerLookup(
+  frozen: FrozenDataset,
+  id: string,
+  kinds: readonly ContactKind[] = CONTACT_KINDS
+) {
   return Math.max(
-    ...CONTACT_KINDS.map((kind) => frozenCreditsPerKind(frozen, id, kind))
+    ...kinds.map((kind) => frozenCreditsPerKind(frozen, id, kind))
   );
 }
 
@@ -58,6 +67,8 @@ export async function planStage(args: {
   frozen: FrozenDataset;
   stage: ContactStage;
   providers: readonly string[];
+  // The only kinds to run for some providers (the approval's `kinds`).
+  kinds?: ContactApproval["kinds"];
   contextMode: "ultra" | "fast";
   variantOf: (providerId: string) => string;
 }): Promise<StagePlan> {
@@ -69,7 +80,7 @@ export async function planStage(args: {
   let phones = 0;
   const rows: PlanRow[] = [];
   for (const id of args.providers) {
-    const spec = providerById(id);
+    const spec = withKinds(providerById(id), args.kinds?.[id]);
     // Prices as they stood at the freeze, never today's catalog.
     const pricing = frozenPricing(args.frozen, id);
     let pending = 0;
@@ -124,6 +135,9 @@ export async function planStage(args: {
     rows,
     verifierWorstUsd:
       CHECKS_PER_FOUND * (emails * EMAIL_CHECK_USD + phones * PHONE_CHECK_USD),
+    ...(args.kinds && Object.keys(args.kinds).length
+      ? { kinds: args.kinds }
+      : {}),
   };
 }
 
@@ -152,6 +166,7 @@ export function renderPlan(
     approvalReference: `<who approved, where>`,
     approvedAt: "<ISO time>",
     providers: plan.rows.map((row) => row.providerId),
+    ...(plan.kinds ? { kinds: plan.kinds } : {}),
     spend: {
       approvalReference: `<same>`,
       approvedAt: "<ISO time>",
@@ -190,6 +205,16 @@ export function renderPlan(
     `| Verifiers (Treg, up to ${CHECKS_PER_FOUND} checks per lookup) | - | - | $${plan.verifierWorstUsd.toFixed(2)} | - |`,
     "",
     `Treg worst case: $${treg.toFixed(2)}.`,
+    ...(plan.kinds
+      ? [
+          `Kinds limited by the approval: ${Object.entries(plan.kinds)
+            .map(
+              ([id, kinds]) =>
+                `${providerById(id).label} ${kinds.join(", ")} only`
+            )
+            .join("; ")}.`,
+        ]
+      : []),
     "Renidly, Context.dev and Clay are limited by the credits their answers report, not their balances.",
     "Clay's row uses Clay's own estimate per run; its live credits are measured from the balance, and its runs also use action executions, a separate Clay budget not counted here.",
     `To approve, save this as ${approvalPath(plan.stage)} with the limits you accept:`,

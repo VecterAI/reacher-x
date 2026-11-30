@@ -30,6 +30,7 @@ import {
   stageBudget,
 } from "./steps/live";
 import { prospectRecord, resolveShortLink } from "./setup/prospects";
+import { CONTACT_KINDS, type ContactKind } from "./setup/schema";
 import { frozenCreditsPerLookup, planStage, renderPlan } from "./steps/plan";
 import { liveVerifiers } from "./validation/live";
 
@@ -126,6 +127,30 @@ const required =
     return value;
   };
 
+/**
+ * CONTACT_PROVIDER_KINDS limits some providers to some kinds in the plan's
+ * approval, for accounts that cannot do the rest: `clay:email,crustdata:email`.
+ */
+const providerKindsOf = (environment: Record<string, string | undefined>) => {
+  const kinds: Record<string, ContactKind[]> = {};
+  for (const entry of (environment.CONTACT_PROVIDER_KINDS ?? "")
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean)) {
+    const [id, kind] = entry.split(":");
+    if (
+      !id ||
+      !ALL_PROVIDERS.includes(id) ||
+      !CONTACT_KINDS.includes(kind as ContactKind)
+    )
+      throw new Error(
+        `CONTACT_PROVIDER_KINDS has "${entry}"; use provider:kind, such as clay:email.`
+      );
+    kinds[id] = [...(kinds[id] ?? []), kind as ContactKind];
+  }
+  return Object.keys(kinds).length ? kinds : undefined;
+};
+
 /** Context.dev answers in `ultra` mode unless CONTACT_CONTEXT_MODE=fast. */
 const contextModeOf = (environment: Record<string, string | undefined>) =>
   environment.CONTACT_CONTEXT_MODE === "fast" ? "fast" : "ultra";
@@ -166,11 +191,13 @@ async function plan(root: string, stage: ContactStage) {
   const frozenStore = new FileCheckpointStore(root, "ce-freeze");
   const frozen = await loadFrozenDataset(frozenStore);
   const store = new FileCheckpointStore(root, lookupRunId(frozen));
+  const kinds = providerKindsOf(environment);
   const result = await planStage({
     store,
     frozen,
     stage,
     providers: ALL_PROVIDERS,
+    kinds,
     contextMode: contextModeOf(environment),
     variantOf: variantOf(environment),
   });
@@ -179,9 +206,9 @@ async function plan(root: string, stage: ContactStage) {
       result,
       { treg: `treg:${keyFingerprint(need("TREG_TOKEN"))}` },
       {
-        renidly: frozenCreditsPerLookup(frozen, "renidly"),
+        renidly: frozenCreditsPerLookup(frozen, "renidly", kinds?.renidly),
         context: contextModeOf(environment) === "fast" ? 10 : 100,
-        clay: frozenCreditsPerLookup(frozen, "clay"),
+        clay: frozenCreditsPerLookup(frozen, "clay", kinds?.clay),
       }
     )
   );

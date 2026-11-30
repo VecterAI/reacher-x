@@ -398,6 +398,78 @@ test("a stop asked for while the budget is read prevents the call", async () => 
   }
 });
 
+test("an approval can limit a provider to some kinds: the rest are never run, planned or reported", async () => {
+  const { root, store, frozen, calls, approval, deps } = await liveFixture();
+  try {
+    await store.withLock(async () => {
+      const kinds = { clay: ["email" as const], crustdata: ["email" as const] };
+      const plan = await planStage({
+        store,
+        frozen,
+        stage: "smoke",
+        providers: ["clay", "crustdata"],
+        kinds,
+        contextMode: "ultra",
+        variantOf: () => "",
+      });
+      const text = renderPlan(
+        plan,
+        { treg: "treg:synthetic" },
+        {
+          renidly: 5,
+          context: 100,
+          clay: frozenCreditsPerLookup(frozen, "clay", kinds.clay),
+        }
+      );
+      const template = JSON.parse(
+        text.slice(text.indexOf("{"))
+      ) as ContactApproval;
+      assert.deepEqual(template.kinds, kinds);
+      // Clay's room per call is its email routine only.
+      assert.equal(
+        template.metered.find((m) => m.providerId === "clay")!.perCall,
+        1.1
+      );
+      assert.match(text, /Clay email only; Crustdata email only/);
+
+      const result = await runLiveStage(
+        deps({
+          approval: { ...approval, providers: ["clay", "crustdata"], kinds },
+        })
+      );
+      assert.equal(result.stopped, null);
+      assert.ok(calls.length > 0);
+      assert.ok(calls.every((call) => call.split("|")[1] === "email"));
+      // No phone row, phone chain or phone anchor entry for either provider.
+      assert.ok(result.report!.metrics.every((row) => row.kind === "email"));
+      assert.ok(result.report!.waterfall.every((row) => row.kind === "email"));
+      assert.ok(result.report!.anchors.every((row) => row.kind === "email"));
+      const markdown = result.markdown!;
+      const phoneSection = markdown.slice(
+        markdown.indexOf("## Phone"),
+        markdown.indexOf("## Waterfall")
+      );
+      assert.match(markdown, /\| Clay \|/);
+      assert.doesNotMatch(phoneSection, /\| (Clay|Crustdata) \|/);
+
+      await assert.rejects(
+        runLiveStage(
+          deps({
+            approval: {
+              ...approval,
+              providers: ["clay"],
+              kinds: { apollo: ["email"] },
+            },
+          })
+        ),
+        /limits the kinds of apollo, which it does not run/
+      );
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("Renidly is limited by the credits its answers report, never by a balance", async () => {
   const { root, store, calls, approval, deps } = await liveFixture();
   try {

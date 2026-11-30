@@ -21,6 +21,7 @@ import {
   applies,
   notApplicable,
   providerById,
+  withKinds,
   type ContactLookup,
 } from "../providers/catalog";
 import {
@@ -71,6 +72,9 @@ export const contactApprovalSchema = z.strictObject({
       (ids) => new Set(ids).size === ids.length,
       "A provider is listed twice."
     ),
+  // The only kinds to run for a provider whose account cannot do the others;
+  // a provider not named here runs every kind it supports.
+  kinds: z.record(z.string(), z.array(z.enum(CONTACT_KINDS)).min(1)).optional(),
   // USD per cash account (Treg), credits per balance account (none today).
   spend: stepSpendApprovalSchema,
   credits: z.array(
@@ -408,7 +412,14 @@ export async function runLiveStage(
   const { store, frozen, approval } = deps;
   await assertSameDataset(store, frozen);
   const people = stagePeople(frozen, deps.stage);
-  const providers = approval.providers.map(providerById);
+  for (const id of Object.keys(approval.kinds ?? {}))
+    if (!approval.providers.includes(id))
+      throw new BudgetStop(
+        `The approval limits the kinds of ${id}, which it does not run.`
+      );
+  const providers = approval.providers.map((id) =>
+    withKinds(providerById(id), approval.kinds?.[id])
+  );
   const input = await store.saveFrozenJson(store.runFile("input.json"), {
     datasetSha256: frozen.datasetSha256,
   });
@@ -442,7 +453,7 @@ export async function runLiveStage(
   try {
     for (const person of people)
       for (const spec of providers)
-        for (const kind of CONTACT_KINDS) {
+        for (const kind of spec.kinds) {
           if (!applies(spec, person, kind)) {
             outcomes.push(notApplicable(spec, person, kind));
             continue;

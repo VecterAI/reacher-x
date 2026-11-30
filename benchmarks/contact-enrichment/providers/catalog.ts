@@ -191,6 +191,19 @@ export type ContactLookup = (
   kind: ContactKind
 ) => Promise<LookupOutcome>;
 
+/**
+ * The provider limited to some kinds, for an account that cannot do the rest
+ * (Clay or Crustdata without phone access). Its other kinds are left out of
+ * the plan and the report, never run and never counted as misses.
+ */
+export const withKinds = (
+  spec: ProviderSpec,
+  kinds: readonly ContactKind[] | undefined
+): ProviderSpec =>
+  kinds
+    ? { ...spec, kinds: spec.kinds.filter((kind) => kinds.includes(kind)) }
+    : spec;
+
 /** Whether the provider can take this person for this kind at all. */
 export const applies = (
   spec: ProviderSpec,
