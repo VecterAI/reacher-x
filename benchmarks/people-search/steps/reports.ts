@@ -633,17 +633,45 @@ type LearningCase = Pick<
 
 const LEARNING_UNIT = /^(?:w|j-reacherx)-(p\d+)-(on|off)(?:-|$)/;
 
+type PairWorkspace = Pick<WorkspaceOutcome, "taskId" | "learning"> & {
+  record?: Readonly<{ criteriaHash?: string | null }>;
+};
+
+/**
+ * Why a prompt's two workspaces did not share one setup (issue #195), or
+ * null when both recorded the same criteria hash. A learning comparison is
+ * fair only on one setup: in the #122 pilot the setups, not learning, made
+ * the gap.
+ */
+export function setupMismatch(
+  workspaces: readonly PairWorkspace[],
+  taskId: string
+): string | null {
+  const hashes = (["on", "off"] as const).map(
+    (learning) =>
+      workspaces.find(
+        (item) => item.taskId === taskId && item.learning === learning
+      )?.record?.criteriaHash ?? null
+  );
+  if (hashes.some((hash) => hash === null))
+    return "setup not confirmed shared (no criteria hash: recorded before #195, unreadable, or changed in a continuation)";
+  return hashes[0] === hashes[1]
+    ? null
+    : "set up differently (the two workspaces' criteria differ)";
+}
+
 /**
  * Learning on against off, prompt by prompt (proposal section 4). A condition
  * counts once its workspace completed, every result it had to judge was
  * judged, and none of its units is held for review; its verified matches are
  * then summed over cycles, 0 when there are none (a genuine empty search).
  * A condition held for review, never run, or not yet fully judged is left out
- * of the pairs and listed instead. `judgeTargets` is every judged-result unit
+ * of the pairs and listed instead, and so is a pair whose two workspaces did
+ * not share one setup (`setupMismatch`). `judgeTargets` is every judged-result unit
  * the segment scheduled, or null when judging never started.
  */
 export function learningPairs(
-  workspaces: readonly Pick<WorkspaceOutcome, "taskId" | "learning">[],
+  workspaces: readonly PairWorkspace[],
   cases: readonly LearningCase[],
   review: readonly Pick<SegmentOutcome["review"][number], "unitId">[],
   judgeTargets: readonly string[] | null
@@ -693,7 +721,12 @@ export function learningPairs(
       learning,
       reason: missing(taskId, learning),
     }));
-    if (reasons.every((item) => item.reason === null))
+    const setup = reasons.every((item) => item.reason === null)
+      ? setupMismatch(workspaces, taskId)
+      : null;
+    if (setup)
+      incomplete.push({ taskId, learning: "on and off", reason: setup });
+    else if (reasons.every((item) => item.reason === null))
       pairs.push({
         taskId,
         on: verified(taskId, "on"),
@@ -802,6 +835,25 @@ function problemsOf(outcome: SegmentOutcome) {
         (item) =>
           `${item.label} ended ${item.record.ending}${item.record.detail ? ` (${item.record.detail})` : ""}`
       ),
+    // A learning comparison needs one setup for both conditions (issue #195).
+    ...[
+      ...new Set(
+        outcome.workspaces
+          .filter((item) => item.learning === "off")
+          .map((item) => item.taskId)
+      ),
+    ].flatMap((taskId) => {
+      if (
+        !outcome.workspaces.some(
+          (item) => item.taskId === taskId && item.learning === "on"
+        )
+      )
+        return [];
+      const reason = setupMismatch(outcome.workspaces, taskId);
+      return reason
+        ? [`${taskId} learning on and off: ${reason}, so they are not compared`]
+        : [];
+    }),
     // A continued cycle is measured across two attempts, so a decision must see it.
     ...outcome.workspaces
       .filter((item) => item.record.resumed?.length)

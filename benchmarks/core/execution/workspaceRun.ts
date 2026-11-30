@@ -43,6 +43,9 @@ export type WorkspacePlan = Readonly<{
   useCaseKey: string;
   learning: LearningCondition;
   cycles: number;
+  // The workspace of the same prompt whose setup this one copies (issue
+  // #195), so a learning pair shares one setup; absent to run setup.
+  copySetupFrom?: string;
 }>;
 
 export type WatchOptions = Readonly<{
@@ -198,6 +201,13 @@ export type WorkspaceRunRecord = Readonly<{
   // ended at its start because the query's matches were in, which is not
   // counted as a cycle. A continuation resumes the workspace at it.
   latestWorkflowId?: string;
+  // The workspace whose setup this one copied, when it did.
+  copiedSetupFrom?: string;
+  // A hash of the criteria the workspace ended with (kind, category,
+  // evidence, weight, terms), read after its stop; null when unreadable.
+  // Learning on and off are compared only when their hashes match. Absent
+  // in records made before it existed.
+  criteriaHash?: string | null;
 }>;
 
 /** What the runner learns about the match limit per query while it watches. */
@@ -274,6 +284,27 @@ function openWork(status: NonNullable<RunStatus>) {
   };
 }
 
+// A lost hash read would leave a paid workspace out of the learning
+// comparison, so the read is tried a few times.
+const HASH_READ_ATTEMPTS = 3;
+const HASH_RETRY_MS = 5_000;
+
+/** The workspace's criteria hash; undefined when every read failed. */
+async function readCriteriaHash(
+  driver: ConvexReacherXDriver,
+  workspace: BenchmarkWorkspace,
+  clock: Clock
+): Promise<string | null | undefined> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await driver.criteriaHash(workspace);
+    } catch {
+      if (attempt >= HASH_READ_ATTEMPTS) return undefined;
+      await clock.sleep(HASH_RETRY_MS).catch(() => undefined);
+    }
+  }
+}
+
 async function prepare(
   driver: ConvexReacherXDriver,
   plan: WorkspacePlan,
@@ -285,6 +316,7 @@ async function prepare(
       label: plan.label,
       prompt: plan.prompt,
       useCaseKey: plan.useCaseKey,
+      ...(plan.copySetupFrom && { copySetupFrom: plan.copySetupFrom }),
     });
   } catch (error) {
     // The CLI can fail after the workspace was created; never create a second one.
@@ -615,6 +647,8 @@ export async function runWorkspace(
     .linkdApiUnitsSince(workspace.createdAt)
     .catch(() => null);
   const prospects = await driver.exportCandidates(workspace);
+  const criteriaHash =
+    (await readCriteriaHash(driver, workspace, clock)) ?? null;
   return {
     label: plan.label,
     workspace,
@@ -634,6 +668,8 @@ export async function runWorkspace(
     ...(limit.refusedWorkflowId && {
       latestWorkflowId: limit.refusedWorkflowId,
     }),
+    ...(plan.copySetupFrom && { copiedSetupFrom: plan.copySetupFrom }),
+    criteriaHash,
   };
 }
 
@@ -882,8 +918,22 @@ export async function resumeWorkspace(
     .linkdApiUnitsSince(workspace.createdAt)
     .catch(() => null);
   const prospects = await driver.exportCandidates(workspace);
+  // A recorded hash is checked again: criteria read as different (or gone)
+  // clear it for good, while a read that failed every try keeps it, since
+  // that is no sign of a change. A missing hash (a record made before it
+  // existed) or a cleared one stays as it is, since a hash read now says
+  // nothing about the earlier attempt.
+  const read = held.criteriaHash
+    ? await readCriteriaHash(driver, workspace, clock)
+    : undefined;
+  const criteriaHash = !held.criteriaHash
+    ? held.criteriaHash
+    : read === undefined || read === held.criteriaHash
+      ? held.criteriaHash
+      : null;
   return {
     ...held,
+    ...(criteriaHash !== undefined && { criteriaHash }),
     endedAt,
     ending: watched.ending,
     detail: watched.detail,

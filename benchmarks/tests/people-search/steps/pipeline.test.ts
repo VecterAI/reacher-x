@@ -893,6 +893,22 @@ const sliced =
     );
   };
 
+test("a slice naming only a pair's second workspace is refused before anything is created", async (t) => {
+  const { deps, timeline } = await setup(t);
+  assert.equal((await runStep("smoke", deps)).outcome.status, "complete");
+  timeline.length = 0;
+  const slice = await runStep("pilot", {
+    ...deps,
+    readApproval: sliced(deps, { workspaces: ["w-p01-off"], cycles: 1 }),
+  });
+  assert.equal(slice.outcome.status, "halted");
+  assert.match(
+    slice.outcome.stopReason ?? "",
+    /w-p01-off copies the setup of w-p01-on, which has not run yet/
+  );
+  assert.ok(!timeline.includes("run benchmarkPeopleSearch:prepareWorkspace"));
+});
+
 test("a pilot slice runs only the first cycle of one workspace, holds it, and leaves the rest pending", async (t) => {
   const { root, deps, timeline, env, atRest } = await setup(t);
   assert.equal((await runStep("smoke", deps)).outcome.status, "complete");
