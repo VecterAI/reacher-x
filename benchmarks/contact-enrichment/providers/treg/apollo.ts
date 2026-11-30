@@ -27,7 +27,9 @@ import {
  * query string; there is no body. https://docs.apollo.io/reference/people-enrichment
  */
 export const APOLLO_POLL_MS = 10_000;
-export const APOLLO_MAX_WAIT_MS = 600_000;
+// Reveals can take well over 10 minutes (the smoke run's late ones all
+// arrived after it); polls are free, so the wait only costs time.
+export const APOLLO_MAX_WAIT_MS = 1_800_000;
 // Treg's catalog rate for one Apollo credit (27 Nov 2026).
 const APOLLO_USD_PER_CREDIT = 0.026;
 // Apollo's placeholder for an email the plan cannot unlock.

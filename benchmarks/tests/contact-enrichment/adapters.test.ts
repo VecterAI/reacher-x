@@ -1136,12 +1136,12 @@ test("a refused Apollo phone poll after the reveal was submitted waits and asks 
 test("an Apollo phone reveal still pending after the maximum wait is a timeout", async () => {
   const { outcome, sleeps } = await run("apollo", linked, "phone", [
     phoneFind({ linkedin_url: linked.linkedinUrl! }, submitted),
-    ...Array.from({ length: 59 }, (_, i) => phoneResult(i + 1, resultPending)),
+    ...Array.from({ length: 175 }, (_, i) => phoneResult(i + 1, resultPending)),
   ]);
   assert.equal(outcome.status, "timeout");
-  // The maximum wait counts each 300 ms poll too: 58 full waits, then what
-  // is left of the 600 s.
-  assert.deepEqual(sleeps, [...Array<number>(58).fill(10_000), 2_600]);
+  // The maximum wait counts each 300 ms poll too: 174 full waits, then what
+  // is left of the 1,800 s.
+  assert.deepEqual(sleeps, [...Array<number>(174).fill(10_000), 7_800]);
   assert.equal(outcome.costUsd, 0.026);
 });
 
