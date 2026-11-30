@@ -105,6 +105,26 @@ benchmarks/
       direct/                    exa.ts, firecrawl.ts, context.ts, clay.ts: called directly
       treg/                      treg.ts (calls, cost, served-by, ignored filters, its own search);
                                  apollo.ts, lusha.ts, crustdata.ts called through it
+  contact-enrichment/            Issue #171: email and phone providers on real prospects
+    cli.ts                       `pnpm benchmark:contact --dry-run`
+    setup/
+      schema.ts                  Person, anchor and lookup-outcome schemas, persona buckets
+      dataset.ts                 Frozen 120-person draw (30 per bucket, sub-types in proportion), digest
+    providers/
+      catalog.ts                 Six contenders: category, transport, eligibility, prices
+    validation/
+      email.ts                   Free checks (syntax, disposable, role, MX), verifier verdicts, work or personal
+      phone.ts                   E.164, toll-free and service numbers, line verdicts
+      grade.ts                   Each unique contact verified once, identity against the person and anchors
+    analysis/
+      metrics.ts                 Hit rate, precision, cost per hit, latency, errors, anchor wrong-person rate
+      waterfall.ts               Offline one-, two- and three-provider chains and the best of each length
+      report.ts                  Aggregate-only report, personal-data guard, Markdown
+    steps/
+      evaluate.ts                Lookups one at a time, then grading, metrics, waterfall and report
+    dryRun/
+      dryRun.ts                  The evaluation at $0 on synthetic data
+      synthetic.ts               Synthetic people, providers and verifiers
   tests/                         Offline tests with synthetic data only, mirroring the code
     setup/                       Local credentials and proposal integrity
     execution/                   Runner, Convex driver, live session, workspace runs, spend guard
@@ -113,6 +133,7 @@ benchmarks/
     judging/                     Identity, evidence, judges and human labels
     analysis/                    Measures, statistics and reports
     people-search/               setup/, run/, analysis/, steps/, dryRun/ and quick-check/
+    contact-enrichment/          Validation, metrics and waterfall, report guard and the dry run
     tools/                       Adapters against saved responses; organizations/ covers every company path
 ```
 
@@ -209,6 +230,27 @@ The harness's own model calls (the shared filter step, Clay query writing, Firec
 ## Public results and vendor previews
 
 `pnpm benchmark --publish <run-id>` publishes a step after its private report has been reviewed: `writePublicResults` writes `<runId>.md` and `.json` to `benchmarks/people-search/results/` only after the report passes a strict aggregate schema and a scan for personal fields, links and email addresses, with every label checked against the plan's prompts, categories, tools, providers and units; any finding writes nothing. `writeVendorPreview` writes one tool's rows, requests and returned results with their verdicts to `benchmarks/.local/people-search/vendor-preview/<runId>/<toolId>.{md,json}` for the 3-day preview.
+
+## Contact enrichment (#171)
+
+Which provider, or which chain of two or three, finds verified emails and phone numbers for real ReacherX prospects, at what cost. So far only `pnpm benchmark:contact --dry-run` exists: the whole evaluation on synthetic data, with no network and no spend. Live adapters, `--freeze`, the live steps and `--publish` come next.
+
+- **Dataset.** 120 people, 30 per bucket: LinkedIn B2B, LinkedIn founders, creators and candidates, X with a domain, and X handle-only. The draw is seeded and spreads each bucket's sub-types in proportion. LinkedIn URLs, X handles and domains are stored in one form, so one person under two URL forms counts once. A record that does not fit the schema, or two different people under one ID, stops the draw, which names the positions (and field), never a value. 10 to 15 anchors with contacts they confirmed in writing are kept apart and never sent to a provider; each anchor lists every email and phone they use, and a kind they list nothing for is left unjudged. The people stay in `benchmarks/.local/`; only the digest goes into the manifest.
+- **Contenders.** Renidly and Context.dev (Answers API, live web research) are called directly. Apollo, Crustdata and Sixtyfour go through treg.to, which is disclosed. Clay is called directly because it is not on treg.to (checked 27 Nov 2026), and is reported as a multi-provider waterfall. A provider that cannot take a person (for example an X-only profile without LinkedIn or a domain) reports it as not applicable, which never counts as a miss.
+- **Verification.** Provider flags are never trusted, and each unique string is checked once. Emails get free checks (syntax, disposable domain, MX, then role address), then a neutral verifier, MillionVerifier through treg.to. Phones are normalized to E.164 and toll-free, premium or shared-cost numbers are dropped, then a neutral line lookup runs (HLR Lookup and TrestleIQ through treg.to). A contact can be deliverable and still belong to someone else: for an anchor, a contact outside the ones they confirmed is a wrong-person result and never a hit. An address at neither the person's company domain nor a consumer mailbox (often a former employer) still counts, but is shown separately as "other domain", since a domain alone does not prove another person.
+- **Measures.** For each provider and kind, overall and per bucket:
+  - verified hit rate (the best contact), strict and including catch-all domains or non-mobile lines;
+  - work and personal email side by side;
+  - precision over every contact returned;
+  - cost per verified hit, latency (p50, p95) and error rate;
+  - the anchors' wrong-person rate.
+- **Waterfall.** Every ordered chain of one to three providers is replayed on the saved outputs, calling a step only when the earlier ones found nothing verified. It reports the best chain of each length by coverage over everyone, then fewest providers billed in credits, then cash cost.
+- **Report.** Totals only. A strict schema takes only approved values in its text fields, and the run ID has one fixed shape, so no name or date fits anywhere. A scan refuses personal fields, links, email addresses and phone numbers in the report or its Markdown; figures are printed with thousands separators so none reads as a phone number.
+
+Open before the live steps:
+
+- **Phone parsing.** The built-in parser reads international numbers only and knows the common service ranges (international, North American, UK, Australian, German and French). The live run must pass a `libphonenumber-js` parser (named in #171): it reads national formats and flags toll-free, premium and shared-cost numbers from the number type in every country. The parser is required, so a run cannot fall back to the built-in one by omission.
+- **Credit pricing.** Renidly, Context.dev and Clay bill in credits with no dollar rate yet. Credits are listed per provider, never added up, and never counted as free: among chains with the same coverage, one whose whole cost is in dollars ranks first. A dollar rate per credit would let the waterfall rank all chains on one scale.
 
 ## Development hooks
 
