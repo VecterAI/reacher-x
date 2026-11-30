@@ -112,6 +112,14 @@ async function getWorkspaceCapacityGate(
     };
   }
 
+  if (workspace.deletionStartedAt !== undefined) {
+    return {
+      blocked: true,
+      reason: "This workspace is being deleted.",
+      workspace,
+    };
+  }
+
   const limitState = await ctx.runQuery(
     internal.workflows.prospecting.checkProspectLimitInternal,
     { workspaceId }
@@ -167,6 +175,11 @@ export const saveMonitor = internalMutation({
     conversationSeedId: v.optional(v.id("twitterConversationSeeds")),
   },
   handler: async (ctx, args) => {
+    const workspace = await ctx.db.get(args.workspaceId);
+    if (!workspace || workspace.deletionStartedAt !== undefined) {
+      return null;
+    }
+
     // Check if monitor already exists
     const existing = await ctx.db
       .query("socialQueryMonitors")
@@ -279,6 +292,15 @@ export const resumeWorkspaceMonitorsInternal = internalMutation({
     workspaceId: v.id("workspaces"),
   },
   handler: async (ctx, args) => {
+    const workspace = await ctx.db.get(args.workspaceId);
+    if (
+      !workspace ||
+      workspace.deletionStartedAt !== undefined ||
+      workspace.prospectingWorkflowStatus !== "running"
+    ) {
+      return { resumedCount: 0 };
+    }
+
     const monitors = await ctx.db
       .query("socialQueryMonitors")
       .withIndex("by_workspace", (q) => q.eq("workspaceId", args.workspaceId))
@@ -731,15 +753,39 @@ export const createMonitorInternal = internalAction({
         }
       }
 
-      await ctx.runMutation(internal.socialapiMonitors.saveMonitor, {
-        workspaceId: args.workspaceId,
-        userId: workspace.userId,
-        monitorId: result.monitorId,
-        query: args.query,
-        refreshFrequency,
-        purpose: args.purpose,
-        conversationSeedId: args.conversationSeedId,
-      });
+      const savedMonitorId = await ctx.runMutation(
+        internal.socialapiMonitors.saveMonitor,
+        {
+          workspaceId: args.workspaceId,
+          userId: workspace.userId,
+          monitorId: result.monitorId,
+          query: args.query,
+          refreshFrequency,
+          purpose: args.purpose,
+          conversationSeedId: args.conversationSeedId,
+        }
+      );
+
+      if (!savedMonitorId) {
+        try {
+          await ctx.runAction(internal.socialapiMonitors.deleteMonitorApiCall, {
+            monitorId: result.monitorId,
+          });
+        } catch (error) {
+          socialApiMonitorsLogger.warn(
+            "Failed to delete monitor created after workspace deletion started; the cost reconciliation cron will sweep it",
+            {
+              monitorId: result.monitorId,
+              workspaceId: String(args.workspaceId),
+            },
+            error
+          );
+        }
+        return {
+          success: false,
+          error: "This workspace is being deleted.",
+        };
+      }
 
       return { success: true, monitorId: result.monitorId };
     } catch (error) {
