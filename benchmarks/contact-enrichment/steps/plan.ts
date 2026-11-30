@@ -130,9 +130,9 @@ export async function planStage(args: {
 /** The plan as text, and an approval to fill in; account IDs are key fingerprints, never keys. */
 export function renderPlan(
   plan: StagePlan,
-  accounts: Readonly<{ treg: string; renidly: string }>,
-  // The most one lookup can use: Context.dev's price for its mode, and Clay's
-  // own per-run estimate for its dearer routine.
+  accounts: Readonly<{ treg: string }>,
+  // The most one lookup can use: Renidly's dearer kind, Context.dev's price
+  // for its mode, and Clay's own per-run estimate for its dearer routine.
   perCall: Readonly<Record<(typeof METERED_PROVIDERS)[number], number>>
 ) {
   const treg = plan.rows
@@ -163,7 +163,7 @@ export function renderPlan(
         },
       ],
     },
-    credits: [{ accountId: accounts.renidly, maxCredits: credits("renidly") }],
+    credits: [],
     metered: METERED_PROVIDERS.filter((id) =>
       plan.rows.some((row) => row.providerId === id)
     ).map((providerId) => ({
@@ -190,6 +190,7 @@ export function renderPlan(
     `| Verifiers (Treg, up to ${CHECKS_PER_FOUND} checks per lookup) | - | - | $${plan.verifierWorstUsd.toFixed(2)} | - |`,
     "",
     `Treg worst case: $${treg.toFixed(2)}.`,
+    "Renidly, Context.dev and Clay are limited by the credits their answers report, not their balances.",
     "Clay's row uses Clay's own estimate per run; its live credits are measured from the balance, and its runs also use action executions, a separate Clay budget not counted here.",
     `To approve, save this as ${approvalPath(plan.stage)} with the limits you accept:`,
     "",

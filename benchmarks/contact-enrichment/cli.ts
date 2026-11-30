@@ -7,7 +7,7 @@ import { keyFingerprint } from "../core/execution/spend";
 import { systemClock } from "../core/execution/workspaceRun";
 import { readBenchmarkEnvironment } from "../core/setup/env";
 import type { JsonValue } from "../core/setup/manifest";
-import { renidlyAccount, tregAccount } from "../core/steps/balances";
+import { tregAccount } from "../core/steps/balances";
 import { dryRun } from "./dryRun/dryRun";
 import { providerById } from "./providers/catalog";
 import { liveLookup } from "./providers/live";
@@ -177,11 +177,9 @@ async function plan(root: string, stage: ContactStage) {
   console.info(
     renderPlan(
       result,
+      { treg: `treg:${keyFingerprint(need("TREG_TOKEN"))}` },
       {
-        treg: `treg:${keyFingerprint(need("TREG_TOKEN"))}`,
-        renidly: `renidly:${keyFingerprint(need("LINKDAPI_API_KEY"))}`,
-      },
-      {
+        renidly: frozenCreditsPerLookup(frozen, "renidly"),
         context: contextModeOf(environment) === "fast" ? 10 : 100,
         clay: frozenCreditsPerLookup(frozen, "clay"),
       }
@@ -228,10 +226,6 @@ async function live(root: string, stage: ContactStage) {
     );
   });
   const treg = tregAccount(need("TREG_TOKEN"), balances);
-  const usesRenidly = approval.providers.includes("renidly");
-  const renidly = usesRenidly
-    ? renidlyAccount(need("LINKDAPI_API_KEY"), balances)
-    : null;
   const controller = new AbortController();
   const stop = () => {
     if (!controller.signal.aborted)
@@ -264,17 +258,10 @@ async function live(root: string, stage: ContactStage) {
           },
         }),
         verifiers: liveVerifiers({ transport, secrets }),
-        budget: stageBudget(
-          store,
-          stage,
-          approval,
-          renidly ? [treg, renidly] : [treg]
-        ),
-        accountsOf: (id) => {
-          const spec = providerById(id);
-          if (spec.transport === "treg") return [treg.accountId];
-          return id === "renidly" && renidly ? [renidly.accountId] : [];
-        },
+        budget: stageBudget(store, stage, approval, [treg]),
+        // Only Treg is read as a balance; credit providers are metered.
+        accountsOf: (id) =>
+          providerById(id).transport === "treg" ? [treg.accountId] : [],
         verifierAccounts: [treg.accountId],
         variantOf: variantOf(environment),
         signal: controller.signal,

@@ -48,12 +48,13 @@ import { evaluate } from "./evaluate";
  * reused by every later stage. A unit that started but never finished is held
  * for review and never repeated, since it may have been billed. Spend is
  * checked before each paid call against the stage's approval file; providers
- * billed in credits with no balance to read (Context.dev, Clay) are metered
- * from the credits their own answers report.
+ * billed in credits (Renidly, Context.dev, Clay) are metered from the credits
+ * their own answers report, never a balance: Renidly's key is shared, so its
+ * balance moves with other use.
  */
 
 // Providers whose credits are counted from their answers, not a balance.
-export const METERED_PROVIDERS = ["context", "clay"] as const;
+export const METERED_PROVIDERS = ["renidly", "context", "clay"] as const;
 type MeteredProvider = (typeof METERED_PROVIDERS)[number];
 const isMetered = (id: string): id is MeteredProvider =>
   (METERED_PROVIDERS as readonly string[]).includes(id);
@@ -70,7 +71,7 @@ export const contactApprovalSchema = z.strictObject({
       (ids) => new Set(ids).size === ids.length,
       "A provider is listed twice."
     ),
-  // USD per cash account (Treg), credits per balance account (Renidly).
+  // USD per cash account (Treg), credits per balance account (none today).
   spend: stepSpendApprovalSchema,
   credits: z.array(
     z.strictObject({

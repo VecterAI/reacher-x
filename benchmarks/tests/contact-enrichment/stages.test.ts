@@ -234,6 +234,7 @@ async function liveFixture() {
     },
     credits: [],
     metered: [
+      { providerId: "renidly", maxCredits: 1_000, perCall: 5 },
       { providerId: "context", maxCredits: 100_000, perCall: 100 },
       { providerId: "clay", maxCredits: 1_000, perCall: 5 },
     ],
@@ -361,6 +362,14 @@ test("a live stage stops cleanly on its budget, holds a unit that failed mid-cal
         ),
         /gives it no metered credit limit/
       );
+      await assert.rejects(
+        runLiveStage(
+          deps({
+            approval: { ...approval, providers: ["renidly"], metered: [] },
+          })
+        ),
+        /gives it no metered credit limit/
+      );
     });
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -383,6 +392,38 @@ test("a stop asked for while the budget is read prevents the call", async () => 
       // Nothing was started, so nothing is held.
       const again = await runLiveStage(deps());
       assert.equal(again.stopped, null);
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Renidly is limited by the credits its answers report, never by a balance", async () => {
+  const { root, store, calls, approval, deps } = await liveFixture();
+  try {
+    await store.withLock(async () => {
+      // 12 credits at 5 a lookup: room for two, not a third.
+      const result = await runLiveStage(
+        deps({
+          approval: {
+            ...approval,
+            providers: ["renidly"],
+            metered: [{ providerId: "renidly", maxCredits: 12, perCall: 5 }],
+          },
+          lookup: async (spec, person, kind) => {
+            calls.push(`${spec.id}|${kind}|${person.id}`);
+            return {
+              ...(await syntheticLookup(spec, person, kind)),
+              credits: 5,
+            };
+          },
+        })
+      );
+      assert.match(
+        result.stopped ?? "",
+        /renidly reached its approved credits/
+      );
+      assert.equal(calls.length, 2);
     });
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -502,8 +543,12 @@ test("a metered stage approved at exactly its plan's total runs every lookup, ke
         (() => {
           const text = renderPlan(
             plan,
-            { treg: "treg:synthetic", renidly: "renidly:synthetic" },
-            { context: 100, clay: frozenCreditsPerLookup(frozen, "clay") }
+            { treg: "treg:synthetic" },
+            {
+              renidly: 5,
+              context: 100,
+              clay: frozenCreditsPerLookup(frozen, "clay"),
+            }
           );
           return text.slice(text.indexOf("{"));
         })()
@@ -565,8 +610,8 @@ test("a stage plan counts only lookups still to run, prices them at the frozen w
       const pilot = await plan("pilot");
       const text = renderPlan(
         pilot,
-        { treg: "treg:synthetic", renidly: "renidly:synthetic" },
-        { context: 100, clay: 1 }
+        { treg: "treg:synthetic" },
+        { renidly: 5, context: 100, clay: 1 }
       );
       assert.match(text, /Stage pilot: 100 people/);
       assert.match(text, /\| Apollo \|[^\n]*\| 0 \|\n/);
@@ -599,8 +644,12 @@ test("a stage plan counts only lookups still to run, prices them at the frozen w
           ],
           verifierWorstUsd: 0,
         },
-        { treg: "treg:synthetic", renidly: "renidly:synthetic" },
-        { context: 100, clay: frozenCreditsPerLookup(frozen, "clay") }
+        { treg: "treg:synthetic" },
+        {
+          renidly: 5,
+          context: 100,
+          clay: frozenCreditsPerLookup(frozen, "clay"),
+        }
       );
       const clayMeter = JSON.parse(clayText.slice(clayText.indexOf("{")))
         .metered[0];
