@@ -449,10 +449,12 @@ test("an approval can limit a provider to some kinds: the rest are never run, pl
       const markdown = result.markdown!;
       const phoneSection = markdown.slice(
         markdown.indexOf("## Phone"),
-        markdown.indexOf("## Waterfall")
+        markdown.indexOf("## By seed")
       );
       assert.match(markdown, /\| Clay \|/);
       assert.doesNotMatch(phoneSection, /\| (Clay|Crustdata) \|/);
+      // Nor a phone row in the by-seed table.
+      assert.doesNotMatch(markdown, /\| (Clay|Crustdata) \| phone \|/);
 
       await assert.rejects(
         runLiveStage(
