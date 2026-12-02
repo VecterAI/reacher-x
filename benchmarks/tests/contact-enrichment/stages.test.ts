@@ -503,7 +503,7 @@ test("Renidly is limited by the credits its answers report, never by a balance",
 });
 
 test("metered credits keep room for the next call, charge unknown credits at the most a call uses, and a refused-unsent call runs again later", async () => {
-  const { root, store, calls, approval, deps } = await liveFixture();
+  const { root, store, frozen, calls, approval, deps } = await liveFixture();
   const contextOnly = (maxCredits: number, perCall = 100) => ({
     ...approval,
     providers: ["context"],
@@ -545,6 +545,30 @@ test("metered credits keep room for the next call, charge unknown credits at the
       );
       assert.match(refused.stopped ?? "", /refused before it was sent/);
       assert.match(refused.stopped ?? "", /Nothing was billed/);
+      // The plan costs the refused call as one to run, not a held one, and
+      // the stage's limit counts the 200 credits it already used.
+      const replan = await planStage({
+        store,
+        frozen,
+        stage: "smoke",
+        providers: ["context"],
+        contextMode: "ultra",
+        variantOf: () => "",
+      });
+      const row = replan.rows[0]!;
+      assert.equal(row.heldLookups, 0);
+      assert.equal(row.usedCredits, 200);
+      const replanText = renderPlan(
+        replan,
+        { treg: "treg:synthetic" },
+        { renidly: 5, context: 100, clay: 1 }
+      );
+      assert.equal(
+        JSON.parse(replanText.slice(replanText.indexOf("{"))).metered[0]
+          .maxCredits,
+        row.worstCredits + 200
+      );
+      assert.match(replanText, /already used 200 credits in this stage/);
       const resumed = await runLiveStage(
         deps({ approval: contextOnly(10_000) })
       );
@@ -712,6 +736,7 @@ test("a stage plan counts only lookups still to run, prices them at the frozen w
               heldLookups: 0,
               worstUsd: 0,
               worstCredits: 3 * 1.1 + 5 * 10.3,
+              usedCredits: 0,
             },
           ],
           verifierWorstUsd: 0,

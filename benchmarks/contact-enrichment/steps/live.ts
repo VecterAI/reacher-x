@@ -243,6 +243,21 @@ const unsentSchema = z.strictObject({
  * attempt failed unbilled (VerifierUnsent), is held with a receipt saying so
  * and runs again on the next attempt; the stage stops meanwhile.
  */
+/**
+ * The receipt of a call refused unsent, which runs again on the next attempt;
+ * null for any other checkpoint (a held one stays held).
+ */
+export async function unsentReceipt(
+  store: FileCheckpointStore,
+  existing: Awaited<ReturnType<FileCheckpointStore["read"]>>
+) {
+  return existing?.status === "needs-review" &&
+    existing.receipt !== null &&
+    unsentSchema.safeParse(await store.readArtifact(existing.receipt)).success
+    ? existing.receipt
+    : null;
+}
+
 async function runUnit<T extends z.ZodType>(
   store: FileCheckpointStore,
   args: UnitArgs<T>
@@ -254,12 +269,7 @@ async function runUnit<T extends z.ZodType>(
       ran: false,
     };
   const now = () => new Date().toISOString();
-  const unsent =
-    existing?.status === "needs-review" &&
-    existing.receipt !== null &&
-    unsentSchema.safeParse(await store.readArtifact(existing.receipt)).success
-      ? existing.receipt
-      : null;
+  const unsent = await unsentReceipt(store, existing);
   if (existing?.status === "needs-review" && !unsent) return { held: true };
   if (existing?.status === "started") {
     await store.write({
@@ -402,6 +412,25 @@ const ledgerSchema = z.record(
 );
 
 /**
+ * A stage's metered credits by unit, written before the unit completes, so a
+ * resumed stage counts them and a lookup reused from an earlier stage is
+ * never charged to this one.
+ */
+export async function readStageLedger(
+  store: FileCheckpointStore,
+  stage: ContactStage
+) {
+  const path = store.runFile(`metered-${stage}.json`);
+  const saved = await store.readPrivate(path);
+  const ledger = saved === null ? {} : ledgerSchema.parse(JSON.parse(saved));
+  const used = (providerId: string) =>
+    Object.values(ledger)
+      .filter((entry) => entry.providerId === providerId)
+      .reduce((sum, entry) => sum + entry.credits, 0);
+  return { path, ledger, used };
+}
+
+/**
  * One stage: the lookups of its people that have not run yet, then grading
  * and the aggregate report. Stops cleanly, with no report, when a budget is
  * reached, the run is interrupted, or a unit is held for review.
@@ -431,17 +460,11 @@ export async function runLiveStage(
       throw new BudgetStop(
         `The approval runs ${spec.id} but gives it no metered credit limit.`
       );
-  // This stage's metered credits by unit, written before the unit completes,
-  // so a resumed stage counts them and a lookup reused from an earlier stage
-  // is never charged to this one.
-  const ledgerPath = store.runFile(`metered-${deps.stage}.json`);
-  const savedLedger = await store.readPrivate(ledgerPath);
-  const ledger =
-    savedLedger === null ? {} : ledgerSchema.parse(JSON.parse(savedLedger));
-  const used = (providerId: string) =>
-    Object.values(ledger)
-      .filter((entry) => entry.providerId === providerId)
-      .reduce((sum, entry) => sum + entry.credits, 0);
+  const {
+    path: ledgerPath,
+    ledger,
+    used,
+  } = await readStageLedger(store, deps.stage);
 
   const stop = (message: string, held = 0): LiveStepResult => ({
     report: null,

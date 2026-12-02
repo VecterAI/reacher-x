@@ -17,6 +17,8 @@ import {
   frozenCreditsPerKind,
   frozenPricing,
   lookupUnitId,
+  readStageLedger,
+  unsentReceipt,
   verifyUnitId,
   type ContactApproval,
 } from "./live";
@@ -41,6 +43,9 @@ export type PlanRow = Readonly<{
   heldLookups: number;
   worstUsd: number;
   worstCredits: number;
+  // Metered credits this stage already used; its approval limit counts them,
+  // since a resumed stage does.
+  usedCredits: number;
 }>;
 
 export type StagePlan = Readonly<{
@@ -79,6 +84,7 @@ export async function planStage(args: {
   let emails = 0;
   let phones = 0;
   const rows: PlanRow[] = [];
+  const ledger = await readStageLedger(args.store, args.stage);
   for (const id of args.providers) {
     const spec = withKinds(providerById(id), args.kinds?.[id]);
     // Prices as they stood at the freeze, never today's catalog.
@@ -107,7 +113,12 @@ export async function planStage(args: {
           }
           continue;
         }
-        if (done?.status === "needs-review" || done?.status === "started") {
+        // A call refused unsent runs again, so it is costed like a new one.
+        const unsent = await unsentReceipt(args.store, done);
+        if (
+          !unsent &&
+          (done?.status === "needs-review" || done?.status === "started")
+        ) {
           held += 1;
           continue;
         }
@@ -127,6 +138,7 @@ export async function planStage(args: {
       heldLookups: held,
       worstUsd: usd,
       worstCredits: credits,
+      usedCredits: ledger.used(id),
     });
   }
   return {
@@ -153,15 +165,13 @@ export function renderPlan(
     .filter((row) => providerById(row.providerId).transport === "treg")
     .reduce((sum, row) => sum + row.worstUsd, plan.verifierWorstUsd);
   // Rounded up to two decimals, never below the estimate.
-  const credits = (id: string) =>
-    Math.max(
-      0,
-      Math.ceil(
-        (plan.rows.find((row) => row.providerId === id)?.worstCredits ?? 0) *
-          100 -
-          1e-9
-      ) / 100
-    );
+  const roundUp = (value: number) =>
+    Math.max(0, Math.ceil(value * 100 - 1e-9) / 100);
+  const rowOf = (id: string) => plan.rows.find((row) => row.providerId === id);
+  const credits = (id: string) => roundUp(rowOf(id)?.worstCredits ?? 0);
+  // The stage's limit is cumulative: what it used plus what is left to run.
+  const limit = (id: string) =>
+    roundUp((rowOf(id)?.worstCredits ?? 0) + (rowOf(id)?.usedCredits ?? 0));
   const approval: ContactApproval = {
     approvalReference: `<who approved, where>`,
     approvedAt: "<ISO time>",
@@ -183,7 +193,7 @@ export function renderPlan(
       plan.rows.some((row) => row.providerId === id)
     ).map((providerId) => ({
       providerId,
-      maxCredits: credits(providerId),
+      maxCredits: limit(providerId),
       perCall: perCall[providerId],
     })),
   };
@@ -196,14 +206,19 @@ export function renderPlan(
       (row) =>
         `| ${providerById(row.providerId).label} | ${row.pendingLookups} | ${row.heldLookups} | $${row.worstUsd.toFixed(2)} | ${credits(row.providerId).toLocaleString("en-US")} |`
     ),
+    `| Verifiers (Treg, up to ${CHECKS_PER_FOUND} checks per lookup) | - | - | $${plan.verifierWorstUsd.toFixed(2)} | - |`,
+    "",
     ...(plan.rows.some((row) => row.heldLookups)
       ? [
-          "",
           "The stage stops at the first held lookup until it is resolved (see Held units in the README).",
         ]
       : []),
-    `| Verifiers (Treg, up to ${CHECKS_PER_FOUND} checks per lookup) | - | - | $${plan.verifierWorstUsd.toFixed(2)} | - |`,
-    "",
+    ...plan.rows
+      .filter((row) => row.usedCredits > 0)
+      .map(
+        (row) =>
+          `${providerById(row.providerId).label} already used ${roundUp(row.usedCredits).toLocaleString("en-US")} credits in this stage; its limit below counts them.`
+      ),
     `Treg worst case: $${treg.toFixed(2)}.`,
     ...(plan.kinds
       ? [
