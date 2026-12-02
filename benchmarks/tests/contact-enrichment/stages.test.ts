@@ -582,6 +582,45 @@ test("metered credits keep room for the next call, charge unknown credits at the
   }
 });
 
+test("a metered lookup cut off by a stop request is held with its room still counted", async () => {
+  const { root, store, calls, approval, deps } = await liveFixture();
+  try {
+    await store.withLock(async () => {
+      const controller = new AbortController();
+      const result = await runLiveStage(
+        deps({
+          signal: controller.signal,
+          approval: {
+            ...approval,
+            providers: ["context"],
+            metered: [
+              { providerId: "context", maxCredits: 10_000, perCall: 10 },
+            ],
+          },
+          lookup: async (spec, person, kind) => {
+            calls.push(`${spec.id}|${kind}|${person.id}`);
+            // The stop lands while the provider is still answering.
+            controller.abort();
+            throw new Error("aborted mid-wait");
+          },
+        })
+      );
+      assert.equal(calls.length, 1);
+      assert.equal(result.held, 1);
+      assert.match(result.stopped ?? "", /held for review/);
+      const { ledger, used } = await readStageLedger(store, "smoke");
+      // It may have been billed, so its room stays counted for the stage.
+      assert.equal(used("context"), 10);
+      assert.deepEqual(
+        Object.values(ledger).map((entry) => entry.reserved),
+        [true]
+      );
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("a call that uses more credits than its room stops the stage after recording them", async () => {
   const { root, store, calls, approval, deps } = await liveFixture();
   try {

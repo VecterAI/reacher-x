@@ -226,6 +226,8 @@ type UnitArgs<T extends z.ZodType> = Readonly<{
   // Runs once the answer is in, before the unit is marked completed, so what
   // it records (credits used) survives a crash between the two.
   afterCall?: (value: z.infer<T>) => Promise<void>;
+  // Runs once the provider's refusal is recorded as unsent (nothing billed).
+  onUnsent?: () => Promise<void>;
 }>;
 
 const unsentSchema = z.strictObject({
@@ -316,6 +318,7 @@ async function runUnit<T extends z.ZodType>(
         receipt,
         updatedAt: at,
       });
+      await args.onUnsent?.();
       throw new BudgetStop(
         `${error.message} Nothing was billed; run the same command later to continue.`
       );
@@ -408,13 +411,17 @@ const ledgerSchema = z.record(
   z.strictObject({
     providerId: z.string(),
     credits: z.number().nonnegative(),
+    // Held before the call; replaced by its credits once it finishes, and
+    // kept for a call that never finished, since it may have been billed.
+    reserved: z.literal(true).optional(),
   })
 );
 
 /**
- * A stage's metered credits by unit, written before the unit completes, so a
- * resumed stage counts them and a lookup reused from an earlier stage is
- * never charged to this one.
+ * A stage's metered credits by unit: reserved before each call and settled
+ * before the unit completes, so a resumed stage counts them, a call cut off
+ * mid-way stays counted, and a lookup reused from an earlier stage is never
+ * charged to this one.
  */
 export async function readStageLedger(
   store: FileCheckpointStore,
@@ -507,10 +514,12 @@ export async function runLiveStage(
             beforeCall: async () => {
               if (deps.signal?.aborted)
                 throw new BudgetStop("Stopped on request.");
-              // Room for the most this call can use.
+              // Room for the most this call can use. A reservation left by
+              // this unit's own earlier unsent attempt is replaced, not added.
               if (
                 meter &&
-                used(spec.id) + room > meter.maxCredits + CREDIT_EPSILON
+                used(spec.id) - (ledger[unitId]?.credits ?? 0) + room >
+                  meter.maxCredits + CREDIT_EPSILON
               )
                 throw new BudgetStop(
                   `${spec.id} reached its approved credits for this stage.`
@@ -519,6 +528,15 @@ export async function runLiveStage(
               // A stop asked for while the balance was read wins.
               if (deps.signal?.aborted)
                 throw new BudgetStop("Stopped on request.");
+              if (!meter) return;
+              // Reserved before the call goes out: a call cut off mid-way
+              // (a stop, a crash) is held with its room still counted.
+              ledger[unitId] = {
+                providerId: spec.id,
+                credits: room,
+                reserved: true,
+              };
+              await store.writePrivate(ledgerPath, JSON.stringify(ledger));
             },
             afterCall: async (outcome) => {
               if (!meter) return;
@@ -527,6 +545,12 @@ export async function runLiveStage(
                 providerId: spec.id,
                 credits: outcome.credits ?? room,
               };
+              await store.writePrivate(ledgerPath, JSON.stringify(ledger));
+            },
+            onUnsent: async () => {
+              if (!meter) return;
+              // Refused unsent: nothing was billed, so nothing stays reserved.
+              delete ledger[unitId];
               await store.writePrivate(ledgerPath, JSON.stringify(ledger));
             },
           });
