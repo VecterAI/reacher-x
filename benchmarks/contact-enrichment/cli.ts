@@ -268,7 +268,7 @@ async function live(root: string, stage: ContactStage) {
   const stop = () => {
     if (!controller.signal.aborted)
       console.error(
-        "Stopping after the current call. Run the same command again to continue."
+        "Stopping after the current call; a lookup still waiting on its provider is held for review. Run the same command again to continue."
       );
     controller.abort();
   };
@@ -286,6 +286,7 @@ async function live(root: string, stage: ContactStage) {
           balances,
           secrets,
           clock: systemClock,
+          signal: controller.signal,
           contextMode: contextModeOf(environment),
           clay: clayRoutines && {
             ...clayRoutines,

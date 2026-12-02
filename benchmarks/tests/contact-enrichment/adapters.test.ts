@@ -1057,6 +1057,23 @@ const submitted = {
   },
 };
 
+test("a stop request ends an Apollo reveal's wait instead of polling on", async () => {
+  const controller = new AbortController();
+  controller.abort();
+  // The submitted reveal may be billed, so the lookup throws (its unit is
+  // held for review) rather than settling as a timeout.
+  await assert.rejects(
+    run(
+      "apollo",
+      linked,
+      "phone",
+      [phoneFind({ linkedin_url: linked.linkedinUrl! }, submitted)],
+      { signal: controller.signal }
+    ),
+    { name: "AbortError" }
+  );
+});
+
 test("Apollo phone polls a pending reveal to success, ranks mobiles first and sums Treg's cost", async () => {
   const { outcome, sleeps } = await run("apollo", linked, "phone", [
     phoneFind({ linkedin_url: linked.linkedinUrl! }, submitted),

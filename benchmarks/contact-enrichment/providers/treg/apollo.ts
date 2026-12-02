@@ -115,6 +115,7 @@ async function findPhone(context: LookupContext) {
       waitMs: wait,
       maxWaitMs: APOLLO_MAX_WAIT_MS,
       timeout: "The Apollo phone reveal did not settle.",
+      signal: deps.signal,
     });
     const exchange = await context.treg({
       step: `apollo:phone:result#${poll}`,

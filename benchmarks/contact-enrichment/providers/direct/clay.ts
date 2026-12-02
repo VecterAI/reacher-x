@@ -171,6 +171,7 @@ async function runRoutine(
       waitMs: wait,
       maxWaitMs: CLAY_MAX_WAIT_MS,
       timeout: "The Clay run did not finish in time.",
+      signal: deps.signal,
     });
     const exchange = await context.send({
       step: `clay:${kind}:results#${poll}`,

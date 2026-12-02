@@ -19,6 +19,9 @@ export type LiveLookupDeps = Readonly<{
   balances: Transport;
   secrets: Readonly<Record<string, string>>;
   clock: Clock;
+  // A stop request ends a poll wait (an Apollo reveal, a Clay run); the
+  // lookup then throws and its unit is held for review, since it may be billed.
+  signal?: AbortSignal;
   contextMode: "ultra" | "fast";
   // Clay runs only through Routines set up in the Clay app; null leaves
   // Clay out (a Clay lookup then throws a config error). A kind the
@@ -98,11 +101,13 @@ export async function waitToPoll(
     waitMs: number;
     maxWaitMs: number;
     timeout: string;
+    signal?: AbortSignal;
   }>
 ) {
+  args.signal?.throwIfAborted();
   const waited = clock.now() - args.since;
   if (waited >= args.maxWaitMs) throw new LookupStop("timeout", args.timeout);
-  await clock.sleep(Math.min(args.waitMs, args.maxWaitMs - waited));
+  await clock.sleep(Math.min(args.waitMs, args.maxWaitMs - waited), args.signal);
 }
 
 /**

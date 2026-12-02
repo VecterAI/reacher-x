@@ -518,6 +518,12 @@ export async function runLiveStage(
         }
   } catch (error) {
     if (error instanceof BudgetStop) return stop(error.message);
+    // A stop that ended a lookup's poll wait: runUnit held that unit.
+    if (deps.signal?.aborted)
+      return stop(
+        "Stopped on request while a lookup waited; it is held for review.",
+        1
+      );
     throw error;
   }
 
