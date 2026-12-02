@@ -21,11 +21,12 @@ export type LiveLookupDeps = Readonly<{
   clock: Clock;
   contextMode: "ultra" | "fast";
   // Clay runs only through Routines set up in the Clay app; null leaves
-  // Clay out (a Clay lookup then throws a config error). `creditsPerRun` is
+  // Clay out (a Clay lookup then throws a config error). A kind the
+  // approval does not run for Clay may have no routine. `creditsPerRun` is
   // Clay's estimate per run of each routine, at the frozen prices.
   clay: Readonly<{
-    emailRoutineId: string;
-    phoneRoutineId: string;
+    emailRoutineId?: string;
+    phoneRoutineId?: string;
     creditsPerRun: Readonly<Record<ContactKind, number>>;
   }> | null;
 }>;

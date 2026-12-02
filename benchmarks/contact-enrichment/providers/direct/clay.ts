@@ -83,6 +83,8 @@ export async function clayLookup(
     );
   const routineId =
     kind === "email" ? clay.emailRoutineId : clay.phoneRoutineId;
+  if (!routineId)
+    throw new Error(`Clay has no ${kind} routine: set its routine ID.`);
   const auth = { "clay-api-key": requireSecret(deps.secrets, KEY) };
 
   return runLookup(

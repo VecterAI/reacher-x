@@ -155,15 +155,20 @@ const providerKindsOf = (environment: Record<string, string | undefined>) => {
 const contextModeOf = (environment: Record<string, string | undefined>) =>
   environment.CONTACT_CONTEXT_MODE === "fast" ? "fast" : "ultra";
 
-/** Clay's two routines, when both are set. */
-const clayRoutinesOf = (environment: Record<string, string | undefined>) =>
-  environment.CLAY_EMAIL_ROUTINE_ID?.trim() &&
-  environment.CLAY_PHONE_ROUTINE_ID?.trim()
-    ? {
-        emailRoutineId: environment.CLAY_EMAIL_ROUTINE_ID.trim(),
-        phoneRoutineId: environment.CLAY_PHONE_ROUTINE_ID.trim(),
-      }
+/** Clay's routines that are set; null when neither is. */
+const clayRoutinesOf = (environment: Record<string, string | undefined>) => {
+  const emailRoutineId = environment.CLAY_EMAIL_ROUTINE_ID?.trim() || undefined;
+  const phoneRoutineId = environment.CLAY_PHONE_ROUTINE_ID?.trim() || undefined;
+  return emailRoutineId || phoneRoutineId
+    ? { emailRoutineId, phoneRoutineId }
     : null;
+};
+
+// The environment variable that holds each kind's Clay routine.
+const CLAY_ROUTINE_ENV: Readonly<Record<ContactKind, string>> = {
+  email: "CLAY_EMAIL_ROUTINE_ID",
+  phone: "CLAY_PHONE_ROUTINE_ID",
+};
 
 /** How each provider is asked, so a lookup is reused only for the same question. */
 const variantOf =
@@ -171,7 +176,7 @@ const variantOf =
     if (id === "context") return `mode:${contextModeOf(environment)}`;
     const clay = clayRoutinesOf(environment);
     if (id === "clay" && clay)
-      return `routines:${clay.emailRoutineId}:${clay.phoneRoutineId}`;
+      return `routines:${clay.emailRoutineId ?? ""}:${clay.phoneRoutineId ?? ""}`;
     return "";
   };
 
@@ -228,10 +233,16 @@ async function live(root: string, stage: ContactStage) {
     );
   const approval = contactApprovalSchema.parse(JSON.parse(approvalText));
   const clayRoutines = clayRoutinesOf(environment);
-  if (approval.providers.includes("clay") && !clayRoutines)
-    throw new Error(
-      "The approval runs Clay but CLAY_EMAIL_ROUTINE_ID and CLAY_PHONE_ROUTINE_ID are not set. Leave Clay out or set its routines."
-    );
+  // Clay needs a routine for each kind the approval runs it for, and only those.
+  if (approval.providers.includes("clay")) {
+    const missing = (approval.kinds?.clay ?? CONTACT_KINDS)
+      .filter((kind) => !clayRoutines?.[`${kind}RoutineId`])
+      .map((kind) => CLAY_ROUTINE_ENV[kind]);
+    if (missing.length)
+      throw new Error(
+        `The approval runs Clay but ${missing.join(" and ")} ${missing.length > 1 ? "are" : "is"} not set. Leave Clay out, limit its kinds or set its routines.`
+      );
+  }
   // Every key the stage needs, before anything starts: a key missing mid-run
   // would hold a unit for review.
   for (const id of approval.providers) need(KEY_OF[id]!);
