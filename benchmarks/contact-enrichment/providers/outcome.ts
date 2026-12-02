@@ -107,7 +107,10 @@ export async function waitToPoll(
   args.signal?.throwIfAborted();
   const waited = clock.now() - args.since;
   if (waited >= args.maxWaitMs) throw new LookupStop("timeout", args.timeout);
-  await clock.sleep(Math.min(args.waitMs, args.maxWaitMs - waited), args.signal);
+  await clock.sleep(
+    Math.min(args.waitMs, args.maxWaitMs - waited),
+    args.signal
+  );
 }
 
 /**

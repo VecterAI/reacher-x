@@ -610,7 +610,10 @@ test("a call that uses more credits than its room stops the stage after recordin
         result.stopped ?? "",
         /context used 100 credits on one call, more than the 10 reserved/
       );
-      assert.equal((await readStageLedger(store, "smoke")).used("context"), 100);
+      assert.equal(
+        (await readStageLedger(store, "smoke")).used("context"),
+        100
+      );
     });
   } finally {
     await rm(root, { recursive: true, force: true });
