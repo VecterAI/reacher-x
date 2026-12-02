@@ -14,6 +14,7 @@ import { NotSent } from "../../contact-enrichment/providers/outcome";
 import { VerifierUnsent } from "../../contact-enrichment/validation/live";
 import {
   lookupRunId,
+  readStageLedger,
   reportRunId,
   runLiveStage,
   type ContactApproval,
@@ -236,7 +237,8 @@ async function liveFixture() {
     metered: [
       { providerId: "renidly", maxCredits: 1_000, perCall: 5 },
       { providerId: "context", maxCredits: 100_000, perCall: 100 },
-      { providerId: "clay", maxCredits: 1_000, perCall: 5 },
+      // Clay's dearer routine at the frozen prices, as the plan sets it.
+      { providerId: "clay", maxCredits: 1_000, perCall: 10.3 },
     ],
   };
   const deps = (overrides: Partial<LiveStepDeps> = {}): LiveStepDeps => ({
@@ -574,6 +576,41 @@ test("metered credits keep room for the next call, charge unknown credits at the
       );
       assert.equal(resumed.stopped, null);
       assert.ok(resumed.report);
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a call that uses more credits than its room stops the stage after recording them", async () => {
+  const { root, store, calls, approval, deps } = await liveFixture();
+  try {
+    await store.withLock(async () => {
+      // Fast mode's room is 10; a call billed at the ultra price overruns it.
+      const result = await runLiveStage(
+        deps({
+          approval: {
+            ...approval,
+            providers: ["context"],
+            metered: [
+              { providerId: "context", maxCredits: 10_000, perCall: 10 },
+            ],
+          },
+          lookup: async (spec, person, kind) => {
+            calls.push(`${spec.id}|${kind}|${person.id}`);
+            return {
+              ...(await syntheticLookup(spec, person, kind)),
+              credits: 100,
+            };
+          },
+        })
+      );
+      assert.equal(calls.length, 1);
+      assert.match(
+        result.stopped ?? "",
+        /context used 100 credits on one call, more than the 10 reserved/
+      );
+      assert.equal((await readStageLedger(store, "smoke")).used("context"), 100);
     });
   } finally {
     await rm(root, { recursive: true, force: true });

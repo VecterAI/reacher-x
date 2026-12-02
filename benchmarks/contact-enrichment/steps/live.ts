@@ -538,6 +538,14 @@ export async function runLiveStage(
               1
             );
           outcomes.push(result.value);
+          // A call that used more than its room means the price is not the
+          // one approved. Its credits are recorded as reported; the stage
+          // stops rather than run on reservations that are too small.
+          const charged = result.value.credits ?? 0;
+          if (meter && result.ran && charged > room + CREDIT_EPSILON)
+            return stop(
+              `${spec.id} used ${charged} credits on one call, more than the ${room} reserved for it. Check its price and the approval before continuing.`
+            );
         }
   } catch (error) {
     if (error instanceof BudgetStop) return stop(error.message);
