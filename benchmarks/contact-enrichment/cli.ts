@@ -218,7 +218,12 @@ async function plan(root: string, stage: ContactStage) {
       { treg: `treg:${keyFingerprint(need("TREG_TOKEN"))}` },
       {
         renidly: frozenCreditsPerLookup(frozen, "renidly", kinds?.renidly),
-        context: contextModeOf(environment) === "fast" ? 10 : 100,
+        context: frozenCreditsPerLookup(
+          frozen,
+          "context",
+          kinds?.context,
+          contextModeOf(environment)
+        ),
         clay: frozenCreditsPerLookup(frozen, "clay", kinds?.clay),
       }
     )
@@ -308,6 +313,7 @@ async function live(root: string, stage: ContactStage) {
         accountsOf: (id) =>
           providerById(id).transport === "treg" ? [treg.accountId] : [],
         verifierAccounts: [treg.accountId],
+        contextMode: contextModeOf(environment),
         variantOf: variantOf(environment),
         signal: controller.signal,
       })

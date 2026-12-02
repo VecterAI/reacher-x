@@ -253,6 +253,7 @@ async function liveFixture() {
     verifiers: syntheticVerifiers,
     budget: { check: async (ids) => void checks.push([...ids]) },
     accountsOf: (id) => (id === "renidly" ? [] : ["treg:synthetic"]),
+    contextMode: "ultra",
     variantOf: () => "",
     verifierAccounts: ["treg:synthetic"],
     ...overrides,
@@ -592,6 +593,7 @@ test("a metered lookup cut off by a stop request is held with its room still cou
       const result = await runLiveStage(
         deps({
           signal: controller.signal,
+          contextMode: "fast",
           approval: {
             ...approval,
             providers: ["context"],
@@ -623,6 +625,55 @@ test("a metered lookup cut off by a stop request is held with its room still cou
   }
 });
 
+test("an approval whose perCall is below a lookup's price is refused before anything runs", async () => {
+  const { root, store, calls, approval, deps } = await liveFixture();
+  try {
+    await store.withLock(async () => {
+      // Ultra mode uses 100 a call: a perCall of 10 could admit a call past the limit.
+      const lowContext = {
+        ...approval,
+        providers: ["context"],
+        metered: [{ providerId: "context", maxCredits: 10_000, perCall: 10 }],
+      } as const;
+      await assert.rejects(
+        runLiveStage(deps({ approval: lowContext })),
+        /lets context use 10 credits a call, less than the 100/
+      );
+      // Clay's perCall must cover its phone routine when phones run.
+      await assert.rejects(
+        runLiveStage(
+          deps({
+            approval: {
+              ...approval,
+              providers: ["clay"],
+              metered: [
+                { providerId: "clay", maxCredits: 1_000, perCall: 1.1 },
+              ],
+            },
+          })
+        ),
+        /lets clay use 1.1 credits a call, less than the 10.3 a phone lookup/
+      );
+      // Email only, the email price is enough.
+      const emailOnly = await runLiveStage(
+        deps({
+          approval: {
+            ...approval,
+            providers: ["clay"],
+            kinds: { clay: ["email"] },
+            metered: [{ providerId: "clay", maxCredits: 1_000, perCall: 1.1 }],
+          },
+        })
+      );
+      assert.equal(emailOnly.stopped, null);
+      assert.ok(calls.length > 0);
+      assert.ok(calls.every((call) => call.startsWith("clay|email|")));
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("a call that uses more credits than its room stops the stage after recording them", async () => {
   const { root, store, calls, approval, deps } = await liveFixture();
   try {
@@ -630,6 +681,7 @@ test("a call that uses more credits than its room stops the stage after recordin
       // Fast mode's room is 10; a call billed at the ultra price overruns it.
       const result = await runLiveStage(
         deps({
+          contextMode: "fast",
           approval: {
             ...approval,
             providers: ["context"],

@@ -14,7 +14,7 @@ import { normalizeEmail } from "../validation/email";
 import {
   METERED_PROVIDERS,
   approvalPath,
-  frozenCreditsPerKind,
+  creditsPerLookup,
   frozenPricing,
   lookupUnitId,
   readStageLedger,
@@ -56,14 +56,15 @@ export type StagePlan = Readonly<{
   kinds?: ContactApproval["kinds"];
 }>;
 
-/** The most credits one lookup of a provider can use, of the kinds it runs, at the frozen prices. */
+/** The most credits one lookup of a provider can use, of the kinds it runs, as it is asked. */
 export function frozenCreditsPerLookup(
   frozen: FrozenDataset,
   id: string,
-  kinds: readonly ContactKind[] = CONTACT_KINDS
+  kinds: readonly ContactKind[] = CONTACT_KINDS,
+  contextMode: "ultra" | "fast" = "ultra"
 ) {
   return Math.max(
-    ...kinds.map((kind) => frozenCreditsPerKind(frozen, id, kind))
+    ...kinds.map((kind) => creditsPerLookup(frozen, id, kind, contextMode))
   );
 }
 
@@ -125,10 +126,7 @@ export async function planStage(args: {
         pending += 1;
         const price = pricing[kind];
         usd += Math.max(price.foundUsd ?? 0, price.missUsd ?? 0);
-        credits +=
-          id === "context" && args.contextMode === "fast"
-            ? 10
-            : frozenCreditsPerKind(args.frozen, id, kind);
+        credits += creditsPerLookup(args.frozen, id, kind, args.contextMode);
         if (kind === "email") emails += 1;
         else phones += 1;
       }

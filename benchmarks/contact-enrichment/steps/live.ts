@@ -127,6 +127,25 @@ export function frozenCreditsPerKind(
   return Math.max(price.foundCredits ?? 0, price.missCredits ?? 0);
 }
 
+// Context.dev's fast mode uses 10 credits a call; the frozen price is ultra's.
+// https://docs.context.dev/api-reference/web-extraction/answers
+export const CONTEXT_FAST_CREDITS = 10;
+
+/**
+ * The most credits one lookup of this kind can use as it is asked: its frozen
+ * price, or Context.dev's fast price in fast mode; 0 when the freeze has none.
+ */
+export function creditsPerLookup(
+  frozen: FrozenDataset,
+  id: string,
+  kind: ContactKind,
+  contextMode: "ultra" | "fast"
+) {
+  return id === "context" && contextMode === "fast"
+    ? CONTEXT_FAST_CREDITS
+    : frozenCreditsPerKind(frozen, id, kind);
+}
+
 // Ledger sums of fractional credits pick up float noise (44.500000000000014).
 const CREDIT_EPSILON = 1e-9;
 
@@ -202,6 +221,8 @@ export type LiveStepDeps = Readonly<{
   budget: StageBudget;
   // The accounts each provider spends on, and those the verifiers spend on.
   accountsOf: (providerId: string) => readonly string[];
+  // How Context.dev answers; sets the most one of its lookups can use.
+  contextMode: "ultra" | "fast";
   // How each provider is asked for a kind; part of its lookups' identity.
   variantOf: (providerId: string, kind: ContactKind) => string;
   verifierAccounts: readonly string[];
@@ -462,11 +483,23 @@ export async function runLiveStage(
   const metered = new Map(
     approval.metered.map((item) => [item.providerId as string, item] as const)
   );
-  for (const spec of providers)
-    if (isMetered(spec.id) && !metered.has(spec.id))
+  for (const spec of providers) {
+    if (!isMetered(spec.id)) continue;
+    const meter = metered.get(spec.id);
+    if (!meter)
       throw new BudgetStop(
         `The approval runs ${spec.id} but gives it no metered credit limit.`
       );
+    // Room is kept for a lookup's full price, so a perCall below it would
+    // admit a call that can pass the limit.
+    for (const kind of spec.kinds) {
+      const most = creditsPerLookup(frozen, spec.id, kind, deps.contextMode);
+      if (meter.perCall + CREDIT_EPSILON < most)
+        throw new BudgetStop(
+          `The approval lets ${spec.id} use ${meter.perCall} credits a call, less than the ${most} a ${kind} lookup can use.`
+        );
+    }
+  }
   const {
     path: ledgerPath,
     ledger,
@@ -495,14 +528,11 @@ export async function runLiveStage(
             deps.variantOf(spec.id, kind)
           );
           const meter = metered.get(spec.id);
-          // The most this lookup can use: its kind's frozen price (perCall
-          // when the freeze has none), never above the approval's perCall,
-          // which is lower for Context.dev's fast mode.
+          // The most this lookup can use (perCall when the freeze has no
+          // price), which the approval's perCall was checked to cover.
           const room = meter
-            ? Math.min(
-                meter.perCall,
-                frozenCreditsPerKind(frozen, spec.id, kind) || meter.perCall
-              )
+            ? creditsPerLookup(frozen, spec.id, kind, deps.contextMode) ||
+              meter.perCall
             : 0;
           const result = await runUnit(store, {
             unitId,
