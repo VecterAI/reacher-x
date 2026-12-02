@@ -202,8 +202,8 @@ export type LiveStepDeps = Readonly<{
   budget: StageBudget;
   // The accounts each provider spends on, and those the verifiers spend on.
   accountsOf: (providerId: string) => readonly string[];
-  // How each provider is asked; part of its lookups' identity.
-  variantOf: (providerId: string) => string;
+  // How each provider is asked for a kind; part of its lookups' identity.
+  variantOf: (providerId: string, kind: ContactKind) => string;
   verifierAccounts: readonly string[];
   signal?: AbortSignal;
 }>;
@@ -485,7 +485,7 @@ export async function runLiveStage(
             spec.id,
             kind,
             person.id,
-            deps.variantOf(spec.id)
+            deps.variantOf(spec.id, kind)
           );
           const meter = metered.get(spec.id);
           // The most this lookup can use: its kind's frozen price (perCall

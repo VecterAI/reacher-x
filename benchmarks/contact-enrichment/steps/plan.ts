@@ -75,7 +75,7 @@ export async function planStage(args: {
   // The only kinds to run for some providers (the approval's `kinds`).
   kinds?: ContactApproval["kinds"];
   contextMode: "ultra" | "fast";
-  variantOf: (providerId: string) => string;
+  variantOf: (providerId: string, kind: ContactKind) => string;
 }): Promise<StagePlan> {
   const people = stagePeople(args.frozen, args.stage);
   // Checks still owed, counted as lookups' worth: up to CHECKS_PER_FOUND for
@@ -97,7 +97,7 @@ export async function planStage(args: {
       for (const kind of CONTACT_KINDS) {
         if (!applies(spec, person, kind)) continue;
         const done = await args.store.read(
-          lookupUnitId(id, kind, person.id, args.variantOf(id))
+          lookupUnitId(id, kind, person.id, args.variantOf(id, kind))
         );
         if (done?.status === "completed") {
           const outcome = lookupOutcomeSchema.parse(

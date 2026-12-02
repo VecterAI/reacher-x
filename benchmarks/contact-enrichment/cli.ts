@@ -170,13 +170,19 @@ const CLAY_ROUTINE_ENV: Readonly<Record<ContactKind, string>> = {
   phone: "CLAY_PHONE_ROUTINE_ID",
 };
 
-/** How each provider is asked, so a lookup is reused only for the same question. */
+/**
+ * How each provider is asked for a kind, so a lookup is reused only for the
+ * same question. A Clay lookup names only its own kind's routine: adding a
+ * phone routine keeps finished email lookups, changing the email one does not.
+ */
 const variantOf =
-  (environment: Record<string, string | undefined>) => (id: string) => {
+  (environment: Record<string, string | undefined>) =>
+  (id: string, kind: ContactKind) => {
     if (id === "context") return `mode:${contextModeOf(environment)}`;
-    const clay = clayRoutinesOf(environment);
-    if (id === "clay" && clay)
-      return `routines:${clay.emailRoutineId ?? ""}:${clay.phoneRoutineId ?? ""}`;
+    if (id === "clay") {
+      const routineId = environment[CLAY_ROUTINE_ENV[kind]]?.trim();
+      return routineId ? `routine:${routineId}` : "";
+    }
     return "";
   };
 
