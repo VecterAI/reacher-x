@@ -13,7 +13,9 @@ import {
 import { normalizeEmail } from "../validation/email";
 import { GRADED_PER_LOOKUP } from "../validation/grade";
 import {
+  EMAIL_CHECK_USD,
   METERED_PROVIDERS,
+  PHONE_CHECK_USD,
   approvalPath,
   creditsPerLookup,
   frozenPricing,
@@ -30,10 +32,6 @@ import {
  * is called; work already done in an earlier stage is not counted again.
  */
 
-// Treg-served verifiers, per check (catalog, 27 Nov): MillionVerifier per
-// email; TrestleIQ per phone plus an HLR lookup for mobiles (US worst case).
-const EMAIL_CHECK_USD = 0.00178;
-const PHONE_CHECK_USD = 0.015 + 0.013216;
 // Contacts of a lookup that are graded, each needing at most one check.
 const CHECKS_PER_FOUND = GRADED_PER_LOOKUP;
 

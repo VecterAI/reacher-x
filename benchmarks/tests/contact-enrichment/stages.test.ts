@@ -13,6 +13,8 @@ import { PROVIDERS } from "../../contact-enrichment/providers/catalog";
 import { NotSent } from "../../contact-enrichment/providers/outcome";
 import { VerifierUnsent } from "../../contact-enrichment/validation/live";
 import {
+  EMAIL_CHECK_USD,
+  frozenPricing,
   lookupRunId,
   readStageLedger,
   reportRunId,
@@ -224,6 +226,8 @@ async function liveFixture() {
   const store = new FileCheckpointStore(root, lookupRunId(frozen));
   const calls: string[] = [];
   const checks: string[][] = [];
+  // The most each checked call could charge, as passed to the budget.
+  const cash: number[] = [];
   const approval: ContactApproval = {
     approvalReference: "synthetic",
     approvedAt: FROZEN_AT,
@@ -251,23 +255,37 @@ async function liveFixture() {
       return syntheticLookup(spec, person, kind);
     },
     verifiers: syntheticVerifiers,
-    budget: { check: async (ids) => void checks.push([...ids]) },
+    budget: {
+      check: async (ids, nextUsd) => {
+        checks.push([...ids]);
+        cash.push(nextUsd);
+      },
+    },
     accountsOf: (id) => (id === "renidly" ? [] : ["treg:synthetic"]),
     contextMode: "ultra",
     variantOf: () => "",
     verifierAccounts: ["treg:synthetic"],
     ...overrides,
   });
-  return { root, store, frozen, calls, checks, approval, deps };
+  return { root, store, frozen, calls, checks, cash, approval, deps };
 }
 
 test("a live stage checkpoints every lookup, reuses them in later stages and reports totals only", async () => {
-  const { root, store, frozen, calls, checks, approval, deps } =
+  const { root, store, frozen, calls, checks, cash, approval, deps } =
     await liveFixture();
   try {
     await store.withLock(async () => {
       const smoke = await runLiveStage(deps());
       assert.equal(smoke.stopped, null);
+      // A Treg lookup or check is checked with the most it can charge, its
+      // frozen price, since its charge shows only in a later balance read.
+      const apolloEmail = frozenPricing(frozen, "apollo").email;
+      assert.ok(
+        cash.includes(
+          Math.max(apolloEmail.foundUsd ?? 0, apolloEmail.missUsd ?? 0)
+        )
+      );
+      assert.ok(cash.includes(EMAIL_CHECK_USD));
       assert.equal(smoke.report?.runId, reportRunId(frozen, "smoke"));
       assert.equal(smoke.report?.people.total, 10);
       assert.match(smoke.markdown ?? "", /## Waterfall/);

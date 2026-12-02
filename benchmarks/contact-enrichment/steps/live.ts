@@ -177,9 +177,17 @@ export const lookupUnitId = (
 export const verifyUnitId = (kind: ContactKind, value: string) =>
   `v-${digest(`${kind}|${value}`).slice(0, 32)}`;
 
-/** Checked before each paid call; throws BudgetStop when an account is spent. */
+// Treg-served verifiers, per check (catalog, 27 Nov): MillionVerifier per
+// email; TrestleIQ per phone plus an HLR lookup for mobiles (US worst case).
+export const EMAIL_CHECK_USD = 0.00178;
+export const PHONE_CHECK_USD = 0.015 + 0.013216;
+
+/**
+ * Checked before each paid call; throws BudgetStop when an account is spent
+ * or has less left than `nextUsd`, the most that call can charge it.
+ */
 export type StageBudget = Readonly<{
-  check(accountIds: readonly string[]): Promise<void>;
+  check(accountIds: readonly string[], nextUsd: number): Promise<void>;
 }>;
 
 /**
@@ -196,7 +204,7 @@ export function stageBudget(
   const path = store.runFile(`baseline-${stage}.json`);
   let opened: StepBudget | null = null;
   return {
-    async check(accountIds) {
+    async check(accountIds, nextUsd) {
       if (!opened) {
         const next = new StepBudget(approval.spend, approval.credits, accounts);
         const saved = await store.readPrivate(path);
@@ -205,7 +213,7 @@ export function stageBudget(
         );
         opened = next;
       }
-      await opened.check(accountIds);
+      await opened.check(accountIds, nextUsd);
       await store.writePrivate(path, JSON.stringify(opened.baseline()));
     },
   };
@@ -384,7 +392,10 @@ function checkpointedVerifiers(
         call: async () => ({ verdict: await call() }),
         beforeCall: async () => {
           if (deps.signal?.aborted) throw new BudgetStop("Stopped on request.");
-          await deps.budget.check(deps.verifierAccounts);
+          await deps.budget.check(
+            deps.verifierAccounts,
+            kind === "email" ? EMAIL_CHECK_USD : PHONE_CHECK_USD
+          );
           // A stop asked for while the balance was read wins.
           if (deps.signal?.aborted) throw new BudgetStop("Stopped on request.");
         },
@@ -484,6 +495,16 @@ export async function runLiveStage(
     approval.metered.map((item) => [item.providerId as string, item] as const)
   );
   for (const spec of providers) {
+    // A Treg lookup's cash is checked before it goes out at its frozen price,
+    // so a lookup without one is never taken as free.
+    if (spec.transport === "treg")
+      for (const kind of spec.kinds) {
+        const price = frozenPricing(frozen, spec.id)[kind];
+        if (price.foundUsd === null && price.missUsd === null)
+          throw new BudgetStop(
+            `The freeze has no cash price for ${spec.id} ${kind} lookups.`
+          );
+      }
     if (!isMetered(spec.id)) continue;
     const meter = metered.get(spec.id);
     if (!meter)
@@ -534,6 +555,10 @@ export async function runLiveStage(
             ? creditsPerLookup(frozen, spec.id, kind, deps.contextMode) ||
               meter.perCall
             : 0;
+          // The most this lookup can charge in cash, at its frozen price: a
+          // Treg charge shows only in a later balance read, so it must fit.
+          const price = frozenPricing(frozen, spec.id)[kind];
+          const cash = Math.max(price.foundUsd ?? 0, price.missUsd ?? 0);
           const result = await runUnit(store, {
             unitId,
             taskId: person.id,
@@ -554,7 +579,7 @@ export async function runLiveStage(
                 throw new BudgetStop(
                   `${spec.id} reached its approved credits for this stage.`
                 );
-              await deps.budget.check(deps.accountsOf(spec.id));
+              await deps.budget.check(deps.accountsOf(spec.id), cash);
               // A stop asked for while the balance was read wins.
               if (deps.signal?.aborted)
                 throw new BudgetStop("Stopped on request.");

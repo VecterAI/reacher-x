@@ -185,9 +185,11 @@ export class SpendGuard {
   /**
    * Call before each unit of paid work, optionally for some accounts only
    * (for example the key a workspace spends on, between its status polls).
-   * Returns spend so far per account read.
+   * `nextUsd` is the most that unit can charge each account read; it must
+   * still fit, since its charge shows only in a later read. Returns spend so
+   * far per account read.
    */
-  async check(only?: readonly string[]) {
+  async check(only?: readonly string[], nextUsd = 0) {
     const spent: Record<string, number> = {};
     for (const reader of this.readers) {
       if (only && !only.includes(reader.accountId)) continue;
@@ -200,6 +202,10 @@ export class SpendGuard {
       if (additional >= limit)
         throw new BudgetStop(
           `${reader.accountId} reached its approved amount for this step.`
+        );
+      if (additional + nextUsd > limit + 1e-9)
+        throw new BudgetStop(
+          `${reader.accountId} has too little of its approved amount left for the next call ($${nextUsd}).`
         );
     }
     return spent;

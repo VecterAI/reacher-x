@@ -503,9 +503,13 @@ export class StepBudget {
     return { ...this.opened, tracked: [...this.tracked.values()] };
   }
 
-  /** Before each unit of paid work; throws BudgetStop at an approved amount. Shared accounts are skipped. */
-  async check(accountIds?: readonly string[]) {
-    await this.guard.check(accountIds);
+  /**
+   * Before each unit of paid work; throws BudgetStop at an approved amount,
+   * or when `nextUsd` (the most that unit can charge each account named)
+   * would pass it. Shared accounts are skipped.
+   */
+  async check(accountIds?: readonly string[], nextUsd = 0) {
+    await this.guard.check(accountIds, nextUsd);
   }
 
   /**
