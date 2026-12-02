@@ -11,6 +11,7 @@ import {
   type ContactKind,
 } from "../setup/schema";
 import { normalizeEmail } from "../validation/email";
+import { GRADED_PER_LOOKUP } from "../validation/grade";
 import {
   METERED_PROVIDERS,
   approvalPath,
@@ -33,8 +34,8 @@ import {
 // email; TrestleIQ per phone plus an HLR lookup for mobiles (US worst case).
 const EMAIL_CHECK_USD = 0.00178;
 const PHONE_CHECK_USD = 0.015 + 0.013216;
-// Contacts a provider may return per lookup that each need a check.
-const CHECKS_PER_FOUND = 2;
+// Contacts of a lookup that are graded, each needing at most one check.
+const CHECKS_PER_FOUND = GRADED_PER_LOOKUP;
 
 export type PlanRow = Readonly<{
   providerId: string;
@@ -104,14 +105,17 @@ export async function planStage(args: {
           const outcome = lookupOutcomeSchema.parse(
             await args.store.readArtifact(done.result)
           );
+          // Grading checks at most CHECKS_PER_FOUND of them.
+          let owed = 0;
           for (const found of outcome.contacts) {
             const value =
               kind === "email" ? normalizeEmail(found.value) : found.value;
             const check = await args.store.read(verifyUnitId(kind, value));
-            if (check?.status === "completed") continue;
-            if (kind === "email") emails += 1 / CHECKS_PER_FOUND;
-            else phones += 1 / CHECKS_PER_FOUND;
+            if (check?.status !== "completed") owed += 1;
           }
+          const checks = Math.min(owed, CHECKS_PER_FOUND) / CHECKS_PER_FOUND;
+          if (kind === "email") emails += checks;
+          else phones += checks;
           continue;
         }
         // A call refused unsent runs again, so it is costed like a new one.

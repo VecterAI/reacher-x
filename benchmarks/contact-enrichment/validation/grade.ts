@@ -20,6 +20,10 @@ import { localPhoneCheck, type PhoneParser, type PhoneVerdict } from "./phone";
  * a contact can be deliverable and still belong to someone else.
  */
 
+// Only a lookup's first two distinct contacts of its kind are graded, so its
+// paid checks stay within what a stage's plan reserves for it.
+export const GRADED_PER_LOOKUP = 2;
+
 export type Verifiers = Readonly<{
   hasMx: MxCheck;
   // The neutral inbox verifier, for addresses that passed the local checks.
@@ -133,23 +137,25 @@ export async function gradeOutcomes(
     if (!person)
       throw new Error("An outcome names a person not in the dataset.");
     const anchor = anchors.get(outcome.personId);
-    // The same string twice from one provider counts once.
+    // The same string twice from one provider counts once; past the first
+    // GRADED_PER_LOOKUP distinct ones, the rest are not graded.
     const seen = new Set<string>();
     for (const [rank, contact] of outcome.contacts.entries()) {
-      let value: string;
+      const local =
+        outcome.kind === "phone" ? localPhoneCheck(contact.value, parse) : null;
+      const value = local
+        ? (local.e164 ?? contact.value.trim())
+        : normalizeEmail(contact.value);
+      if (seen.has(value)) continue;
+      if (seen.size >= GRADED_PER_LOOKUP) break;
+      seen.add(value);
       let verdict: EmailVerdict | PhoneVerdict;
       let emailType: EmailType | null = null;
-      if (outcome.kind === "email") {
-        value = normalizeEmail(contact.value);
+      if (local) verdict = local.verdict ?? (await phoneVerdict(value));
+      else {
         verdict = await emailVerdict(value);
         emailType = classifyEmail(value, person);
-      } else {
-        const local = localPhoneCheck(contact.value, parse);
-        value = local.e164 ?? contact.value.trim();
-        verdict = local.verdict ?? (await phoneVerdict(value));
       }
-      if (seen.has(value)) continue;
-      seen.add(value);
       graded.push({
         providerId: outcome.providerId,
         personId: outcome.personId,

@@ -283,4 +283,39 @@ test("each unique contact is verified once; another domain is flagged, and only 
       .map((item) => item.identity),
     ["confirmed", "confirmed", "contradicted"]
   );
+
+  // Only a lookup's first two distinct contacts are graded and paid for, so
+  // its checks stay within what the plan reserves; a repeat does not use a place.
+  emailCalls = 0;
+  phoneCalls = 0;
+  const capped = await gradeOutcomes(
+    [
+      outcome("crustdata", [
+        work,
+        work.toUpperCase(),
+        `p001.b@${person.companyDomain}`,
+        `p001.c@${person.companyDomain}`,
+        `p001.d@${person.companyDomain}`,
+      ]),
+      outcome(
+        "sixtyfour",
+        ["+44 7700 900002", "+44 7700 900003", "+44 7700 900004"],
+        "phone"
+      ),
+    ],
+    people,
+    new Map(),
+    verifiers
+  );
+  assert.deepEqual(
+    capped.graded.map((item) => [item.kind, item.rank]),
+    [
+      ["email", 0],
+      ["email", 2],
+      ["phone", 0],
+      ["phone", 1],
+    ]
+  );
+  assert.equal(emailCalls, 2);
+  assert.equal(phoneCalls, 2);
 });
