@@ -643,6 +643,60 @@ test("a metered lookup cut off by a stop request is held with its room still cou
   }
 });
 
+test("a held metered lookup run again after review keeps every attempt's reservation counted", async () => {
+  const { root, store, calls, approval, deps } = await liveFixture();
+  const contextOnly = (maxCredits: number): ContactApproval => ({
+    ...approval,
+    providers: ["context"],
+    metered: [{ providerId: "context", maxCredits, perCall: 10 }],
+  });
+  // Each attempt is cut off by a stop while the provider answers.
+  const cutOff = () => {
+    const controller = new AbortController();
+    return deps({
+      signal: controller.signal,
+      contextMode: "fast",
+      approval: contextOnly(10_000),
+      lookup: async (spec, person, kind) => {
+        calls.push(`${spec.id}|${kind}|${person.id}`);
+        controller.abort();
+        throw new Error("aborted mid-wait");
+      },
+    });
+  };
+  // Review: the checkpoint moves to held/, so the lookup runs again.
+  const release = async (unitId: string, label: string) => {
+    await store.keepCheckpoint(unitId, label);
+    await rm(join(root, store.runFile(`checkpoints/${unitId}.json`)), {
+      force: true,
+    });
+  };
+  try {
+    await store.withLock(async () => {
+      assert.equal((await runLiveStage(cutOff())).held, 1);
+      const [unitId] = Object.keys(
+        (await readStageLedger(store, "smoke")).ledger
+      );
+      await release(unitId!, "review1");
+      assert.equal((await runLiveStage(cutOff())).held, 1);
+      assert.equal(calls.length, 2);
+      const { ledger, used } = await readStageLedger(store, "smoke");
+      // Both attempts may have been billed: both stay counted.
+      assert.equal(used("context"), 20);
+      assert.equal(Object.keys(ledger).length, 2);
+      // Room for a third attempt must fit on top of both.
+      await release(unitId!, "review2");
+      const third = await runLiveStage(
+        deps({ contextMode: "fast", approval: contextOnly(25) })
+      );
+      assert.match(third.stopped ?? "", /reached its approved credits/);
+      assert.equal(calls.length, 2);
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("an approval whose perCall is below a lookup's price is refused before anything runs", async () => {
   const { root, store, calls, approval, deps } = await liveFixture();
   try {

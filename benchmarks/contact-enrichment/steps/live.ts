@@ -572,12 +572,12 @@ export async function runLiveStage(
             beforeCall: async () => {
               if (deps.signal?.aborted)
                 throw new BudgetStop("Stopped on request.");
-              // Room for the most this call can use. A reservation left by
-              // this unit's own earlier unsent attempt is replaced, not added.
+              // Room for the most this call can use, on top of everything
+              // counted, an earlier held attempt of this unit included (an
+              // unsent one left no entry).
               if (
                 meter &&
-                used(spec.id) - (ledger[unitId]?.credits ?? 0) + room >
-                  meter.maxCredits + CREDIT_EPSILON
+                used(spec.id) + room > meter.maxCredits + CREDIT_EPSILON
               )
                 throw new BudgetStop(
                   `${spec.id} reached its approved credits for this stage.`
@@ -587,6 +587,14 @@ export async function runLiveStage(
               if (deps.signal?.aborted)
                 throw new BudgetStop("Stopped on request.");
               if (!meter) return;
+              // A held attempt run again may have been billed: it stays
+              // counted under its own key, which no later attempt reuses.
+              const earlier = ledger[unitId];
+              if (earlier) {
+                let attempt = 1;
+                while (ledger[`${unitId}#held-${attempt}`]) attempt += 1;
+                ledger[`${unitId}#held-${attempt}`] = earlier;
+              }
               // Reserved before the call goes out: a call cut off mid-way
               // (a stop, a crash) is held with its room still counted.
               ledger[unitId] = {
