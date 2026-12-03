@@ -692,6 +692,43 @@ test("an approval whose perCall is below a lookup's price is refused before anyt
   }
 });
 
+test("a Treg kind missing either cash price is refused before anything runs", async () => {
+  const { root, store, frozen, calls, approval, deps } = await liveFixture();
+  try {
+    await store.withLock(async () => {
+      for (const missing of ["foundUsd", "missUsd"] as const) {
+        const prices = frozen.prices.map((item) =>
+          item.providerId === "apollo"
+            ? {
+                ...item,
+                pricing: {
+                  ...frozenPricing(frozen, "apollo"),
+                  email: {
+                    ...frozenPricing(frozen, "apollo").email,
+                    [missing]: null,
+                  },
+                },
+              }
+            : item
+        );
+        await assert.rejects(
+          runLiveStage(
+            deps({
+              frozen: { ...frozen, prices },
+              approval: { ...approval, providers: ["apollo"] },
+            })
+          ),
+          /no full cash price for apollo email/,
+          missing
+        );
+      }
+      assert.equal(calls.length, 0);
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("a call that uses more credits than its room stops the stage after recording them", async () => {
   const { root, store, calls, approval, deps } = await liveFixture();
   try {

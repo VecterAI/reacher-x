@@ -494,16 +494,20 @@ export async function runLiveStage(
   const metered = new Map(
     approval.metered.map((item) => [item.providerId as string, item] as const)
   );
+  // The most cash a Treg lookup can charge, by provider and kind, at its
+  // frozen price. Only Treg lookups charge the cash account.
+  const tregCash = new Map<string, number>();
   for (const spec of providers) {
-    // A Treg lookup's cash is checked before it goes out at its frozen price,
-    // so a lookup without one is never taken as free.
+    // Checked before each lookup goes out, so a lookup is never taken as
+    // free: both outcomes need a price, or its most is unknown.
     if (spec.transport === "treg")
       for (const kind of spec.kinds) {
-        const price = frozenPricing(frozen, spec.id)[kind];
-        if (price.foundUsd === null && price.missUsd === null)
+        const { foundUsd, missUsd } = frozenPricing(frozen, spec.id)[kind];
+        if (foundUsd === null || missUsd === null)
           throw new BudgetStop(
-            `The freeze has no cash price for ${spec.id} ${kind} lookups.`
+            `The freeze has no full cash price for ${spec.id} ${kind} lookups.`
           );
+        tregCash.set(`${spec.id}:${kind}`, Math.max(foundUsd, missUsd));
       }
     if (!isMetered(spec.id)) continue;
     const meter = metered.get(spec.id);
@@ -555,10 +559,9 @@ export async function runLiveStage(
             ? creditsPerLookup(frozen, spec.id, kind, deps.contextMode) ||
               meter.perCall
             : 0;
-          // The most this lookup can charge in cash, at its frozen price: a
-          // Treg charge shows only in a later balance read, so it must fit.
-          const price = frozenPricing(frozen, spec.id)[kind];
-          const cash = Math.max(price.foundUsd ?? 0, price.missUsd ?? 0);
+          // A Treg charge shows only in a later balance read, so its most
+          // must fit first. Other lookups charge no account checked here.
+          const cash = tregCash.get(`${spec.id}:${kind}`) ?? 0;
           const result = await runUnit(store, {
             unitId,
             taskId: person.id,
