@@ -648,11 +648,11 @@ test("an approval whose perCall is below a lookup's price is refused before anyt
   try {
     await store.withLock(async () => {
       // Ultra mode uses 100 a call: a perCall of 10 could admit a call past the limit.
-      const lowContext = {
+      const lowContext: ContactApproval = {
         ...approval,
         providers: ["context"],
         metered: [{ providerId: "context", maxCredits: 10_000, perCall: 10 }],
-      } as const;
+      };
       await assert.rejects(
         runLiveStage(deps({ approval: lowContext })),
         /lets context use 10 credits a call, less than the 100/
