@@ -177,10 +177,12 @@ export const PROVIDERS: readonly ProviderSpec[] = [
         "Clay-managed Mobile Phone Number, Clay's estimate"
       ),
     },
-    // The managed routines' required inputs.
+    // The managed routines' required inputs. Work Email takes the domain as
+    // the company name when a person has no company name (clayInputs).
     eligible: (person, kind) =>
-      person.company !== null &&
-      (kind === "email" ? person.companyDomain !== null : hasLinkedIn(person)),
+      kind === "email"
+        ? person.companyDomain !== null
+        : person.company !== null && hasLinkedIn(person),
     noAccess: {
       phone:
         "Clay runs phone lookups only on a paid plan; the workspace is on a trial",

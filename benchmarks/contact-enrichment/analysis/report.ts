@@ -326,7 +326,7 @@ export function renderContactReport(input: ContactReport) {
         `| ${label(row.providerId)} | ${row.kind} | ${whole(row.falsePositives.successes)} / ${whole(row.falsePositives.trials)} |`
     ),
     "",
-    "Method: hit rates leave out people a provider cannot take (N/A). Every contact is checked by neutral verifiers, never by the provider's own flags. A carrier lookup shows an active line, not who owns it; the anchors measure ownership. Context.dev is live web research, not a contact database. Clay is a multi-provider waterfall. treg.to adds its own latency and sets those providers' prices."
+    "Method: hit rates leave out people a provider cannot take (N/A). Every contact is checked by neutral verifiers, never by the provider's own flags. A carrier lookup shows an active line, not who owns it; the anchors measure ownership. Context.dev is live web research, not a contact database. Clay is a multi-provider waterfall; its Work Email routine needs a company name, so a person with only a company domain was sent the domain as the company name. treg.to adds its own latency and sets those providers' prices."
   );
   const markdown = lines.join("\n");
   const leaked = contactPersonalDataFindings(

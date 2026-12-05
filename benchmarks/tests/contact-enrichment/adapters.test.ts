@@ -554,7 +554,7 @@ const clayRun = (person: Person, kind: ContactKind, routine: string) =>
               kind === "email"
                 ? {
                     "Full Name": person.fullName,
-                    "Company Name": person.company,
+                    "Company Name": person.company ?? person.companyDomain,
                     "Company Domain": person.companyDomain,
                     "Social Profile URL": person.linkedinUrl,
                   }
@@ -764,9 +764,10 @@ test("a Clay routine ID keeps its colon in the run path", async () => {
 
 test("Clay takes only people with its managed routines' required inputs", () => {
   const spec = providerById("clay");
-  // Work Email: full name, company name and domain.
+  // Work Email: full name, company name and domain; the domain stands in
+  // for a missing company name.
   assert.equal(applies(spec, named, "email"), true);
-  assert.equal(applies(spec, { ...named, company: null }, "email"), false);
+  assert.equal(applies(spec, { ...named, company: null }, "email"), true);
   assert.equal(
     applies(spec, { ...linked, companyDomain: null }, "email"),
     false
@@ -782,6 +783,11 @@ test("Clay's inputs leave out the fields a person does not have", () => {
   assert.deepEqual(clayInputs(named, "email"), {
     "Full Name": "Synthetic Person",
     "Company Name": "Example Corp",
+    "Company Domain": "example.com",
+  });
+  assert.deepEqual(clayInputs({ ...named, company: null }, "email"), {
+    "Full Name": "Synthetic Person",
+    "Company Name": "example.com",
     "Company Domain": "example.com",
   });
   assert.deepEqual(clayInputs({ ...linked, companyDomain: null }, "phone"), {

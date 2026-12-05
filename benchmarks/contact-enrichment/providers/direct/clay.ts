@@ -48,7 +48,10 @@ function firstString(raw: unknown): unknown {
 /**
  * The managed routine's inputs, without the ones we do not hold. Work Email
  * needs the full name, company name and domain; Mobile Phone Number needs
- * the profile URL, full name and company name (`clay routines get`).
+ * the profile URL, full name and company name (`clay routines get`). A
+ * person with a domain but no company name (most found on X) gets the domain
+ * as the company name for Work Email, so Clay is not left with a handful of
+ * people; the report says so.
  */
 export function clayInputs(person: Person, kind: ContactKind) {
   const profile = person.linkedinUrl && linkedInUrlToSend(person.linkedinUrl);
@@ -56,7 +59,7 @@ export function clayInputs(person: Person, kind: ContactKind) {
     kind === "email"
       ? {
           "Full Name": person.fullName,
-          "Company Name": person.company,
+          "Company Name": person.company ?? person.companyDomain,
           "Company Domain": person.companyDomain,
           "Social Profile URL": profile,
         }
