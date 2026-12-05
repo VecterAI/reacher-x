@@ -68,6 +68,21 @@ test("the guard measures spend from the step's baseline and stops at the limit",
   await assert.rejects(guard.check(), BudgetStop);
 });
 
+test("a check refuses a call whose own charge would pass the limit", async () => {
+  const guard = new SpendGuard(approval(1), [
+    fakeReader("openrouter:a", [10, 10.4, 10.4, 10.4]),
+  ]);
+  await guard.start();
+  // 0.6 left: a call of up to 0.6 still fits.
+  await guard.check(undefined, 0.6);
+  await assert.rejects(
+    guard.check(undefined, 0.61),
+    /too little of its approved amount left for the next call/
+  );
+  // Without a price, only spend already seen counts.
+  await guard.check();
+});
+
 test("every paid account needs exactly one approved limit", () => {
   assert.throws(
     () => new SpendGuard(approval(1), [fakeReader("openrouter:b", [])]),

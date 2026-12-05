@@ -48,6 +48,13 @@ test("the dry run covers every provider and both kinds, and its report holds tot
     ]
   );
   assert.match(markdown, /## Waterfall/);
+  // Each seed's strict hit rate, with its counts.
+  assert.match(markdown, /## By seed/);
+  assert.match(
+    markdown,
+    /\| LinkedIn B2B \| LinkedIn founder \/ creator \/ candidate \| X with domain \| X handle only \|/
+  );
+  assert.match(markdown, /\| \w[^|\n]* \| email \|[^\n]*\d+% \(\d+\/\d+\)/);
   assert.doesNotMatch(markdown, /@|linkedin\.com|\+44|Synthetic Person/);
   // Repeatable: the same seed gives the same report.
   assert.deepEqual((await dryRun()).report, report);

@@ -1,3 +1,12 @@
+import {
+  isSupportedCountry,
+  parsePhoneNumberFromString,
+  type CountryCode,
+  type MetadataJson,
+  type NumberType,
+} from "libphonenumber-js/core";
+import maxMetadata from "libphonenumber-js/max/metadata";
+
 /**
  * Issue #171, phone validation: normalize to E.164, drop malformed and
  * toll-free or service numbers for free, then one neutral carrier and
@@ -23,9 +32,9 @@ export type PhoneVerdict = (typeof PHONE_VERDICTS)[number];
  * Reads a provider's string: its E.164 form, and whether it is a toll-free,
  * premium or shared-cost (service) number; null when it cannot be read.
  * `internationalOnly` reads numbers already in international form and knows
- * the common service ranges below. The live run passes a full parser
- * (libphonenumber-js, as #171 specifies) that also reads national formats and
- * takes the service flag from the number's type in every country.
+ * the common service ranges below; the dry run uses it. The live run uses
+ * `libPhoneNumberParser`, which also checks each number against its country's
+ * numbering plan and takes the service flag from the number's type.
  */
 export type PhoneParser = (
   value: string
@@ -61,6 +70,56 @@ export const internationalOnly: PhoneParser = (value) => {
   };
 };
 
+// Under tsx's CommonJS loader the JSON metadata arrives wrapped in `default`.
+const loadedMetadata = maxMetadata as MetadataJson | { default: MetadataJson };
+const METADATA =
+  "countries" in loadedMetadata ? loadedMetadata : loadedMetadata.default;
+
+const SERVICE_TYPES: ReadonlySet<NumberType> = new Set([
+  "TOLL_FREE",
+  "PREMIUM_RATE",
+  "SHARED_COST",
+  "UAN",
+  "VOICEMAIL",
+  "PAGER",
+]);
+
+/**
+ * The live parser (#171): libphonenumber-js with full metadata. Reads any
+ * international form (`+`, `00`, a "(0)" trunk prefix), refuses numbers that
+ * are not valid for their country, and flags service numbers by their type in
+ * every country. A national number without a country code is unreadable.
+ */
+export const libPhoneNumberParser: PhoneParser = (value) => {
+  const parsed = parsePhoneNumberFromString(
+    value.trim().replace(/^00/, "+"),
+    METADATA
+  );
+  if (!parsed?.isValid()) return null;
+  const type = parsed.getType();
+  return {
+    e164: parsed.number,
+    service: type !== undefined && SERVICE_TYPES.has(type),
+  };
+};
+
+/**
+ * A national number in E.164, read in the country a provider gave with it (an
+ * ISO 3166 alpha-2 code); null unless the number is valid there. For
+ * providers that name the country, so no region is ever guessed.
+ */
+export function nationalToE164(number: string, country: string) {
+  const region = country.trim().toUpperCase() as CountryCode;
+  if (!/^[A-Z]{2}$/.test(region) || !isSupportedCountry(region, METADATA))
+    return null;
+  const parsed = parsePhoneNumberFromString(
+    number.trim(),
+    { defaultCountry: region },
+    METADATA
+  );
+  return parsed?.isValid() ? parsed.number : null;
+}
+
 /**
  * The free checks: the E.164 form when it can be read, and the verdict that
  * stops the number, if any. A stopped number is never sent to the lookup.
@@ -78,16 +137,20 @@ export function localPhoneCheck(
 
 /**
  * A neutral lookup's answer, mapped to the benchmark's verdicts. HLR Lookup
- * reports whether the line is live; TrestleIQ reports its type. Anything
- * unexpected is unverified, never a hit.
+ * reports whether the line is live; TrestleIQ reports its type. A toll-free,
+ * premium or voicemail line is a service number whatever its status.
+ * Anything unexpected is unverified, never a hit.
  */
 export function lineVerdict(args: {
   live: boolean | null;
   lineType: string | null;
 }): PhoneVerdict {
+  // Letters only, so "TollFree", "toll-free" and "Non-Fixed VoIP" compare.
+  const type = args.lineType?.toLowerCase().replace(/[^a-z]/g, "") ?? "";
+  if (["tollfree", "premium", "voicemail"].includes(type))
+    return "toll_free_or_service";
   if (args.live === false) return "invalid_unassigned";
   if (args.live === null) return "unverified";
-  const type = args.lineType?.toLowerCase() ?? "";
   if (type === "mobile" || type === "wireless") return "verified_mobile";
   if (["landline", "fixed", "voip", "fixedvoip", "nonfixedvoip"].includes(type))
     return "verified_other";

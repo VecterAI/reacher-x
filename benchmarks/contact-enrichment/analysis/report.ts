@@ -188,16 +188,32 @@ const perHit = (usd: number | null, credits: number | null) =>
     ...(credits !== null ? [`${fixed(credits, 2)} credits`] : []),
   ].join(" + ") || "-";
 const label = (id: string) => PROVIDERS.find((item) => item.id === id)!.label;
+// Each seed's column heading in the by-seed table.
+const SEED_LABEL: Readonly<Record<(typeof PERSONA_BUCKETS)[number], string>> = {
+  linkedin_b2b: "LinkedIn B2B",
+  founder_creator_candidate: "LinkedIn founder / creator / candidate",
+  x_with_domain: "X with domain",
+  x_handle_only: "X handle only",
+};
+/** A rate with its counts, so a small sample reads as one. */
+const rateOf = (value: ProportionEstimate) =>
+  value.trials ? `${pct(value)} (${value.successes}/${value.trials})` : "-";
 
 /** Markdown for the report; refused if the rendering holds personal data. */
 export function renderContactReport(input: ContactReport) {
   const report = assertContactAggregateOnly(input);
-  const find = (id: string, kind: string, emailType: string, level: string) =>
+  const find = (
+    id: string,
+    kind: string,
+    emailType: string,
+    level: string,
+    slice: string = "all"
+  ) =>
     report.metrics.find(
       (row) =>
         row.providerId === id &&
         row.kind === kind &&
-        row.slice === "all" &&
+        row.slice === slice &&
         row.emailType === emailType &&
         row.level === level
     );
@@ -252,6 +268,24 @@ export function renderContactReport(input: ContactReport) {
         "Work and Personal use each provider's best address of that type, so together they can exceed the overall hit rate, which uses its best address of any type. Other domain counts hits at neither the person's company domain nor a consumer mailbox."
       );
   }
+  lines.push(
+    "",
+    "## By seed",
+    "",
+    "Strict hit rate for each way a person was found, as hits / eligible. Samples per seed are small: read the counts, not only the percentages.",
+    "",
+    `| Provider | Kind | ${PERSONA_BUCKETS.map((bucket) => SEED_LABEL[bucket]).join(" | ")} |`,
+    `| --- | --- | ${PERSONA_BUCKETS.map(() => "---:").join(" | ")} |`
+  );
+  for (const kind of CONTACT_KINDS)
+    for (const spec of PROVIDERS) {
+      if (!find(spec.id, kind, "any", "strict")) continue;
+      const cells = PERSONA_BUCKETS.map((bucket) => {
+        const row = find(spec.id, kind, "any", "strict", bucket);
+        return row ? rateOf(row.hitRate) : "-";
+      });
+      lines.push(`| ${spec.label} | ${kind} | ${cells.join(" | ")} |`);
+    }
   lines.push(
     "",
     "## Waterfall (offline, no extra spend)",

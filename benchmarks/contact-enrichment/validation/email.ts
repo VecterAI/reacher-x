@@ -129,10 +129,16 @@ export async function localEmailCheck(
 
 /**
  * MillionVerifier's `result` field, mapped to the benchmark's verdicts.
- * Anything unexpected is risky, never deliverable.
+ * Anything unexpected is risky, never deliverable. Its `error` result is a
+ * failed check, not a verdict: the caller retries it and must never pass it
+ * here.
  */
 export function millionVerifierVerdict(result: string): EmailVerdict {
   switch (result) {
+    case "error":
+      throw new Error(
+        "MillionVerifier's error result is a failed check, not a verdict."
+      );
     case "ok":
       return "verified_deliverable";
     case "catch_all":

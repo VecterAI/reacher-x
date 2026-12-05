@@ -59,7 +59,7 @@ test("each account is read from its free endpoint, with the key only in secret h
   );
 
   const renidly = provider({
-    "https://linkdapi.com/api/i/v1/credits/balance/k/": {
+    "https://renidly.com/api/panel/credits/balance/k/": {
       data: { balance: 2_928 },
     },
   });

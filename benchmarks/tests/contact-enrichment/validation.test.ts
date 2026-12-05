@@ -13,6 +13,7 @@ import {
 } from "../../contact-enrichment/validation/grade";
 import {
   internationalOnly,
+  libPhoneNumberParser,
   lineVerdict,
   localPhoneCheck,
 } from "../../contact-enrichment/validation/phone";
@@ -73,6 +74,22 @@ test("verifier answers map to verdicts, and nothing unexpected counts as deliver
   assert.equal(millionVerifierVerdict("catch_all"), "catch_all");
   assert.equal(millionVerifierVerdict("invalid"), "invalid_bounce");
   assert.equal(millionVerifierVerdict("something_new"), "risky_unknown");
+  // A failed check is never a verdict; the live verifier retries it.
+  assert.throws(() => millionVerifierVerdict("error"), /failed check/);
+  for (const service of ["TollFree", "toll-free", "Premium", "Voicemail"])
+    assert.equal(
+      lineVerdict({ live: true, lineType: service }),
+      "toll_free_or_service",
+      service
+    );
+  assert.equal(
+    lineVerdict({ live: null, lineType: "TollFree" }),
+    "toll_free_or_service"
+  );
+  assert.equal(
+    lineVerdict({ live: true, lineType: "NonFixedVOIP" }),
+    "verified_other"
+  );
   assert.equal(
     lineVerdict({ live: true, lineType: "mobile" }),
     "verified_mobile"
@@ -136,6 +153,32 @@ test("phones are normalized to E.164; national formats, toll-free and service nu
     })).verdict,
     "toll_free_or_service"
   );
+});
+
+test("the live parser checks each number against its country's plan and flags service types", () => {
+  const parse = libPhoneNumberParser;
+  assert.deepEqual(parse("+44 (0)20 7946 0018"), {
+    e164: "+442079460018",
+    service: false,
+  });
+  assert.equal(parse("+39 06 6982 1234")?.e164, "+390669821234");
+  assert.equal(parse("0044 20 7946 0018")?.e164, "+442079460018");
+  assert.equal(parse("+91 98765 43210")?.service, false);
+  for (const service of [
+    "+1 800 555 0100",
+    "+1 900 555 0199",
+    "+44 800 111 1111",
+    "+800 1234 5678",
+    "+33 8 99 12 34 56",
+    "+49 180 1234567",
+    "+61 1300 123 456",
+  ])
+    assert.equal(parse(service)?.service, true, service);
+  // Not valid for its country (a reserved UK drama range), national without
+  // a country code, or not a number at all: unreadable, so malformed.
+  assert.equal(parse("+44 7700 900123"), null);
+  assert.equal(parse("020 7946 0018"), null);
+  assert.equal(localPhoneCheck("not a phone", parse).verdict, "malformed");
 });
 
 test("each unique contact is verified once; another domain is flagged, and only anchors show a wrong person", async () => {
@@ -240,4 +283,39 @@ test("each unique contact is verified once; another domain is flagged, and only 
       .map((item) => item.identity),
     ["confirmed", "confirmed", "contradicted"]
   );
+
+  // Only a lookup's first two distinct contacts are graded and paid for, so
+  // its checks stay within what the plan reserves; a repeat does not use a place.
+  emailCalls = 0;
+  phoneCalls = 0;
+  const capped = await gradeOutcomes(
+    [
+      outcome("crustdata", [
+        work,
+        work.toUpperCase(),
+        `p001.b@${person.companyDomain}`,
+        `p001.c@${person.companyDomain}`,
+        `p001.d@${person.companyDomain}`,
+      ]),
+      outcome(
+        "sixtyfour",
+        ["+44 7700 900002", "+44 7700 900003", "+44 7700 900004"],
+        "phone"
+      ),
+    ],
+    people,
+    new Map(),
+    verifiers
+  );
+  assert.deepEqual(
+    capped.graded.map((item) => [item.kind, item.rank]),
+    [
+      ["email", 0],
+      ["email", 2],
+      ["phone", 0],
+      ["phone", 1],
+    ]
+  );
+  assert.equal(emailCalls, 2);
+  assert.equal(phoneCalls, 2);
 });

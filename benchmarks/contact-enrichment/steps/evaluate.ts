@@ -65,7 +65,7 @@ export async function evaluate(args: {
   const slices: Slice[] = ["all", ...PERSONA_BUCKETS];
   const metrics: ProviderMetrics[] = [];
   for (const spec of providers)
-    for (const kind of CONTACT_KINDS)
+    for (const kind of spec.kinds)
       for (const slice of slices)
         for (const emailType of (kind === "email"
           ? ["any", "work", "personal"]
@@ -83,11 +83,15 @@ export async function evaluate(args: {
                 people,
               })
             );
-  const ids = providers.map((spec) => spec.id);
   const personIds = args.people.map((person) => person.id);
   const waterfall = CONTACT_KINDS.flatMap((kind) =>
     recommend(
-      chains(ids, 3).map((chain) =>
+      chains(
+        providers
+          .filter((spec) => spec.kinds.includes(kind))
+          .map((spec) => spec.id),
+        3
+      ).map((chain) =>
         simulateChain({
           chain,
           kind,
@@ -114,7 +118,7 @@ export async function evaluate(args: {
     metrics,
     waterfall,
     anchors: providers.flatMap((spec) =>
-      CONTACT_KINDS.map((kind) => ({
+      spec.kinds.map((kind) => ({
         providerId: spec.id,
         kind,
         falsePositives: anchorFalsePositives({
