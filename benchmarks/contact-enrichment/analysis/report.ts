@@ -45,6 +45,7 @@ const metricsRow = z.strictObject({
   notApplicable: count,
   hitRate: estimate,
   otherDomainHits: count,
+  unlabelledHits: count,
   returned: count,
   precision: estimate,
   costUsd: amount,
@@ -228,10 +229,10 @@ export function renderContactReport(input: ContactReport) {
       `## ${kind === "email" ? "Email" : "Phone"}`,
       "",
       kind === "email"
-        ? "| Provider | Type | Transport | Eligible | N/A | Hit rate (strict) | Hit rate (with catch-all) | Work | Personal | Other domain | Precision | Cost per hit | p50 / p95 | Errors |"
+        ? "| Provider | Type | Transport | Eligible | N/A | Hit rate (strict) | Hit rate (with catch-all) | Work | Personal | Other domain | Unlabelled | Precision | Cost per hit | p50 / p95 | Errors |"
         : "| Provider | Type | Transport | Eligible | N/A | Hit rate (mobile) | Hit rate (any live line) | Precision | Cost per hit | p50 / p95 | Errors |",
       kind === "email"
-        ? "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"
+        ? "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"
         : "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"
     );
     for (const spec of PROVIDERS) {
@@ -253,6 +254,7 @@ export function renderContactReport(input: ContactReport) {
                 return row ? pct(row.hitRate) : "-";
               }),
               whole(strict.otherDomainHits),
+              whole(strict.unlabelledHits),
             ]
           : []),
         pct(strict.precision),
@@ -283,7 +285,7 @@ export function renderContactReport(input: ContactReport) {
     if (kind === "email")
       lines.push(
         "",
-        "Work and Personal use each provider's best address of that type, so together they can exceed the overall hit rate, which uses its best address of any type. Other domain counts hits at neither the person's company domain nor a consumer mailbox."
+        "Work and Personal use each provider's best address of that type, so together they can exceed the overall hit rate, which uses its best address of any type. Other domain counts hits at neither the person's company domain nor a consumer mailbox. Unlabelled counts hits at a business address for people with no known company domain, which can be neither Work nor Other domain."
       );
   }
   lines.push(
