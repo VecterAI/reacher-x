@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -636,6 +636,59 @@ test("a metered lookup cut off by a stop request is held with its room still cou
       assert.deepEqual(
         Object.values(ledger).map((entry) => entry.reserved),
         [true]
+      );
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a reservation left by a stop between an unsent receipt and its release is cleared on restart", async () => {
+  const { root, store, calls, approval, deps } = await liveFixture();
+  // Room for exactly one fast-mode call.
+  const contextOnly: ContactApproval = {
+    ...approval,
+    providers: ["context"],
+    metered: [{ providerId: "context", maxCredits: 10, perCall: 10 }],
+  };
+  try {
+    await store.withLock(async () => {
+      const refused = await runLiveStage(
+        deps({
+          contextMode: "fast",
+          approval: contextOnly,
+          lookup: async () => {
+            throw new NotSent("context:email", 429);
+          },
+        })
+      );
+      assert.match(refused.stopped ?? "", /Nothing was billed/);
+      // The stop lands after the receipt is saved, before the release: the
+      // reservation is still in the ledger.
+      const { path, ledger } = await readStageLedger(store, "smoke");
+      assert.deepEqual(ledger, {});
+      // The refused lookup is the only unit so far.
+      const units = await readdir(join(root, store.runFile("checkpoints")));
+      assert.equal(units.length, 1);
+      const unitId = units[0]!.replace(/\.json$/, "");
+      await store.writePrivate(
+        path,
+        JSON.stringify({
+          [unitId]: { providerId: "context", credits: 10, reserved: true },
+        })
+      );
+      // The receipt proves nothing was billed: the retry fits, and the
+      // unbilled reservation is not kept as held spend.
+      const retry = await runLiveStage(
+        deps({ contextMode: "fast", approval: contextOnly })
+      );
+      assert.ok(calls.length >= 1);
+      assert.ok(!(retry.stopped ?? "").includes(unitId));
+      const after = await readStageLedger(store, "smoke");
+      // Settled to its reported credits, with no held copy of the reservation.
+      assert.equal(after.ledger[unitId]?.reserved, undefined);
+      assert.ok(
+        Object.keys(after.ledger).every((key) => !key.includes("#held"))
       );
     });
   } finally {

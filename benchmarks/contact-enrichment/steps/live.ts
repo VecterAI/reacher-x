@@ -251,7 +251,8 @@ type UnitArgs<T extends z.ZodType> = Readonly<{
   input: ArtifactReference;
   schema: T;
   call: () => Promise<z.infer<T>>;
-  beforeCall: () => Promise<void>;
+  // `resumingUnsent`: the last attempt was proven unsent by its receipt.
+  beforeCall: (resumingUnsent: boolean) => Promise<void>;
   // Runs once the answer is in, before the unit is marked completed, so what
   // it records (credits used) survives a crash between the two.
   afterCall?: (value: z.infer<T>) => Promise<void>;
@@ -320,7 +321,7 @@ async function runUnit<T extends z.ZodType>(
     learning: null,
     cycle: null,
   };
-  await args.beforeCall();
+  await args.beforeCall(unsent !== null);
   if (!existing)
     await store.write({ unit, status: "pending", updatedAt: now() });
   await store.write({
@@ -569,12 +570,18 @@ export async function runLiveStage(
             input,
             schema: lookupOutcomeSchema,
             call: () => deps.lookup(spec, person, kind),
-            beforeCall: async () => {
+            beforeCall: async (resumingUnsent) => {
               if (deps.signal?.aborted)
                 throw new BudgetStop("Stopped on request.");
+              // A stop between an unsent receipt and its release left the
+              // reservation behind: the receipt proves nothing was billed.
+              if (resumingUnsent && ledger[unitId]) {
+                delete ledger[unitId];
+                await store.writePrivate(ledgerPath, JSON.stringify(ledger));
+              }
               // Room for the most this call can use, on top of everything
               // counted, an earlier held attempt of this unit included (an
-              // unsent one left no entry).
+              // unsent one's was cleared above).
               if (
                 meter &&
                 used(spec.id) + room > meter.maxCredits + CREDIT_EPSILON
