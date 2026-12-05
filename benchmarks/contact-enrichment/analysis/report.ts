@@ -262,6 +262,24 @@ export function renderContactReport(input: ContactReport) {
       ];
       lines.push(`| ${cells.join(" | ")} |`);
     }
+    // Providers this run used for another kind only, with the reason.
+    const leftOut = PROVIDERS.filter(
+      (spec) =>
+        spec.kinds.includes(kind) &&
+        !find(spec.id, kind, "any", "strict") &&
+        CONTACT_KINDS.some((other) => find(spec.id, other, "any", "strict"))
+    );
+    if (leftOut.length)
+      lines.push(
+        "",
+        `Not tested on ${kind === "email" ? "emails" : "phones"}: ${leftOut
+          .map((spec) =>
+            spec.noAccess?.[kind]
+              ? `${spec.label} (${spec.noAccess[kind]})`
+              : spec.label
+          )
+          .join("; ")}.`
+      );
     if (kind === "email")
       lines.push(
         "",

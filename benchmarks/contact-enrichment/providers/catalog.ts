@@ -40,6 +40,9 @@ export type ProviderSpec = Readonly<{
   // Whether the provider can take this person for this kind; one that cannot
   // reports not_applicable, which never counts as a miss.
   eligible(person: Person, kind: ContactKind): boolean;
+  // Why our accounts could not run a kind, printed in the report when a run
+  // leaves that kind out (see withKinds).
+  noAccess?: Readonly<Partial<Record<ContactKind, string>>>;
 }>;
 
 const hasLinkedIn = (person: Person) => person.linkedinUrl !== null;
@@ -135,6 +138,9 @@ export const PROVIDERS: readonly ProviderSpec[] = [
       phone: usd(0.9, 0.3, "base + phone credits at $0.30"),
     },
     eligible: hasLinkedIn,
+    noAccess: {
+      phone: "Crustdata opens phone fields only after a sales call",
+    },
   },
   {
     id: "sixtyfour",
@@ -175,6 +181,10 @@ export const PROVIDERS: readonly ProviderSpec[] = [
     eligible: (person, kind) =>
       person.company !== null &&
       (kind === "email" ? person.companyDomain !== null : hasLinkedIn(person)),
+    noAccess: {
+      phone:
+        "Clay runs phone lookups only on a paid plan; the workspace is on a trial",
+    },
   },
 ];
 
