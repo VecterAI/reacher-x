@@ -39,6 +39,9 @@ export type ProviderMetrics = Readonly<{
   // Hits whose address is at neither the person's company domain nor a
   // consumer mailbox: often a former employer, so shown beside the hit rate.
   otherDomainHits: number;
+  // Hits at a business address for a person with no known company domain:
+  // neither work nor other domain can be told, so they are counted apart.
+  unlabelledHits: number;
   returned: number;
   precision: ProportionEstimate;
   costUsd: number;
@@ -131,6 +134,10 @@ export function providerMetrics(args: {
     hitRate: wilson(hits, applicable.length),
     otherDomainHits: hitContacts.filter((contact) => contact.otherDomain)
       .length,
+    unlabelledHits: hitContacts.filter(
+      (contact) =>
+        contact.emailType === "unknown" && contact.otherDomain === null
+    ).length,
     returned: contacts.length,
     precision: wilson(verified, contacts.length),
     costUsd,

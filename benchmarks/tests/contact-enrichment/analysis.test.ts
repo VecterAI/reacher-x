@@ -119,6 +119,40 @@ test("the email type slice uses the best contact of that type", () => {
   assert.deepEqual([hits("any"), hits("work"), hits("personal")], [0, 0, 1]);
 });
 
+test("a business-address hit for a person with no known company domain is counted as unlabelled", () => {
+  const outcomes = [
+    outcome("renidly", p1, "found"),
+    outcome("renidly", p2, "found"),
+    outcome("renidly", p3, "found"),
+  ];
+  const contacts = [
+    // No company domain on file: the type cannot be told.
+    graded("renidly", p1, 0, "verified_deliverable", {
+      emailType: "unknown",
+      otherDomain: null,
+    }),
+    // A known domain that does not match: another domain, not unlabelled.
+    graded("renidly", p2, 0, "verified_deliverable", {
+      emailType: "unknown",
+      otherDomain: true,
+    }),
+    graded("renidly", p3, 0, "verified_deliverable"),
+  ];
+  const strict = providerMetrics({
+    providerId: "renidly",
+    kind: "email",
+    slice: "all",
+    emailType: "any",
+    level: "strict",
+    outcomes,
+    graded: contacts,
+    people: byId,
+  });
+  assert.equal(strict.hitRate.successes, 3);
+  assert.equal(strict.otherDomainHits, 1);
+  assert.equal(strict.unlabelledHits, 1);
+});
+
 test("anchors count deliverable contacts that belong to someone else", () => {
   const anchorIds = new Set([p1]);
   const rate = anchorFalsePositives({

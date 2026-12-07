@@ -45,6 +45,7 @@ const metricsRow = z.strictObject({
   notApplicable: count,
   hitRate: estimate,
   otherDomainHits: count,
+  unlabelledHits: count,
   returned: count,
   precision: estimate,
   costUsd: amount,
@@ -188,16 +189,32 @@ const perHit = (usd: number | null, credits: number | null) =>
     ...(credits !== null ? [`${fixed(credits, 2)} credits`] : []),
   ].join(" + ") || "-";
 const label = (id: string) => PROVIDERS.find((item) => item.id === id)!.label;
+// Each seed's column heading in the by-seed table.
+const SEED_LABEL: Readonly<Record<(typeof PERSONA_BUCKETS)[number], string>> = {
+  linkedin_b2b: "LinkedIn B2B",
+  founder_creator_candidate: "LinkedIn founder / creator / candidate",
+  x_with_domain: "X with domain",
+  x_handle_only: "X handle only",
+};
+/** A rate with its counts, so a small sample reads as one. */
+const rateOf = (value: ProportionEstimate) =>
+  value.trials ? `${pct(value)} (${value.successes}/${value.trials})` : "-";
 
 /** Markdown for the report; refused if the rendering holds personal data. */
 export function renderContactReport(input: ContactReport) {
   const report = assertContactAggregateOnly(input);
-  const find = (id: string, kind: string, emailType: string, level: string) =>
+  const find = (
+    id: string,
+    kind: string,
+    emailType: string,
+    level: string,
+    slice: string = "all"
+  ) =>
     report.metrics.find(
       (row) =>
         row.providerId === id &&
         row.kind === kind &&
-        row.slice === "all" &&
+        row.slice === slice &&
         row.emailType === emailType &&
         row.level === level
     );
@@ -212,10 +229,10 @@ export function renderContactReport(input: ContactReport) {
       `## ${kind === "email" ? "Email" : "Phone"}`,
       "",
       kind === "email"
-        ? "| Provider | Type | Transport | Eligible | N/A | Hit rate (strict) | Hit rate (with catch-all) | Work | Personal | Other domain | Precision | Cost per hit | p50 / p95 | Errors |"
+        ? "| Provider | Type | Transport | Eligible | N/A | Hit rate (strict) | Hit rate (with catch-all) | Work | Personal | Other domain | Unlabelled | Precision | Cost per hit | p50 / p95 | Errors |"
         : "| Provider | Type | Transport | Eligible | N/A | Hit rate (mobile) | Hit rate (any live line) | Precision | Cost per hit | p50 / p95 | Errors |",
       kind === "email"
-        ? "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"
+        ? "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"
         : "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"
     );
     for (const spec of PROVIDERS) {
@@ -237,6 +254,7 @@ export function renderContactReport(input: ContactReport) {
                 return row ? pct(row.hitRate) : "-";
               }),
               whole(strict.otherDomainHits),
+              whole(strict.unlabelledHits),
             ]
           : []),
         pct(strict.precision),
@@ -246,12 +264,48 @@ export function renderContactReport(input: ContactReport) {
       ];
       lines.push(`| ${cells.join(" | ")} |`);
     }
+    // Providers this run used for another kind only, with the reason.
+    const leftOut = PROVIDERS.filter(
+      (spec) =>
+        spec.kinds.includes(kind) &&
+        !find(spec.id, kind, "any", "strict") &&
+        CONTACT_KINDS.some((other) => find(spec.id, other, "any", "strict"))
+    );
+    if (leftOut.length)
+      lines.push(
+        "",
+        `Not tested on ${kind === "email" ? "emails" : "phones"}: ${leftOut
+          .map((spec) =>
+            spec.noAccess?.[kind]
+              ? `${spec.label} (${spec.noAccess[kind]})`
+              : spec.label
+          )
+          .join("; ")}.`
+      );
     if (kind === "email")
       lines.push(
         "",
-        "Work and Personal use each provider's best address of that type, so together they can exceed the overall hit rate, which uses its best address of any type. Other domain counts hits at neither the person's company domain nor a consumer mailbox."
+        "Work and Personal use each provider's best address of that type, so together they can exceed the overall hit rate, which uses its best address of any type. Other domain counts hits at neither the person's company domain nor a consumer mailbox. Unlabelled counts hits at a business address for people with no known company domain, which can be neither Work nor Other domain."
       );
   }
+  lines.push(
+    "",
+    "## By seed",
+    "",
+    "Strict hit rate for each way a person was found, as hits / eligible. Samples per seed are small: read the counts, not only the percentages.",
+    "",
+    `| Provider | Kind | ${PERSONA_BUCKETS.map((bucket) => SEED_LABEL[bucket]).join(" | ")} |`,
+    `| --- | --- | ${PERSONA_BUCKETS.map(() => "---:").join(" | ")} |`
+  );
+  for (const kind of CONTACT_KINDS)
+    for (const spec of PROVIDERS) {
+      if (!find(spec.id, kind, "any", "strict")) continue;
+      const cells = PERSONA_BUCKETS.map((bucket) => {
+        const row = find(spec.id, kind, "any", "strict", bucket);
+        return row ? rateOf(row.hitRate) : "-";
+      });
+      lines.push(`| ${spec.label} | ${kind} | ${cells.join(" | ")} |`);
+    }
   lines.push(
     "",
     "## Waterfall (offline, no extra spend)",
@@ -274,7 +328,7 @@ export function renderContactReport(input: ContactReport) {
         `| ${label(row.providerId)} | ${row.kind} | ${whole(row.falsePositives.successes)} / ${whole(row.falsePositives.trials)} |`
     ),
     "",
-    "Method: hit rates leave out people a provider cannot take (N/A). Every contact is checked by neutral verifiers, never by the provider's own flags. A carrier lookup shows an active line, not who owns it; the anchors measure ownership. Context.dev is live web research, not a contact database. Clay is a multi-provider waterfall. treg.to adds its own latency and sets those providers' prices."
+    "Method: hit rates leave out people a provider cannot take (N/A). Every contact is checked by neutral verifiers, never by the provider's own flags. A carrier lookup shows an active line, not who owns it; the anchors measure ownership. Context.dev is live web research, not a contact database. Clay is a multi-provider waterfall; its Work Email routine needs a company name, so a person with only a company domain was sent the domain as the company name. treg.to adds its own latency and sets those providers' prices."
   );
   const markdown = lines.join("\n");
   const leaked = contactPersonalDataFindings(

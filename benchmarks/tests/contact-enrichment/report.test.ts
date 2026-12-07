@@ -48,6 +48,13 @@ test("the dry run covers every provider and both kinds, and its report holds tot
     ]
   );
   assert.match(markdown, /## Waterfall/);
+  // Each seed's strict hit rate, with its counts.
+  assert.match(markdown, /## By seed/);
+  assert.match(
+    markdown,
+    /\| LinkedIn B2B \| LinkedIn founder \/ creator \/ candidate \| X with domain \| X handle only \|/
+  );
+  assert.match(markdown, /\| \w[^|\n]* \| email \|[^\n]*\d+% \(\d+\/\d+\)/);
   assert.doesNotMatch(markdown, /@|linkedin\.com|\+44|Synthetic Person/);
   // Repeatable: the same seed gives the same report.
   assert.deepEqual((await dryRun()).report, report);
@@ -60,6 +67,23 @@ test("the report keeps a fractional credits-per-hit rate", async () => {
   for (const row of copy.metrics)
     if (row.providerId === "clay") row.creditsPerHit = 1.5;
   assert.match(renderContactReport(copy), /\b1\.50 credits\b/);
+});
+
+test("the report names providers run for emails only, with the reason", async () => {
+  const { report, markdown } = await dryRun();
+  // The dry run covers every kind, so nothing is left out.
+  assert.doesNotMatch(markdown, /Not tested on/);
+  const emailsOnly = structuredClone(report);
+  emailsOnly.metrics = emailsOnly.metrics.filter(
+    (row) =>
+      !(["clay", "crustdata"].includes(row.providerId) && row.kind === "phone")
+  );
+  const rendered = renderContactReport(emailsOnly);
+  assert.match(
+    rendered,
+    /Not tested on phones: Crustdata \(Crustdata opens phone fields only after a sales call\); Clay \(Clay runs phone lookups only on a paid plan; the workspace is on a trial\)\./
+  );
+  assert.doesNotMatch(rendered, /Not tested on emails/);
 });
 
 test("the report refuses emails, phone numbers, links, personal fields, free-text run IDs and unapproved values", async () => {

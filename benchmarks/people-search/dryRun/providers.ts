@@ -290,7 +290,7 @@ function answer(request: HttpRequest, accounts: SyntheticAccounts): Answer {
     };
   if (url === "https://api.socialapi.me/user")
     return { status: 200, body: { balance: accounts.socialApiCents } };
-  if (url === "https://linkdapi.com/api/i/v1/credits/balance/k/")
+  if (url === "https://renidly.com/api/panel/credits/balance/k/")
     return {
       status: 200,
       body: { data: { balance: accounts.renidlyCredits } },

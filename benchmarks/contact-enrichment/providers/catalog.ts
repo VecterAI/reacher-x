@@ -40,6 +40,9 @@ export type ProviderSpec = Readonly<{
   // Whether the provider can take this person for this kind; one that cannot
   // reports not_applicable, which never counts as a miss.
   eligible(person: Person, kind: ContactKind): boolean;
+  // Why our accounts could not run a kind, printed in the report when a run
+  // leaves that kind out (see withKinds).
+  noAccess?: Readonly<Partial<Record<ContactKind, string>>>;
 }>;
 
 const hasLinkedIn = (person: Person) => person.linkedinUrl !== null;
@@ -135,6 +138,9 @@ export const PROVIDERS: readonly ProviderSpec[] = [
       phone: usd(0.9, 0.3, "base + phone credits at $0.30"),
     },
     eligible: hasLinkedIn,
+    noAccess: {
+      phone: "Crustdata opens phone fields only after a sales call",
+    },
   },
   {
     id: "sixtyfour",
@@ -160,15 +166,27 @@ export const PROVIDERS: readonly ProviderSpec[] = [
     // Not on treg.to (checked 27 Nov 2026): called with our own key.
     transport: "direct",
     kinds: ["email", "phone"],
+    // Clay's own estimate per run (`clay routines get`, 29 Nov 2026), charged
+    // whether or not it finds; live credits come from the balance. Each run
+    // also uses a few action executions, a separate Clay budget.
     pricing: {
-      email: credits(
-        1,
-        0,
-        "Clay-managed work email, credits measured in smoke"
+      email: credits(1.1, 1.1, "Clay-managed Work Email, Clay's estimate"),
+      phone: credits(
+        10.3,
+        10.3,
+        "Clay-managed Mobile Phone Number, Clay's estimate"
       ),
-      phone: credits(1, 0, "Clay-managed phone, credits measured in smoke"),
     },
-    eligible: (person) => hasLinkedIn(person) || hasNameAndDomain(person),
+    // The managed routines' required inputs. Work Email takes the domain as
+    // the company name when a person has no company name (clayInputs).
+    eligible: (person, kind) =>
+      kind === "email"
+        ? person.companyDomain !== null
+        : person.company !== null && hasLinkedIn(person),
+    noAccess: {
+      phone:
+        "Clay runs phone lookups only on a paid plan; the workspace is on a trial",
+    },
   },
 ];
 
@@ -185,6 +203,42 @@ export type ContactLookup = (
   kind: ContactKind
 ) => Promise<LookupOutcome>;
 
+/**
+ * The provider limited to some kinds, for an account that cannot do the rest
+ * (Clay or Crustdata without phone access). Its other kinds are left out of
+ * the plan and the report, never run and never counted as misses.
+ */
+export const withKinds = (
+  spec: ProviderSpec,
+  kinds: readonly ContactKind[] | undefined
+): ProviderSpec =>
+  kinds
+    ? { ...spec, kinds: spec.kinds.filter((kind) => kinds.includes(kind)) }
+    : spec;
+
+/** Whether the provider can take this person for this kind at all. */
+export const applies = (
+  spec: ProviderSpec,
+  person: Person,
+  kind: ContactKind
+) => spec.kinds.includes(kind) && spec.eligible(person, kind);
+
+/** The outcome for a person the provider cannot take: no call, no cost. */
+export const notApplicable = (
+  spec: ProviderSpec,
+  person: Person,
+  kind: ContactKind
+): LookupOutcome => ({
+  providerId: spec.id,
+  personId: person.id,
+  kind,
+  status: "not_applicable",
+  contacts: [],
+  latencyMs: 0,
+  costUsd: 0,
+  credits: 0,
+});
+
 /** Runs a lookup only for people the provider can take; the rest are not_applicable at no cost. */
 export async function lookupOrSkip(
   lookup: ContactLookup,
@@ -192,16 +246,6 @@ export async function lookupOrSkip(
   person: Person,
   kind: ContactKind
 ): Promise<LookupOutcome> {
-  if (!spec.kinds.includes(kind) || !spec.eligible(person, kind))
-    return {
-      providerId: spec.id,
-      personId: person.id,
-      kind,
-      status: "not_applicable",
-      contacts: [],
-      latencyMs: 0,
-      costUsd: 0,
-      credits: 0,
-    };
+  if (!applies(spec, person, kind)) return notApplicable(spec, person, kind);
   return lookup(spec, person, kind);
 }
