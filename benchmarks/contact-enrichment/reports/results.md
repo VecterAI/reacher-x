@@ -2,7 +2,7 @@
 
 Run `ce-d90dcbacee21`, 1-7 Dec 2026, issue [#171](https://github.com/VecterAI/reacher-x/issues/171). 120 people of the kind ReacherX finds, 30 from each source: LinkedIn B2B, LinkedIn founders / creators / candidates, X with a website, X handle only. 4 of them are anchors whose real contacts we know. Each person went to each provider once, one call at a time, in 3 stages: smoke (10 people), pilot (100), final (120).
 
-Every returned contact is checked by neutral verifiers, never by the provider's own flags. A provider's hit rate leaves out people it cannot take at all (for example Apollo and Renidly cannot take people known only by an X handle, so those are N/A for them).
+Up to the first two distinct contacts returned per lookup are checked by neutral verifiers, never by the provider's own flags. A provider's hit rate leaves out people it cannot take at all (for example Apollo and Renidly cannot take people known only by an X handle, so those are N/A for them).
 
 ## Verdict
 
@@ -29,7 +29,7 @@ Email · strict hit rate (verified deliverable, catch-all not counted)
 ```
 
 - Counting catch-all domains as hits, most providers land at 43-46% (Context.dev 12%). Catch-all means the server accepts any address, so the email may not reach the person.
-- Precision is verified contacts over contacts returned. Renidly is the most precise at 66%.
+- Precision is verified contacts over contacts graded (up to the first two distinct contacts returned per lookup). Renidly is the most precise at 66%.
 - The confidence intervals overlap for the top 5, so they are close; the waterfall is where the real gain is.
 
 ## 2. Phone
