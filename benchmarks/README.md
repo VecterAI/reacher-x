@@ -1,5 +1,35 @@
 # Benchmark development
 
+## Standalone quick start (`VecterAI/benchmarks`)
+
+Run the benchmark harnesses and synthetic dry runs directly from `benchmarks/` (or a standalone clone of `VecterAI/benchmarks`) without installing the Next.js or Convex app.
+
+Requires Node.js 22 or later (`pnpm` or `npm`).
+
+```sh
+cd benchmarks   # omit if cloned directly from VecterAI/benchmarks
+pnpm install
+pnpm benchmark:contact --dry-run
+pnpm test:contact
+pnpm test
+pnpm typecheck
+```
+
+With `npm`:
+
+```sh
+npm install
+npm run benchmark:contact -- --dry-run
+npm run test:contact
+npm test
+npm run typecheck
+```
+
+- Published #171 contact enrichment results (120 real prospects, aggregate-only): [contact-enrichment/reports/results.md](contact-enrichment/reports/results.md).
+- For people search dry runs in standalone mode, run `pnpm benchmark --dry-run` (or `npm run benchmark -- --dry-run`). Two tests that verify the people-search proposal PDF hash skip automatically when `docs/benchmark/people-search-v2-proposal.pdf` from `VecterAI/reacher-x` is absent.
+
+## Full monorepo setup (`VecterAI/reacher-x`)
+
 The [final people search v2 proposal](../docs/benchmark/people-search-v2-proposal.pdf) is the design reference. `people-search/setup/plan.ts` records its path and SHA-256; `--plan` verifies the PDF before printing the plan. When an approved proposal changes, review the plan and update the source hash together. Do not silently change the methodology to match an implementation shortcut.
 
 Requires Node.js 22 or later and the repository's pinned pnpm version.

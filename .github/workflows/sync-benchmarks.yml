@@ -1,0 +1,45 @@
+name: Sync benchmarks
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "benchmarks/**"
+      - ".github/workflows/sync-benchmarks.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: sync-benchmarks
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  mirror:
+    name: Mirror benchmarks/ to VecterAI/benchmarks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check sync token
+        env:
+          BENCHMARKS_SYNC_TOKEN: ${{ secrets.BENCHMARKS_SYNC_TOKEN }}
+        run: |
+          if [ -z "${BENCHMARKS_SYNC_TOKEN:-}" ]; then
+            echo "::error::BENCHMARKS_SYNC_TOKEN repository secret is not configured. Create VecterAI/benchmarks and add BENCHMARKS_SYNC_TOKEN to enable mirroring."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Split and push benchmarks subtree
+        env:
+          BENCHMARKS_SYNC_TOKEN: ${{ secrets.BENCHMARKS_SYNC_TOKEN }}
+        run: |
+          git subtree split --prefix=benchmarks -b benchmarks-sync
+          AUTH_HEADER=$(printf 'x-access-token:%s' "${BENCHMARKS_SYNC_TOKEN}" | base64 | tr -d '\n')
+          git -c "http.https://github.com/VecterAI/benchmarks.git.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" \
+            push --force https://github.com/VecterAI/benchmarks.git benchmarks-sync:main

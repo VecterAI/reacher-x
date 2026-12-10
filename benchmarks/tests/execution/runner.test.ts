@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import {
   mkdtemp,
   mkdir,
@@ -377,69 +378,81 @@ test("empty criteria, missing examples, mismatched dates and duplicate unit IDs 
   assert.equal(calls, 0);
 });
 
-test("CLI offline execution validates the approved prompts and resumes without printing saved responses", async (t) => {
-  const { root, run } = await fixture(t);
-  run.manifest.planId = peopleSearchPlan.id;
-  run.manifest.sourceProposal = {
-    path: peopleSearchPlan.sourceProposal.path,
-    sha256: peopleSearchPlan.sourceProposal.sha256,
-  };
-  run.manifest.tasks = peopleSearchPlan.prompts.map((prompt) => ({
-    id: String(prompt.id),
-    prompt: prompt.text,
-    entityType: peopleSearchPlan.categories[prompt.category].entityType,
-    referenceDate,
-    criteria: [
-      {
-        id: "synthetic-criterion",
-        requirement: "Synthetic offline fixture only",
-        required: true,
-      },
-    ],
-    definitionNotes: [],
-  }));
-  run.manifest.referenceExamples = run.manifest.tasks.map((task) => ({
-    taskId: task.id,
-    artifact: run.units[0].input,
-  }));
-  run.units[0].taskId = "14";
-  run.units[1].taskId = "15";
-  run.manifest.planSha256 = getPlanDigest(run.manifest);
-  const source = fileURLToPath(
-    new URL(
-      "../../../docs/benchmark/people-search-v2-proposal.pdf",
-      import.meta.url
-    )
-  );
-  await copyFile(source, join(root, run.manifest.sourceProposal.path));
-  const packet = join(root, "benchmarks/.local/offline-run.json");
-  await writeFile(packet, JSON.stringify(run), { mode: 0o600 });
-  const tsx = createRequire(import.meta.url).resolve("tsx/cli");
-  const cli = fileURLToPath(new URL("../../cli.ts", import.meta.url));
-  const execute = promisify(execFile);
-  for (const [completed, reused] of [
-    [2, 0],
-    [0, 2],
-  ]) {
-    const { stdout } = await execute(
-      process.execPath,
-      [tsx, cli, "--offline-run", packet],
-      { cwd: root }
+const proposalSource = fileURLToPath(
+  new URL(
+    "../../../docs/benchmark/people-search-v2-proposal.pdf",
+    import.meta.url
+  )
+);
+
+test(
+  "CLI offline execution validates the approved prompts and resumes without printing saved responses",
+  {
+    skip: existsSync(proposalSource)
+      ? false
+      : "Requires docs/benchmark/people-search-v2-proposal.pdf from VecterAI/reacher-x",
+  },
+  async (t) => {
+    const { root, run } = await fixture(t);
+    run.manifest.planId = peopleSearchPlan.id;
+    run.manifest.sourceProposal = {
+      path: peopleSearchPlan.sourceProposal.path,
+      sha256: peopleSearchPlan.sourceProposal.sha256,
+    };
+    run.manifest.tasks = peopleSearchPlan.prompts.map((prompt) => ({
+      id: String(prompt.id),
+      prompt: prompt.text,
+      entityType: peopleSearchPlan.categories[prompt.category].entityType,
+      referenceDate,
+      criteria: [
+        {
+          id: "synthetic-criterion",
+          requirement: "Synthetic offline fixture only",
+          required: true,
+        },
+      ],
+      definitionNotes: [],
+    }));
+    run.manifest.referenceExamples = run.manifest.tasks.map((task) => ({
+      taskId: task.id,
+      artifact: run.units[0].input,
+    }));
+    run.units[0].taskId = "14";
+    run.units[1].taskId = "15";
+    run.manifest.planSha256 = getPlanDigest(run.manifest);
+    await copyFile(
+      proposalSource,
+      join(root, run.manifest.sourceProposal.path)
     );
-    const output: unknown = JSON.parse(stdout);
-    assert.ok(
-      typeof output === "object" &&
-        output !== null &&
-        "completed" in output &&
-        "reused" in output
+    const packet = join(root, "benchmarks/.local/offline-run.json");
+    await writeFile(packet, JSON.stringify(run), { mode: 0o600 });
+    const tsx = createRequire(import.meta.url).resolve("tsx/cli");
+    const cli = fileURLToPath(new URL("../../cli.ts", import.meta.url));
+    const execute = promisify(execFile);
+    for (const [completed, reused] of [
+      [2, 0],
+      [0, 2],
+    ]) {
+      const { stdout } = await execute(
+        process.execPath,
+        [tsx, cli, "--offline-run", packet],
+        { cwd: root }
+      );
+      const output: unknown = JSON.parse(stdout);
+      assert.ok(
+        typeof output === "object" &&
+          output !== null &&
+          "completed" in output &&
+          "reused" in output
+      );
+      assert.equal(output.completed, completed);
+      assert.equal(output.reused, reused);
+      assert.ok(!stdout.includes("Synthetic Company"));
+    }
+    run.manifest.tasks[0].prompt = "Changed wording";
+    assert.throws(
+      () => assertPeopleSearchManifest(run.manifest),
+      /approved prompt/
     );
-    assert.equal(output.completed, completed);
-    assert.equal(output.reused, reused);
-    assert.ok(!stdout.includes("Synthetic Company"));
   }
-  run.manifest.tasks[0].prompt = "Changed wording";
-  assert.throws(
-    () => assertPeopleSearchManifest(run.manifest),
-    /approved prompt/
-  );
-});
+);
