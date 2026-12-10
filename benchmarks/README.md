@@ -27,6 +27,7 @@ npm run typecheck
 
 - Published #171 contact enrichment results (120 real prospects, aggregate-only): [contact-enrichment/reports/results.md](contact-enrichment/reports/results.md).
 - For people search dry runs in standalone mode, run `pnpm benchmark --dry-run` (or `npm run benchmark -- --dry-run`). Two tests that verify the people-search proposal PDF hash skip automatically when `docs/benchmark/people-search-v2-proposal.pdf` from `VecterAI/reacher-x` is absent.
+- People search `--plan`, `--freeze`, offline runs and `--live` steps verify that proposal PDF (and `--live` drives the ReacherX Convex backend), so run them from a full `VecterAI/reacher-x` checkout (see below). The standalone mirror is for contact enrichment, dry runs and tests.
 
 ## Full monorepo setup (`VecterAI/reacher-x`)
 
