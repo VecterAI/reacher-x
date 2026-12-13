@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { resolveBenchmarkRoot } from "../../core/setup/env";
 import { FileCheckpointStore } from "../../core/execution/checkpoints";
 import { BudgetStop } from "../../core/execution/spend";
 import {
@@ -1178,4 +1179,35 @@ test("dev prospects map to input records with opaque IDs, buckets by headline or
     await resolveShortLink("https://example.org/x", fetcher),
     "https://example.org/x"
   );
+});
+
+test("resolveBenchmarkRoot lifts monorepo benchmarks/ cwd to the repo root", async () => {
+  const base = await mkdtemp(join(tmpdir(), "bench-root-"));
+  try {
+    const repo = join(base, "reacher-x");
+    const repoBench = join(repo, "benchmarks");
+    await mkdir(join(repoBench, "contact-enrichment"), { recursive: true });
+    await mkdir(join(repo, "convex"), { recursive: true });
+    await writeFile(join(repo, "package.json"), "{}");
+    await writeFile(join(repo, "convex/schema.ts"), "");
+    await writeFile(join(repoBench, "contact-enrichment/cli.ts"), "");
+
+    assert.equal(resolveBenchmarkRoot(repoBench), repo);
+    assert.equal(resolveBenchmarkRoot(repo), repo);
+
+    // A standalone clone nested inside another project (or inside the monorepo) stays at its own root.
+    const nestedStandalone = join(base, "outer/benchmarks");
+    await mkdir(join(nestedStandalone, "contact-enrichment"), {
+      recursive: true,
+    });
+    await mkdir(join(base, "outer/.git"), { recursive: true });
+    await writeFile(join(base, "outer/package.json"), "{}");
+    await writeFile(join(nestedStandalone, "contact-enrichment/cli.ts"), "");
+    assert.equal(resolveBenchmarkRoot(nestedStandalone), nestedStandalone);
+
+    await mkdir(join(repoBench, ".git"), { recursive: true });
+    assert.equal(resolveBenchmarkRoot(repoBench), repoBench);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
 });

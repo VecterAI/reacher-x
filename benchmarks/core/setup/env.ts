@@ -1,5 +1,6 @@
+import { existsSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { parseEnv } from "node:util";
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -83,6 +84,27 @@ function hasValue(value: string | undefined): value is string {
   return !/^(?:<.*>|your[_ -].*|replace[_ -].*|change[_ -]?me|placeholder|todo|\.{3})$/i.test(
     value.trim()
   );
+}
+
+/**
+ * When a benchmark CLI runs from inside the monorepo's `benchmarks/` folder,
+ * lift the root to the parent repo so `benchmarks/.local/...` and
+ * `.env.benchmark.local` resolve to the same files as from the repo root.
+ * In a standalone `VecterAI/benchmarks` checkout, stay at `cwd`.
+ */
+export function resolveBenchmarkRoot(cwd = process.cwd()): string {
+  const parent = dirname(cwd);
+  if (
+    parent !== cwd &&
+    basename(cwd) === "benchmarks" &&
+    !existsSync(join(cwd, ".git")) &&
+    existsSync(join(cwd, "contact-enrichment/cli.ts")) &&
+    existsSync(join(parent, "package.json")) &&
+    existsSync(join(parent, "convex/schema.ts"))
+  ) {
+    return parent;
+  }
+  return cwd;
 }
 
 /** Read credentials locally without modifying process.env or contacting services. */

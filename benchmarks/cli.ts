@@ -4,6 +4,7 @@ import {
   formatEnvironmentReport,
   inspectBenchmarkEnvironment,
   readBenchmarkEnvironment,
+  resolveBenchmarkRoot,
 } from "./core/setup/env";
 import {
   assertPeopleSearchManifest,
@@ -171,9 +172,10 @@ async function main() {
     return;
   }
 
+  const root = resolveBenchmarkRoot();
+
   if (options.live !== undefined && isStep(options.live)) {
     const step = options.live;
-    const root = process.cwd();
     await verifyProposal(root, peopleSearchPlan.sourceProposal);
     const environment = await readBenchmarkEnvironment(root);
     const interrupt = interruptOnSignals();
@@ -240,14 +242,14 @@ async function main() {
       JSON.parse(await readFile(options["offline-run"], "utf8"))
     );
     assertPeopleSearchManifest(run.manifest);
-    const summary = await runOfflineUnits(process.cwd(), run);
+    const summary = await runOfflineUnits(root, run);
     console.log(JSON.stringify(summary, null, 2));
   } else if (options.freeze) {
     // Reference examples are real people and companies, so the input must be
     // a private file; the store rejects paths outside benchmarks/.local/,
     // parent-directory steps and symlinks.
-    await verifyProposal(process.cwd(), peopleSearchPlan.sourceProposal);
-    const store = new FileCheckpointStore(process.cwd(), "freeze");
+    await verifyProposal(root, peopleSearchPlan.sourceProposal);
+    const store = new FileCheckpointStore(root, "freeze");
     const text = await store.readPrivate(options.freeze);
     if (text === null) {
       console.error("The freeze input file was not found.");
@@ -260,7 +262,7 @@ async function main() {
       `Plan frozen: ${plan.tasks.length} prompts, reference date ${plan.referenceDate}, digest ${plan.planSha256}.`
     );
   } else if (options.reset) {
-    const environment = await readBenchmarkEnvironment(process.cwd());
+    const environment = await readBenchmarkEnvironment(root);
     const deployment = environment.CONVEX_DEPLOYMENT;
     if (
       !deployment?.startsWith("dev:") ||
@@ -275,8 +277,8 @@ async function main() {
       return;
     }
     const dev = deployment as `dev:${string}`;
-    const driver = new ConvexReacherXDriver(dev, npxConvexRunner(dev));
-    const store = new FileCheckpointStore(process.cwd(), "reset");
+    const driver = new ConvexReacherXDriver(dev, npxConvexRunner(dev, root));
+    const store = new FileCheckpointStore(root, "reset");
     const file = sessionFileIn(store);
     await store.withLock(async () => {
       if (!(await hasOpenSession(file))) {
@@ -293,21 +295,21 @@ async function main() {
         );
     });
   } else if (options.plan) {
-    await verifyProposal(process.cwd(), peopleSearchPlan.sourceProposal);
+    await verifyProposal(root, peopleSearchPlan.sourceProposal);
     console.log(JSON.stringify(peopleSearchPlan, null, 2));
   } else if (options["check-env"]) {
-    const environment = await readBenchmarkEnvironment(process.cwd());
+    const environment = await readBenchmarkEnvironment(root);
     const report = inspectBenchmarkEnvironment(environment);
     console.log(formatEnvironmentReport(report));
     if (report.issues.length) process.exitCode = 1;
   } else if (options["capture-replay"]) {
-    const set = await captureQuickCheck(options["capture-replay"]);
+    const set = await captureQuickCheck(options["capture-replay"], root);
     const spent = set.linkedPages.spentUsd.toFixed(3);
     console.log(
       `Quick-check set ${set.setId}: ${set.cases} cases, linked pages USD ${spent}.`
     );
   } else if (options["restore-model"]) {
-    const deps = await quickCheckDependencies(process.cwd());
+    const deps = await quickCheckDependencies(root);
     const restored = await deps.store.withLock(() =>
       restoreQuickCheckModel(deps)
     );
@@ -319,7 +321,7 @@ async function main() {
   } else if (options.publish) {
     // Only after the step's private report has been reviewed: the writer
     // refuses any personal field, link, email or unapproved label.
-    const store = new FileCheckpointStore(process.cwd(), options.publish);
+    const store = new FileCheckpointStore(root, options.publish);
     const text = await store.readPrivate(store.runFile("aggregate.json"));
     if (text === null) {
       console.error("That run has no aggregate report yet.");
@@ -327,7 +329,7 @@ async function main() {
       return;
     }
     const paths = await writePublicResults(
-      process.cwd(),
+      root,
       peopleSearchPlan.artifacts.public,
       JSON.parse(text),
       peopleSearchPublicVocabulary(),
@@ -339,17 +341,20 @@ async function main() {
   } else {
     // The quick check needs a captured set; until one exists, show the help.
     const captured = await new FileCheckpointStore(
-      process.cwd(),
+      root,
       "quick-check"
     ).readPrivate(CURRENT_SET_PATH);
     if (captured === null && !modifiesQuickCheck(options)) {
       console.log(help);
       return;
     }
-    const result = await runQuickCheck({
-      model: options.model,
-      learning: options.learning as "on" | "off" | "both" | undefined,
-    });
+    const result = await runQuickCheck(
+      {
+        model: options.model,
+        learning: options.learning as "on" | "off" | "both" | undefined,
+      },
+      await quickCheckDependencies(root)
+    );
     console.log(result.markdown);
   }
 }

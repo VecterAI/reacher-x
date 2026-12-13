@@ -5,7 +5,10 @@ import { liveTransport, recordingTransport } from "../core/calls/http";
 import { FileCheckpointStore } from "../core/execution/checkpoints";
 import { keyFingerprint } from "../core/execution/spend";
 import { systemClock } from "../core/execution/workspaceRun";
-import { readBenchmarkEnvironment } from "../core/setup/env";
+import {
+  readBenchmarkEnvironment,
+  resolveBenchmarkRoot,
+} from "../core/setup/env";
 import type { JsonValue } from "../core/setup/manifest";
 import { tregAccount } from "../core/steps/balances";
 import { dryRun } from "./dryRun/dryRun";
@@ -351,7 +354,7 @@ async function main() {
     },
     strict: true,
   });
-  const root = process.cwd();
+  const root = resolveBenchmarkRoot();
   const chosen = [
     values["dry-run"],
     values["import-prospects"],
