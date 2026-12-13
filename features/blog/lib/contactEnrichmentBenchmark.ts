@@ -18,11 +18,11 @@ export const PROVIDERS = [
 export type Provider = (typeof PROVIDERS)[number];
 
 export const PEOPLE_GROUPS = [
-  { id: "all", label: "Everyone" },
-  { id: "linkedinBusiness", label: "LinkedIn, business roles" },
-  { id: "linkedinFounders", label: "LinkedIn, founders and creators" },
-  { id: "xWebsite", label: "X, with a website" },
-  { id: "xHandle", label: "X, handle only" },
+  { id: "all", label: "All sources" },
+  { id: "linkedinBusiness", label: "LinkedIn B2B" },
+  { id: "linkedinFounders", label: "LinkedIn founders & creators" },
+  { id: "xWebsite", label: "X with website" },
+  { id: "xHandle", label: "X handle only" },
 ] as const;
 export type PeopleGroup = (typeof PEOPLE_GROUPS)[number]["id"];
 

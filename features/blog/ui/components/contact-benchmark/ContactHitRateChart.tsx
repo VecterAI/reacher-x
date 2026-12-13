@@ -60,7 +60,7 @@ export function ContactHitRateChart() {
               <SelectTrigger
                 size="xs"
                 className="w-auto max-w-full"
-                aria-label="Group of people"
+                aria-label="Filter by source"
               >
                 <SelectValue />
               </SelectTrigger>
