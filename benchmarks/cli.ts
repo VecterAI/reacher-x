@@ -277,7 +277,7 @@ async function main() {
       return;
     }
     const dev = deployment as `dev:${string}`;
-    const driver = new ConvexReacherXDriver(dev, npxConvexRunner(dev));
+    const driver = new ConvexReacherXDriver(dev, npxConvexRunner(dev, root));
     const store = new FileCheckpointStore(root, "reset");
     const file = sessionFileIn(store);
     await store.withLock(async () => {

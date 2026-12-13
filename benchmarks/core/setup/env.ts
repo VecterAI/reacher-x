@@ -97,9 +97,10 @@ export function resolveBenchmarkRoot(cwd = process.cwd()): string {
   if (
     parent !== cwd &&
     basename(cwd) === "benchmarks" &&
+    !existsSync(join(cwd, ".git")) &&
     existsSync(join(cwd, "contact-enrichment/cli.ts")) &&
     existsSync(join(parent, "package.json")) &&
-    (existsSync(join(parent, ".git")) || existsSync(join(parent, "convex")))
+    existsSync(join(parent, "convex/schema.ts"))
   ) {
     return parent;
   }

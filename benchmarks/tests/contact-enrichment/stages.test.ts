@@ -1189,15 +1189,24 @@ test("resolveBenchmarkRoot lifts monorepo benchmarks/ cwd to the repo root", asy
     await mkdir(join(repoBench, "contact-enrichment"), { recursive: true });
     await mkdir(join(repo, "convex"), { recursive: true });
     await writeFile(join(repo, "package.json"), "{}");
+    await writeFile(join(repo, "convex/schema.ts"), "");
     await writeFile(join(repoBench, "contact-enrichment/cli.ts"), "");
 
     assert.equal(resolveBenchmarkRoot(repoBench), repo);
     assert.equal(resolveBenchmarkRoot(repo), repo);
 
-    const standalone = join(base, "standalone/benchmarks");
-    await mkdir(join(standalone, "contact-enrichment"), { recursive: true });
-    await writeFile(join(standalone, "contact-enrichment/cli.ts"), "");
-    assert.equal(resolveBenchmarkRoot(standalone), standalone);
+    // A standalone clone nested inside another project (or inside the monorepo) stays at its own root.
+    const nestedStandalone = join(base, "outer/benchmarks");
+    await mkdir(join(nestedStandalone, "contact-enrichment"), {
+      recursive: true,
+    });
+    await mkdir(join(base, "outer/.git"), { recursive: true });
+    await writeFile(join(base, "outer/package.json"), "{}");
+    await writeFile(join(nestedStandalone, "contact-enrichment/cli.ts"), "");
+    assert.equal(resolveBenchmarkRoot(nestedStandalone), nestedStandalone);
+
+    await mkdir(join(repoBench, ".git"), { recursive: true });
+    assert.equal(resolveBenchmarkRoot(repoBench), repoBench);
   } finally {
     await rm(base, { recursive: true, force: true });
   }
