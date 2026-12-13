@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import { Bar, BarChart, LabelList, XAxis, YAxis } from "recharts";
+import { ChartCard } from "@/features/analytics/ui/components/ChartCard";
 import {
-  ChartContainer,
   ChartTooltip,
   ChartTooltipContent,
   type ChartConfig,
@@ -25,10 +25,14 @@ import {
 import { ContactKindTabs } from "./ContactKindTabs";
 
 const chartConfig = {
-  rate: { label: "Verified", color: "hsl(var(--chart-1))" },
+  rate: { label: "Hit rate", color: "hsl(var(--chart-1))" },
 } satisfies ChartConfig;
 
-const ROW_HEIGHT = 40;
+function getChartHeightClass(rowCount: number) {
+  if (rowCount <= 2) return "h-[130px] min-h-0";
+  if (rowCount <= 4) return "h-[200px] min-h-0";
+  return "h-[260px]";
+}
 
 /** Verified hit rate per provider, switchable by contact type and group of people. */
 export function ContactHitRateChart() {
@@ -39,63 +43,96 @@ export function ContactHitRateChart() {
 
   return (
     <figure className="not-prose my-8">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <ContactKindTabs value={kind} onChange={setKind} />
-        <Select
-          value={group}
-          onValueChange={(value) => {
-            const match = PEOPLE_GROUPS.find((item) => item.id === value);
-            if (match) setGroup(match.id);
-          }}
-        >
-          <SelectTrigger
-            size="sm"
-            className="w-auto min-w-48"
-            aria-label="Group of people"
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {PEOPLE_GROUPS.map((item) => (
-              <SelectItem key={item.id} value={item.id}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-
-      <ChartContainer
+      <ChartCard
+        title="Verified hit rate by provider"
         config={chartConfig}
-        className="min-h-0 w-full"
-        style={{ height: rates.length * ROW_HEIGHT }}
+        chartHeight={getChartHeightClass(rates.length)}
+        action={
+          <>
+            <ContactKindTabs value={kind} onChange={setKind} />
+            <Select
+              value={group}
+              onValueChange={(value) => {
+                const match = PEOPLE_GROUPS.find((item) => item.id === value);
+                if (match) setGroup(match.id);
+              }}
+            >
+              <SelectTrigger
+                size="xs"
+                className="w-auto max-w-full"
+                aria-label="Group of people"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {PEOPLE_GROUPS.map((item) => (
+                  <SelectItem key={item.id} value={item.id}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </>
+        }
       >
         <BarChart
           data={rates}
           layout="vertical"
-          margin={{ top: 0, right: 40, bottom: 0, left: 0 }}
-          barSize={20}
+          margin={{ top: 10, right: 36, bottom: 0, left: 10 }}
         >
-          <XAxis type="number" domain={[0, 100]} hide />
+          <XAxis
+            type="number"
+            domain={[0, 100]}
+            tickLine={false}
+            axisLine={false}
+            tickMargin={8}
+            fontSize={12}
+            tickFormatter={(value: number) => `${value}%`}
+          />
           <YAxis
             type="category"
             dataKey="provider"
             tickLine={false}
             axisLine={false}
-            width={88}
-            fontSize={13}
+            tickMargin={8}
+            width={80}
+            fontSize={12}
           />
           <ChartTooltip
-            cursor={false}
+            cursor={{ fill: "hsl(var(--muted))", opacity: 0.5 }}
             content={
               <ChartTooltipContent
-                hideIndicator
+                indicator="dot"
+                labelFormatter={(_, payload) => {
+                  const row = payload[0]?.payload as
+                    | (typeof rates)[number]
+                    | undefined;
+                  return row?.provider ?? "";
+                }}
                 formatter={(_value, _name, item) => {
                   const row = item.payload as (typeof rates)[number];
                   return (
-                    <span className="tabular-nums">
-                      {row.found} of {row.eligible} people
-                    </span>
+                    <div className="flex flex-col gap-1">
+                      <div className="flex items-center gap-2">
+                        <div
+                          className="h-2.5 w-2.5 shrink-0 rounded-[2px] border"
+                          style={{
+                            backgroundColor: "hsl(var(--chart-1))",
+                            borderColor: "hsl(var(--chart-1))",
+                          }}
+                        />
+                        <span className="text-muted-foreground">Hit rate</span>
+                        <span className="ml-auto font-mono font-medium tabular-nums">
+                          {row.rate}%
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 pl-[18px]">
+                        <span className="text-muted-foreground">Verified</span>
+                        <span className="ml-auto font-mono font-medium tabular-nums">
+                          {row.found} / {row.eligible}
+                        </span>
+                      </div>
+                    </div>
                   );
                 }}
               />
@@ -115,9 +152,9 @@ export function ContactHitRateChart() {
             />
           </Bar>
         </BarChart>
-      </ChartContainer>
+      </ChartCard>
 
-      <figcaption className="text-muted-foreground mt-3 text-sm leading-6">
+      <figcaption className="text-muted-foreground mt-3 text-center text-sm leading-5">
         Share of people with a verified {contact}, out of the people each
         provider could look up.
         {missing.length > 0 &&

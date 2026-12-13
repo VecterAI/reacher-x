@@ -18,11 +18,11 @@ export function ContactKindTabs({
         if (next === "email" || next === "phone") onChange(next);
       }}
     >
-      <TabsList size="sm" aria-label="Contact type">
-        <TabsTrigger size="sm" value="email">
+      <TabsList size="xs" aria-label="Contact type">
+        <TabsTrigger size="xs" value="email">
           Email
         </TabsTrigger>
-        <TabsTrigger size="sm" value="phone">
+        <TabsTrigger size="xs" value="phone">
           Phone
         </TabsTrigger>
       </TabsList>
