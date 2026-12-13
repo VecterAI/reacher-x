@@ -39,7 +39,7 @@ test("launch collection preserves history, removes samples, and has unique dates
   ])
     assert.ok(!files.includes(file), file);
   const real = all;
-  assert.equal(real.length, 62);
+  assert.equal(real.length, 63);
   assert.equal(new Set(real.map((post) => post.date)).size, real.length);
   assert.ok(real.every((post) => !post.draft));
   for (const [slug, date] of historical)
@@ -48,7 +48,7 @@ test("launch collection preserves history, removes samples, and has unique dates
     real.find((post) => post.slug === "introducing-reacherx-v4")?.date,
     "2026-06-29"
   );
-  assert.equal(BLOG_CATEGORIES.length, 6);
+  assert.equal(BLOG_CATEGORIES.length, 7);
   assert.equal(
     BLOG_CATEGORIES.find((item) => item.slug === "perspectives")?.label,
     "Founder Notes"
@@ -113,7 +113,7 @@ test("new prose is complete, contains no em dashes, and exposes readable placeho
   const posts = (await getBlogPosts()).filter(
     (post) => !historical.has(post.slug)
   );
-  assert.equal(posts.length, 60);
+  assert.equal(posts.length, 61);
   for (const post of posts) {
     assert.doesNotMatch(
       post.title + post.description + post.content,

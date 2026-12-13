@@ -128,35 +128,11 @@
   font-size: 1rem;
   line-height: 1.5rem;
 }
-.blog-prose table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.875rem;
-  line-height: 1.5rem;
-  overflow-wrap: normal;
-}
-.blog-prose :where(th, td) {
-  border-bottom: 1px solid hsl(var(--border));
-  padding: 0.75rem;
-  text-align: left;
-  vertical-align: top;
-  font-variant-numeric: tabular-nums;
-}
-.blog-prose th {
-  font-weight: 500;
-  white-space: nowrap;
-}
-.blog-prose td {
-  min-width: 10rem;
-  max-width: 24rem;
-}
+/* Table look is shared with agent chat (markdownTableClasses); only number columns differ. */
 .blog-prose .blog-table-number {
   min-width: 0;
   width: 1%;
   white-space: nowrap;
-}
-.blog-prose tbody tr:last-child td {
-  border-bottom: 0;
 }
 .blog-prose [data-footnotes] {
   margin-top: 2rem;
