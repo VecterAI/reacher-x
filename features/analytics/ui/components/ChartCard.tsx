@@ -57,7 +57,9 @@ export const ChartCard = React.memo(function ChartCard({
       >
         <CardTitle className="text-lg font-medium">{title}</CardTitle>
         {action && (
-          <div className="flex flex-wrap items-center gap-2">{action}</div>
+          <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end">
+            {action}
+          </div>
         )}
       </CardHeader>
       <CardContent className="p-4 pt-0">
