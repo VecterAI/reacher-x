@@ -10,15 +10,15 @@ import {
   type CarouselApi,
 } from "@/shared/ui/components/Carousel";
 import {
-  PersonCheckIcon,
-  GroupIcon,
-  FolderCopyIcon,
-  InsertChartIcon,
-  ActivityZoneIcon,
-  ForumIcon,
-  EditIcon,
-  AutorenewIcon,
-} from "@/shared/ui/components/icons";
+  Activity,
+  ChartColumn,
+  Folders,
+  MessageCircle,
+  Pencil,
+  RefreshCw,
+  UserCheck,
+  Users,
+} from "lucide-react";
 import { useDemoVisibility } from "@/features/blog/ui/components/app-demo/useDemoVisibility";
 import { BlogAppDemo } from "@/features/blog/ui/components/app-demo/BlogAppDemo";
 import type { BlogDemoId } from "@/features/blog/lib/blogDemoHelpers";
@@ -39,14 +39,14 @@ export type CapabilityItem = {
 };
 
 const capabilityIcons = [
-  PersonCheckIcon,
-  GroupIcon,
-  FolderCopyIcon,
-  InsertChartIcon,
-  ActivityZoneIcon,
-  ForumIcon,
-  EditIcon,
-  AutorenewIcon,
+  UserCheck,
+  Users,
+  Folders,
+  ChartColumn,
+  Activity,
+  MessageCircle,
+  Pencil,
+  RefreshCw,
 ];
 export const MARKETING_CAPABILITIES: CapabilityItem[] =
   MARKETING_CAPABILITY_CONTENT.map((item, index) => ({
@@ -121,7 +121,7 @@ export function CapabilityCard({
         className="focus-visible:outline-ring flex flex-1 flex-col p-6 focus-visible:outline-2 focus-visible:outline-offset-[-2px] lg:p-8"
       >
         <div className="mb-5" aria-hidden="true">
-          <item.icon className="size-6 fill-current" />
+          <item.icon className="size-6" />
         </div>
         <h3 className="text-2xl leading-8 font-medium">{item.title}</h3>
         <p className="text-muted-foreground mt-4 text-base leading-7">

@@ -20,14 +20,13 @@ import {
   ToggleGroupItem,
 } from "@/shared/ui/components/ToggleGroup";
 import {
-  AccountCircleIcon,
-  ChangeHistoryIcon,
-  CheckBoxOutlineBlankIcon,
-  ForumIcon,
-  LinkedinIcon,
-  NewReleasesIcon,
-  TwitterIcon,
-} from "@/shared/ui/components/icons";
+  BadgeCheck,
+  CircleUserRound,
+  MessageCircle,
+  Square,
+  Triangle,
+} from "lucide-react";
+import { LinkedinIcon, TwitterIcon } from "@/shared/ui/components/icons";
 
 export type MentionEntityFilter = "all" | MentionEntityKind;
 
@@ -88,24 +87,15 @@ class MentionEntityMenuBoundary extends React.Component<
 function getMentionEntityIcon(kind: MentionEntitySearchResult["kind"]) {
   switch (kind) {
     case "plan":
-      return (
-        <ChangeHistoryIcon className="size-4 fill-current" aria-hidden="true" />
-      );
+      return <Triangle className="size-4" aria-hidden="true" />;
     case "task":
-      return (
-        <CheckBoxOutlineBlankIcon
-          className="size-4 fill-current"
-          aria-hidden="true"
-        />
-      );
+      return <Square className="size-4" aria-hidden="true" />;
     case "post":
-      return <ForumIcon className="size-4 fill-current" aria-hidden="true" />;
+      return <MessageCircle className="size-4" aria-hidden="true" />;
     case "prospect":
     case "attachment":
     default:
-      return (
-        <AccountCircleIcon className="size-4 fill-current" aria-hidden="true" />
-      );
+      return <CircleUserRound className="size-4" aria-hidden="true" />;
   }
 }
 
@@ -286,8 +276,8 @@ export function MentionEntityMenu({
                   {item.label}
                 </span>
                 {item.verified ? (
-                  <NewReleasesIcon
-                    className="text-primary size-3 fill-current"
+                  <BadgeCheck
+                    className="text-primary size-3"
                     aria-hidden="true"
                   />
                 ) : null}

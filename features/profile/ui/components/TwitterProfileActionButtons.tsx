@@ -14,11 +14,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/shared/ui/components/DropdownMenu";
-import {
-  AlternateEmailIcon,
-  MoreHorizIcon,
-  OpenInNewIcon,
-} from "@/shared/ui/components/icons";
+import { AtSign, ExternalLink, MoreHorizontal } from "lucide-react";
 import type { HydratedTwitterRelationshipDisplay } from "@/shared/lib/twitter/hydration";
 
 type PrimaryAction = HydratedTwitterRelationshipDisplay["primaryAction"];
@@ -180,7 +176,7 @@ export function TwitterProfileActionButtons({
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="outline" size="xsIcon" aria-label="Profile menu">
-            <MoreHorizIcon className="fill-muted-foreground" />
+            <MoreHorizontal className="text-muted-foreground size-4" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
@@ -192,7 +188,7 @@ export function TwitterProfileActionButtons({
                 window.open(profileUrl, "_blank", "noopener,noreferrer")
               }
             >
-              <OpenInNewIcon className="fill-current" />
+              <ExternalLink className="size-4" />
               Open on X/Twitter
             </DropdownMenuItem>
           ) : null}
@@ -206,7 +202,7 @@ export function TwitterProfileActionButtons({
                 )
               }
             >
-              <AlternateEmailIcon className="fill-current" />
+              <AtSign className="size-4" />
               Copy X/Twitter handle
             </DropdownMenuItem>
           ) : null}
@@ -220,7 +216,7 @@ export function TwitterProfileActionButtons({
                 )
               }
             >
-              <OpenInNewIcon className="fill-current" />
+              <ExternalLink className="size-4" />
               Copy profile link
             </DropdownMenuItem>
           ) : null}

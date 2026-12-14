@@ -44,14 +44,14 @@
 
 /* Inline icon sizing: em-based so icons match the responsive font size,
    slightly under x-height so they read as decoration, not content.
-   Shared icons are mask-based and default to black; fill currentColor. */
+   Color cascades via currentColor (filled brand icons set fill="currentColor"
+   on their own SVG, and Lucide icons stroke currentColor). */
 .scroll-fill-glyph {
   width: 0.95em;
   height: 0.95em;
   display: inline-block;
   vertical-align: -0.1em;
   margin-right: 0.15em;
-  fill: currentColor;
 }
 
 @media (prefers-reduced-motion: reduce) {

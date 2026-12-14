@@ -16,7 +16,7 @@ import { ThreadAwareTwitterReplyBody } from "@/features/prospects/ui/components/
 import { InlineFeatureStrip } from "@/shared/ui/components/InlineFeatureStrip";
 import { Button } from "@/shared/ui/components/Button";
 import { cn } from "@/shared/lib/utils";
-import { ChangeHistoryIcon, OpenInNewIcon } from "@/shared/ui/components/icons";
+import { ExternalLink, Triangle } from "lucide-react";
 import type {
   TwitterPostRef,
   TwitterPostSummary,
@@ -259,7 +259,7 @@ export function InlineReplyApprovalCard({
         leading={
           <>
             <div className="border-border rounded-md border p-1">
-              <ChangeHistoryIcon className="text-foreground size-4 fill-current" />
+              <Triangle className="text-foreground size-4" />
             </div>
             <span className="text-sm font-medium">
               {getLeadingLabel(status)}
@@ -296,7 +296,7 @@ export function InlineReplyApprovalCard({
             ) : null}
             {canOpenPanel ? (
               <Button variant="outline" size="xsIcon" onClick={onOpenPanel}>
-                <OpenInNewIcon className="fill-current" />
+                <ExternalLink className="size-4" />
               </Button>
             ) : null}
           </>

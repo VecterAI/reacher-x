@@ -8,7 +8,7 @@ import {
   PillLink,
   PillNavigation,
 } from "@/shared/ui/components/pill-navigation/Pill";
-import { SearchIcon, RssIcon } from "@/shared/ui/components/icons";
+import { Rss, Search } from "lucide-react";
 import {
   getPublishedBlogCategories,
   blogCategoryHref,
@@ -49,9 +49,9 @@ export function BlogToolbar({
       </PillNavigation>
       <div className="flex w-full items-center gap-2 lg:w-60 lg:shrink-0">
         <div className="relative min-w-0 flex-1">
-          <SearchIcon
+          <Search
             aria-hidden="true"
-            className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 fill-current"
+            className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2"
           />
           <Input
             size="sm"
@@ -73,7 +73,7 @@ export function BlogToolbar({
             "text-muted-foreground size-9 shrink-0 rounded-full"
           )}
         >
-          <RssIcon aria-hidden="true" className="fill-current" />
+          <Rss aria-hidden="true" className="size-4" />
         </a>
       </div>
     </div>

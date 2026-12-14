@@ -19,14 +19,14 @@ import {
   EmojiPickerFooter,
 } from "@/shared/ui/components/EmojiPicker";
 import {
-  ImageIcon,
-  VideoLibraryIcon,
-  AttachFileIcon,
-  MoodIcon,
-  FormatBoldIcon,
-  FormatItalicIcon,
-  ArrowUpwardIcon,
-} from "@/shared/ui/components/icons";
+  ArrowUp,
+  Bold,
+  Image,
+  Italic,
+  Paperclip,
+  Smile,
+  SquarePlay,
+} from "lucide-react";
 import { ToolbarConfig } from "../../types";
 
 interface ComposerToolbarUploadOptions {
@@ -143,7 +143,7 @@ function ComposerMediaControls({
             }}
             title="Add image"
           >
-            <ImageIcon className="fill-current" />
+            <Image className="size-4" />
           </Button>
         </>
       ) : null}
@@ -172,7 +172,7 @@ function ComposerMediaControls({
             }}
             title="Add video"
           >
-            <VideoLibraryIcon className="fill-current" />
+            <SquarePlay className="size-4" />
           </Button>
         </>
       ) : null}
@@ -201,7 +201,7 @@ function ComposerMediaControls({
             }}
             title="Add file"
           >
-            <AttachFileIcon className="fill-current" />
+            <Paperclip className="size-4" />
           </Button>
         </>
       ) : null}
@@ -235,7 +235,7 @@ function ComposerEmojiControl({
           disabled={interactionDisabled}
           tabIndex={interactionDisabled ? -1 : undefined}
         >
-          <MoodIcon className="fill-current" />
+          <Smile className="size-4" />
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-fit p-0">
@@ -279,7 +279,7 @@ function ComposerFormattingControls({
           title="Bold"
           disabled={state.interactionDisabled}
         >
-          <FormatBoldIcon className="fill-current" />
+          <Bold className="size-4" />
         </ToggleGroupItem>
       )}
       {config.showItalic && (
@@ -291,7 +291,7 @@ function ComposerFormattingControls({
           title="Italic"
           disabled={state.interactionDisabled}
         >
-          <FormatItalicIcon className="fill-current" />
+          <Italic className="size-4" />
         </ToggleGroupItem>
       )}
     </ToggleGroup>
@@ -331,7 +331,7 @@ function ComposerSubmitControls({
         size="xsIcon"
         aria-label={submitButtonText}
       >
-        <ArrowUpwardIcon className="size-4 fill-current" />
+        <ArrowUp className="size-4" />
       </Button>
     );
   }

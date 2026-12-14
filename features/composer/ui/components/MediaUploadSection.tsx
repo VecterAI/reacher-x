@@ -10,14 +10,7 @@ import Image from "next/image";
 import { Spinner } from "@/shared/ui/components/Spinner";
 import AnimatedPercent from "@/shared/ui/components/AnimatedPercent";
 import { MediaUpload } from "../../types";
-import {
-  AddIcon,
-  AutorenewIcon,
-  CloseIcon,
-  DescriptionIcon,
-  EditIcon,
-  PictureAsPdfIcon,
-} from "@/shared/ui/components/icons";
+import { File, Pencil, Plus, RefreshCw, X } from "lucide-react";
 import {
   Attachment,
   AttachmentAction,
@@ -201,9 +194,9 @@ export function MediaUploadSection({
                 >
                   <AttachmentMedia>
                     {upload.file.type.toLowerCase() === "application/pdf" ? (
-                      <PictureAsPdfIcon className="fill-current" />
+                      <File className="size-4" />
                     ) : (
-                      <DescriptionIcon className="size-4 fill-current" />
+                      <File className="size-4" />
                     )}
                   </AttachmentMedia>
                   <AttachmentContent>
@@ -220,7 +213,7 @@ export function MediaUploadSection({
                       onClick={() => onRemove?.(upload.id)}
                       aria-label={`Remove ${upload.file.name}`}
                     >
-                      <CloseIcon className="fill-current" />
+                      <X className="size-4" />
                     </AttachmentAction>
                   </AttachmentActions>
                 </Attachment>
@@ -287,7 +280,7 @@ export function MediaUploadSection({
                     className="absolute top-2 right-2"
                     aria-label="Remove media"
                   >
-                    <CloseIcon className="fill-current" />
+                    <X className="size-4" />
                   </Button>
                 </div>
               )}
@@ -322,9 +315,9 @@ export function MediaUploadSection({
                           }}
                         >
                           {upload.description ? (
-                            <EditIcon className="fill-current" />
+                            <Pencil className="size-4" />
                           ) : (
-                            <AddIcon className="fill-current" />
+                            <Plus className="size-4" />
                           )}
                           {upload.description
                             ? "Edit description"
@@ -359,8 +352,7 @@ export function MediaUploadSection({
                               }}
                               className="flex items-center gap-2"
                             >
-                              <AutorenewIcon className="fill-current" />{" "}
-                              Auto-fill
+                              <RefreshCw className="size-4" /> Auto-fill
                             </Button>
                             <div className="flex items-center gap-1">
                               <CharacterCounter

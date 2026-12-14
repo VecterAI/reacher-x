@@ -16,7 +16,7 @@ import {
   SidebarMenuItem,
   SidebarMenuButton,
 } from "@/shared/ui/components/Sidebar";
-import { FolderIcon } from "@/shared/ui/components/icons";
+import { Folder } from "lucide-react";
 import { Skeleton } from "@/shared/ui/components/Skeleton";
 import Link from "next/link";
 import { api } from "@/convex/_generated/api";
@@ -56,7 +56,7 @@ export function SidebarFooter() {
               className="pointer-events-none"
               tabIndex={-1}
             >
-              <FolderIcon className="fill-foreground" />
+              <Folder className="text-foreground size-4" />
               <Skeleton className="h-4 flex-1 rounded-sm" />
             </SidebarMenuButton>
           </SidebarMenuItem>
@@ -77,12 +77,12 @@ export function SidebarFooter() {
           >
             {locked ? (
               <>
-                <FolderIcon className="fill-foreground" />
+                <Folder className="text-foreground size-4" />
                 <span className="truncate">{workspaceName}</span>
               </>
             ) : (
               <Link id="rx-tour-workspace" href="/workspace">
-                <FolderIcon className="fill-foreground" />
+                <Folder className="text-foreground size-4" />
                 <span className="truncate">{workspaceName}</span>
               </Link>
             )}

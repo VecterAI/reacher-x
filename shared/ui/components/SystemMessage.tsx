@@ -3,7 +3,7 @@
 import { Button } from "@/shared/ui/components/Button";
 import { cn } from "@/shared/lib/utils";
 import { cva, type VariantProps } from "class-variance-authority";
-import { ErrorIcon, InfoIcon, WarningIcon } from "@/shared/ui/components/icons";
+import { CircleAlert, Info, TriangleAlert } from "lucide-react";
 import React from "react";
 
 const systemMessageVariants = cva(
@@ -85,11 +85,11 @@ export function SystemMessage({
 
     switch (variant) {
       case "error":
-        return <ErrorIcon className="size-4 fill-current" />;
+        return <CircleAlert className="size-4" />;
       case "warning":
-        return <WarningIcon className="size-4 fill-current" />;
+        return <TriangleAlert className="size-4" />;
       default:
-        return <InfoIcon className="size-4 fill-current" />;
+        return <Info className="size-4" />;
     }
   };
 
