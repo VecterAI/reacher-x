@@ -1299,15 +1299,33 @@ export const getWorkspaceProspectStageCounts = query({
   },
 });
 
+/** Verifies the authenticated caller can view the target workspace. */
+async function requireOwnedWorkspaceViewAccess(
+  ctx: QueryCtx,
+  workspaceId: Id<"workspaces">
+) {
+  const user = await requireUser(ctx, { notFoundMessage: "User not found" });
+  await requireOwnedWorkspace(ctx, workspaceId, {
+    user,
+    notFoundMessage: "Workspace not found",
+    notAuthorizedMessage: "Not authorized to view this workspace",
+  });
+  return user;
+}
+
 export const validateProspectStageCountAccessInternal = internalQuery({
   args: { workspaceId: v.id("workspaces") },
   handler: async (ctx, args) => {
-    const user = await requireUser(ctx, { notFoundMessage: "User not found" });
-    await requireOwnedWorkspace(ctx, args.workspaceId, {
-      user,
-      notFoundMessage: "Workspace not found",
-      notAuthorizedMessage: "Not authorized to view this workspace",
-    });
+    await requireOwnedWorkspaceViewAccess(ctx, args.workspaceId);
+    return true;
+  },
+});
+
+/** Validates caller workspace ownership for public actions reading prospect summaries. */
+export const validateWorkspaceProspectAccessInternal = internalQuery({
+  args: { workspaceId: v.id("workspaces") },
+  handler: async (ctx, args) => {
+    await requireOwnedWorkspaceViewAccess(ctx, args.workspaceId);
     return true;
   },
 });
@@ -1479,6 +1497,7 @@ export const getFilteredProspectSummariesByProspectIdsInternal = internalQuery({
     createdBeforeMs: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
+    await requireOwnedWorkspaceViewAccess(ctx, args.workspaceId);
     const rows = await getProspectSummariesByProspectIds(ctx.db, {
       workspaceId: args.workspaceId,
       prospectIds: args.prospectIds,
