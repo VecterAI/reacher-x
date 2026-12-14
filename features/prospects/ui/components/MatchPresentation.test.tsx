@@ -6,11 +6,7 @@ import { resolveQualificationPresentation } from "../../lib/qualificationUi";
 import { MatchResultIcon } from "./MatchResultIcon";
 import { ProspectDetailsCard } from "./ProspectDetailsCard";
 import { ProspectCardFooter } from "./prospect-card/ProspectCardFooter";
-import {
-  ModeHeatIcon,
-  FireCheckIcon,
-  EmergencyHeatIcon,
-} from "@/shared/ui/components/icons";
+import { CircleCheck, CircleX, Flame } from "lucide-react";
 
 vi.mock("@/shared/hooks", () => ({
   useActiveUseCaseLabels: () => getWorkspaceUseCase("customer_prospecting"),
@@ -84,7 +80,7 @@ describe("match presentation for existing records", () => {
     expect(html).not.toContain("Became a customer");
   });
 
-  it.each([ModeHeatIcon, FireCheckIcon, EmergencyHeatIcon])(
+  it.each([Flame, CircleCheck, CircleX])(
     "uses theme-aware SVGs without duplicate mask IDs",
     (Icon) => {
       const html = renderToStaticMarkup(
@@ -93,7 +89,7 @@ describe("match presentation for existing records", () => {
           <Icon aria-hidden />
         </>
       );
-      expect(html.match(/fill="currentColor"/g)).toHaveLength(2);
+      expect(html.match(/stroke="currentColor"/g)).toHaveLength(2);
       expect(html).not.toMatch(/id=|#0A0A0A/);
     }
   );

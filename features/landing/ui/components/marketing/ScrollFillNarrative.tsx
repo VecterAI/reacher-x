@@ -3,14 +3,16 @@
 import { useEffect, useRef } from "react";
 import { cn } from "@/shared/lib/utils";
 import {
+  Image,
+  MessageCircle,
+  Mic,
+  SquarePlay,
+  ThumbsUp,
+  User,
+} from "lucide-react";
+import {
   FilledLinkedinIcon,
   FilledTwitterIcon,
-  ForumIcon,
-  ImageIcon,
-  MicIcon,
-  PersonIcon,
-  ThumbUpIcon,
-  VideoLibraryIcon,
 } from "@/shared/ui/components/icons";
 import {
   AGENT_TERMS,
@@ -28,12 +30,12 @@ import "./marketing-scroll-fill.css";
 const NARRATIVE_TERMS: InlineIconTerm[] = [
   { term: "X/Twitter", Icon: FilledTwitterIcon },
   { term: "LinkedIn", Icon: FilledLinkedinIcon },
-  { term: "voice notes", Icon: MicIcon },
-  { term: "images", Icon: ImageIcon },
-  { term: "videos", Icon: VideoLibraryIcon },
-  { term: "View profiles", Icon: PersonIcon },
-  { term: "like", Icon: ThumbUpIcon },
-  { term: "comment", Icon: ForumIcon },
+  { term: "voice notes", Icon: Mic },
+  { term: "images", Icon: Image },
+  { term: "videos", Icon: SquarePlay },
+  { term: "View profiles", Icon: User },
+  { term: "like", Icon: ThumbsUp },
+  { term: "comment", Icon: MessageCircle },
   ...AGENT_TERMS,
 ];
 

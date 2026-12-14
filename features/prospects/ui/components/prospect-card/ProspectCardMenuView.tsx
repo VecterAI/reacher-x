@@ -15,17 +15,17 @@ import {
 } from "@/shared/ui/components/DropdownMenu";
 import { Button } from "@/shared/ui/components/Button";
 import {
-  ArchiveIcon,
-  ChangeHistoryIcon,
-  ContentCopyIcon,
-  IosShareIcon,
-  MailIcon,
-  MoreHorizIcon,
-  OpenInNewIcon,
-  PersonIcon,
-  UnarchiveIcon,
-  XChatIcon,
-} from "@/shared/ui/components/icons";
+  Archive,
+  ArchiveRestore,
+  Copy,
+  ExternalLink,
+  Mail,
+  MoreHorizontal,
+  Share,
+  Triangle,
+  User,
+} from "lucide-react";
+import { XChatIcon } from "@/shared/ui/components/icons";
 interface ProspectCardMenuViewProps {
   menuOpen: boolean;
   setMenuOpen: (open: boolean) => void;
@@ -56,7 +56,7 @@ export function ProspectCardMenuButton(
 ) {
   return (
     <Button size="xsIcon" variant="ghost" aria-label="More options" {...props}>
-      <MoreHorizIcon className="fill-muted-foreground" aria-hidden />
+      <MoreHorizontal className="text-muted-foreground size-4" aria-hidden />
     </Button>
   );
 }
@@ -115,19 +115,19 @@ export function ProspectCardMenuView({
           }
           onClick={handleOpenAgentPanel}
         >
-          <ChangeHistoryIcon className="fill-current" aria-hidden />
+          <Triangle className="size-4" aria-hidden />
           Agent
         </DropdownMenuItem>
         <DropdownMenuSeparator />
 
         {/* View & Share */}
         <DropdownMenuItem onClick={handleViewProfile}>
-          <PersonIcon className="fill-current" aria-hidden />
+          <User className="size-4" aria-hidden />
           View profile
         </DropdownMenuItem>
         {!isPreviewMode ? (
           <DropdownMenuItem onClick={handleShareProfile}>
-            <IosShareIcon className="fill-current" aria-hidden />
+            <Share className="size-4" aria-hidden />
             Share profile
           </DropdownMenuItem>
         ) : null}
@@ -156,19 +156,19 @@ export function ProspectCardMenuView({
         {/* Platform-specific links */}
         {platform === "twitter" && resolvedTwitterUsername && (
           <DropdownMenuItem onClick={handleViewPlatformProfile}>
-            <OpenInNewIcon className="fill-current" aria-hidden />
+            <ExternalLink className="size-4" aria-hidden />
             View X/Twitter profile
           </DropdownMenuItem>
         )}
         {platform === "linkedin" && profileUrl && (
           <DropdownMenuItem onClick={handleViewPlatformProfile}>
-            <OpenInNewIcon className="fill-current" aria-hidden />
+            <ExternalLink className="size-4" aria-hidden />
             View LinkedIn profile
           </DropdownMenuItem>
         )}
         {profileUrl && (
           <DropdownMenuItem onClick={handleCopyProfileLink}>
-            <ContentCopyIcon className="fill-current" aria-hidden />
+            <Copy className="size-4" aria-hidden />
             Copy profile link
           </DropdownMenuItem>
         )}
@@ -184,7 +184,7 @@ export function ProspectCardMenuView({
           }
         >
           {platform === "linkedin" ? (
-            <MailIcon className="fill-current" aria-hidden />
+            <Mail className="size-4" aria-hidden />
           ) : (
             <XChatIcon aria-hidden />
           )}
@@ -196,7 +196,7 @@ export function ProspectCardMenuView({
           <>
             <DropdownMenuSeparator />
             <DropdownMenuItem disabled={isPreviewMode} onClick={handleArchive}>
-              <ArchiveIcon className="fill-current" aria-hidden />
+              <Archive className="size-4" aria-hidden />
               Archive
             </DropdownMenuItem>
           </>
@@ -207,7 +207,7 @@ export function ProspectCardMenuView({
               disabled={isPreviewMode}
               onClick={handleUnarchive}
             >
-              <UnarchiveIcon className="fill-current" aria-hidden />
+              <ArchiveRestore className="size-4" aria-hidden />
               Unarchive
             </DropdownMenuItem>
           </>

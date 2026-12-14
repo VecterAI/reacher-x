@@ -1,9 +1,9 @@
 import { cn } from "@/shared/lib/utils";
 import type { ReactNode } from "react";
 import { buttonVariants } from "@/shared/ui/components/Button";
+import { Triangle } from "lucide-react";
 import {
   ApolloIcon,
-  ChangeHistoryIcon,
   ClayIcon,
   FilledLinkedinIcon,
   FilledTwitterIcon,
@@ -37,7 +37,7 @@ export function highlightTerms(
 
 export type InlineIconTerm = {
   term: string;
-  Icon: React.FC<React.SVGProps<SVGSVGElement>>;
+  Icon: React.ComponentType<React.SVGProps<SVGSVGElement>>;
   /** Text shown after the icon; defaults to `term`. Use when the copy's
    * glyph (e.g. "△ Agent") is replaced by the icon itself. */
   display?: string;
@@ -70,7 +70,7 @@ const PLATFORM_TERMS: InlineIconTerm[] = [
 
 /** "△ Agent" copy renders as the app's agent glyph + "Agent". */
 export const AGENT_TERMS: InlineIconTerm[] = [
-  { term: "△ Agent", Icon: ChangeHistoryIcon, display: "Agent" },
+  { term: "△ Agent", Icon: Triangle, display: "Agent" },
 ];
 
 /**

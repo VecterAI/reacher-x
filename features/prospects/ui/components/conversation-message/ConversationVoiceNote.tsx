@@ -4,10 +4,7 @@ import * as React from "react";
 import { cn } from "@/shared/lib/utils";
 import { Slider } from "@/shared/ui/components/Slider";
 import AnimatedNumber from "@/shared/ui/components/AnimatedNumber";
-import {
-  PauseCircleIcon,
-  PlayCircleIcon,
-} from "@/shared/ui/components/icons/index";
+import { CirclePause, CirclePlay } from "lucide-react";
 import { ConversationUnavailableAttachment } from "./ConversationUnavailableAttachment";
 
 function formatDuration(seconds: number): string {
@@ -119,15 +116,9 @@ export function ConversationVoiceNote({
         aria-label={playing ? "Pause voice note" : "Play voice note"}
       >
         {playing ? (
-          <PauseCircleIcon
-            className="size-[1.125rem] fill-current"
-            aria-hidden="true"
-          />
+          <CirclePause className="size-[1.125rem]" aria-hidden="true" />
         ) : (
-          <PlayCircleIcon
-            className="size-[1.125rem] fill-current"
-            aria-hidden="true"
-          />
+          <CirclePlay className="size-[1.125rem]" aria-hidden="true" />
         )}
       </button>
       <Slider

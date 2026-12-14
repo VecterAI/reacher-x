@@ -26,7 +26,7 @@ import {
   AlertDescription,
   AlertTitle,
 } from "@/shared/ui/components/Alert";
-import { KeyboardArrowDownIcon } from "@/shared/ui/components/icons";
+import { ChevronDown } from "lucide-react";
 import { LinkedInReplyComposer } from "./LinkedInReplyComposer";
 import { LinkedInCommentItem } from "./LinkedInCommentItem";
 import { LinkedInCommentThreadSkeleton } from "./LinkedInCommentThreadSkeleton";
@@ -797,7 +797,7 @@ export function LinkedInCommentThread({
                   disabled={loading}
                 >
                   {sort === "MOST_RELEVANT" ? "Most relevant" : "Most recent"}
-                  <KeyboardArrowDownIcon className="fill-current" />
+                  <ChevronDown className="size-4" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">

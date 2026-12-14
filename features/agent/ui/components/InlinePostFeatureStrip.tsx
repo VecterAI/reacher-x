@@ -3,7 +3,7 @@
 import * as React from "react";
 import { Button } from "@/shared/ui/components/Button";
 import { InlineFeatureStrip } from "@/shared/ui/components/InlineFeatureStrip";
-import { ChangeHistoryIcon, OpenInNewIcon } from "@/shared/ui/components/icons";
+import { ExternalLink, Triangle } from "lucide-react";
 
 export interface InlinePostFeatureStripProps {
   title: string;
@@ -25,7 +25,7 @@ export function InlinePostFeatureStrip({
       leading={
         <>
           <div className="border-border rounded-md border p-1">
-            <ChangeHistoryIcon className="text-foreground size-4 fill-current" />
+            <Triangle className="text-foreground size-4" />
           </div>
           <div className="min-w-0">
             <div className="truncate text-sm font-medium">{title} →</div>
@@ -44,7 +44,7 @@ export function InlinePostFeatureStrip({
               View
             </Button>
             <Button size="xsIcon" variant="outline" onClick={onOpenPanel}>
-              <OpenInNewIcon className="fill-current" />
+              <ExternalLink className="size-4" />
             </Button>
           </>
         ) : null

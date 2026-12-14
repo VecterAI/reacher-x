@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { useState, useSyncExternalStore } from "react";
 import { Skeleton } from "@/shared/ui/components/Skeleton";
-import { NewReleasesIcon } from "@/shared/ui/components/icons";
+import { BadgeCheck } from "lucide-react";
 import { BLOG_AUTHOR } from "../../lib/blogHelpers";
 import {
   BLOG_AUTHOR_FALLBACK,
@@ -79,8 +79,8 @@ export function BlogAuthorDetails({
           <span className="min-w-0 break-words">{profile.name}</span>
           <span className="size-3.5 shrink-0" data-blog-author-badge>
             {profile.verified && (
-              <NewReleasesIcon
-                className="size-full fill-current"
+              <BadgeCheck
+                className="size-full"
                 role="img"
                 aria-label="Verified on X"
               />

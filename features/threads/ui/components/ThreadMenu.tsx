@@ -11,12 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@/shared/ui/components/DropdownMenu";
 import { Button } from "@/shared/ui/components/Button";
-import {
-  ExitToAppIcon,
-  LinkIcon,
-  AccountCircleIcon,
-  MoreHorizIcon,
-} from "@/shared/ui/components/icons";
+import { CircleUserRound, Link2, LogOut, MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
 
 export function ThreadMenu({
@@ -65,7 +60,10 @@ export function ThreadMenu({
           aria-label="More options"
           className={className}
         >
-          <MoreHorizIcon className="fill-muted-foreground" aria-hidden="true" />
+          <MoreHorizontal
+            className="text-muted-foreground size-4"
+            aria-hidden="true"
+          />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
@@ -74,11 +72,11 @@ export function ThreadMenu({
         {tweetUrl && (
           <>
             <DropdownMenuItem onClick={handleViewTweet}>
-              <ExitToAppIcon className="fill-current" aria-hidden="true" />
+              <LogOut className="size-4" aria-hidden="true" />
               Open on X/Twitter
             </DropdownMenuItem>
             <DropdownMenuItem onClick={handleCopyLink}>
-              <LinkIcon className="fill-current" aria-hidden="true" />
+              <Link2 className="size-4" aria-hidden="true" />
               Copy link
             </DropdownMenuItem>
             <DropdownMenuSeparator />
@@ -86,7 +84,7 @@ export function ThreadMenu({
         )}
         {profileUrl && (
           <DropdownMenuItem onClick={handleViewProfile}>
-            <AccountCircleIcon className="fill-current" aria-hidden="true" />
+            <CircleUserRound className="size-4" aria-hidden="true" />
             View profile
           </DropdownMenuItem>
         )}

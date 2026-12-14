@@ -21,10 +21,7 @@ import {
   PLAN_OFFERS_UNAVAILABLE,
 } from "@/shared/lib/billing/planOfferHelpers";
 import AnimatedNumber from "@/shared/ui/components/AnimatedNumber";
-import {
-  CheckIcon,
-  CheckBoxOutlineBlankIcon,
-} from "@/shared/ui/components/icons";
+import { Check, Square } from "lucide-react";
 import { PlanFeatureLabel } from "./PlanFeatureLabel";
 import { TextShimmer } from "@/shared/ui/components/TextShimmer";
 import {
@@ -170,8 +167,8 @@ function PlanTierCard({
               <li key={line} className="flex items-start gap-2">
                 {isComingSoon ? (
                   <>
-                    <CheckBoxOutlineBlankIcon
-                      className="text-muted-foreground mt-0.5 size-4 shrink-0 fill-current"
+                    <Square
+                      className="text-muted-foreground mt-0.5 size-4 shrink-0"
                       aria-hidden
                     />
                     <span>{label}</span>
@@ -184,8 +181,8 @@ function PlanTierCard({
                   </>
                 ) : (
                   <>
-                    <CheckIcon
-                      className="text-foreground mt-0.5 size-4 shrink-0 fill-current"
+                    <Check
+                      className="text-foreground mt-0.5 size-4 shrink-0"
                       aria-hidden
                     />
                     <span>

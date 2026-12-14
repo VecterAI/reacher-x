@@ -9,7 +9,7 @@ import {
 } from "@/shared/ui/components/Avatar";
 import { MessageBubble } from "@/shared/ui/components/MessageBubble";
 import { Button } from "@/shared/ui/components/Button";
-import { CheckIcon, DoneAllIcon } from "@/shared/ui/components/icons/index";
+import { Check, CheckCheck } from "lucide-react";
 import { useConversationMessageDownloads } from "../../../hooks/useConversationMessageDownloads";
 import {
   formatConversationMessageTime,
@@ -251,19 +251,16 @@ export function ConversationMessageItem({
                 {message.readAt ||
                 message.seenBy?.length ||
                 message.deliveredAt ? (
-                  <DoneAllIcon
+                  <CheckCheck
                     className={cn(
-                      "size-3 fill-current",
+                      "size-3",
                       (message.readAt || message.seenBy?.length) &&
                         "text-foreground"
                     )}
                     aria-hidden="true"
                   />
                 ) : (
-                  <CheckIcon
-                    className="size-3 fill-current"
-                    aria-hidden="true"
-                  />
+                  <Check className="size-3" aria-hidden="true" />
                 )}
                 <span className="sr-only">{receiptLabel}</span>
               </span>

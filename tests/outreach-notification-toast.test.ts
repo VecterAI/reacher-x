@@ -100,7 +100,7 @@ test("waiting for connection uses a static calendar icon", () => {
     "utf8"
   );
 
-  assert.match(taskSource, /CalendarClockIcon/);
+  assert.match(taskSource, /\bClock\b/);
   assert.doesNotMatch(taskSource, /waiting_connection: "pulse"/);
   assert.doesNotMatch(spinnerSource, /pulse/);
 });

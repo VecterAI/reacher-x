@@ -19,7 +19,7 @@ import {
 } from "@/shared/ui/components/DropdownMenu";
 import { Skeleton } from "@/shared/ui/components/Skeleton";
 import { TablePagination } from "@/shared/ui/components/TablePagination";
-import { MoreHorizIcon } from "@/shared/ui/components/icons";
+import { MoreHorizontal } from "lucide-react";
 
 export type HistoryRow = {
   id: string;
@@ -126,7 +126,7 @@ export function SubscriptionHistorySection({
                           size="xsIcon"
                           aria-label="Row actions"
                         >
-                          <MoreHorizIcon className="size-4 fill-current" />
+                          <MoreHorizontal className="size-4" />
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
