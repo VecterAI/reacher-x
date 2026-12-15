@@ -222,7 +222,11 @@ test("buildCrossPlatformPlan checks free balances and surfaces shortfall warning
       return {
         step: req.step,
         request: { method: "GET", url: req.url },
-        response: { status: 200, body: { balance: 800 }, headers: {} },
+        response: {
+          status: 200,
+          body: { balance: { value: 801, currency: "USD" } },
+          headers: {},
+        },
         latencyMs: 1,
       };
     }

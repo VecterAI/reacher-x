@@ -256,9 +256,12 @@ async function readAllBalances(
       "https://api.monid.ai/v1/wallet/balance",
       { authorization: `Bearer ${mo.val}` }
     );
+    const balanceRec = asRecord(res?.body?.balance);
     const usd = res?.body
       ? asFiniteNumber(
-          res.body.balance ??
+          balanceRec?.value ??
+            balanceRec?.amount ??
+            res.body.balance ??
             res.body.available ??
             res.body.amount ??
             res.body.balanceUsd
