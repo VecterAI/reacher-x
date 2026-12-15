@@ -156,6 +156,14 @@ benchmarks/
     dryRun/
       dryRun.ts                  The evaluation at $0 on synthetic data
       synthetic.ts               Synthetic people, providers and verifiers
+  cross-platform/                Issue #172: cross-platform profile discovery across 8 contenders
+    cli.ts                       `pnpm benchmark:cross-platform --dry-run`
+    setup/                       Entity schemas, single-seed builder, dataset validation, smoke/main freeze
+    validation/                  Canonical URL normalization and 0-verifier ground-truth grading
+    providers/                   8 contender adapters across direct APIs and Treg/Monid routers
+    analysis/                    Track-separated metrics, PII-guarded report, private vendor previews
+    steps/                       Free balance/spend planning, approved live runner, evaluate and publish
+    dryRun/                      Synthetic offline dry run ($0)
   tests/                         Offline tests with synthetic data only, mirroring the code
     setup/                       Local credentials and proposal integrity
     execution/                   Runner, Convex driver, live session, workspace runs, spend guard
@@ -165,6 +173,7 @@ benchmarks/
     analysis/                    Measures, statistics and reports
     people-search/               setup/, run/, analysis/, steps/, dryRun/ and quick-check/
     contact-enrichment/          Validation, metrics and waterfall, report guard and the dry run
+    cross-platform/              Normalization, dataset freeze, 8 contender adapters, report guard and dry run
     tools/                       Adapters against saved responses; organizations/ covers every company path
 ```
 

@@ -1,0 +1,105 @@
+import { FileCheckpointStore } from "../../core/execution/checkpoints";
+import type {
+  CrossPlatformEntity,
+  LookupOutcome,
+  ProviderId,
+} from "../setup/schema";
+import { toSeedInput } from "../setup/dataset";
+import type { GradedEntityResult } from "../validation/grade";
+
+export type VendorPreviewRow = Readonly<{
+  entityId: string;
+  kind: CrossPlatformEntity["kind"];
+  tier: CrossPlatformEntity["tier"];
+  seedType: CrossPlatformEntity["seedType"];
+  seedValue: string;
+  status: GradedEntityResult["status"];
+  endpointsCalled: readonly string[];
+  servedBy: string | null;
+  discoveredProfiles: LookupOutcome["profiles"];
+  matchedTargets: number;
+  expectedTargets: number;
+  wrongEntities: number;
+  absentFabrications: number;
+  unverifiedExtras: number;
+  depthScore: number | null;
+  durationMs: number | null;
+  credits: number | null;
+  costUsd: number | null;
+  platformChecks: GradedEntityResult["platformChecks"];
+  errorMessage: string | null;
+}>;
+
+export type VendorPreviewFile = Readonly<{
+  contenderId: ProviderId;
+  runId: string;
+  generatedAt: string;
+  expiresAfterDays: 3;
+  rows: readonly VendorPreviewRow[];
+}>;
+
+/**
+ * Writes isolated per-contender diagnostics exclusively to git-ignored
+ * benchmarks/.local/cross-platform/vendor-preview/ so each provider sees only its own calls.
+ */
+export async function writeCrossPlatformVendorPreviews(
+  repositoryRoot: string,
+  runId: string,
+  entries: ReadonlyArray<
+    Readonly<{
+      contenderId: ProviderId;
+      entity: CrossPlatformEntity;
+      outcome: LookupOutcome | null;
+      grade: GradedEntityResult;
+    }>
+  >,
+  generatedAt: string = new Date().toISOString()
+): Promise<readonly string[]> {
+  const store = new FileCheckpointStore(repositoryRoot, "cross-platform");
+  const grouped = new Map<ProviderId, VendorPreviewRow[]>();
+
+  for (const item of entries) {
+    const seed = toSeedInput(item.entity);
+    const list = grouped.get(item.contenderId) ?? [];
+    list.push({
+      entityId: item.entity.id,
+      kind: item.entity.kind,
+      tier: item.entity.tier,
+      seedType: item.entity.seedType,
+      seedValue: seed.seedValue,
+      status: item.grade.status,
+      endpointsCalled: item.outcome?.endpointsCalled ?? [],
+      servedBy: item.outcome?.servedBy ?? null,
+      discoveredProfiles: item.outcome?.profiles ?? {},
+      matchedTargets: item.grade.matchedTargets,
+      expectedTargets: item.grade.expectedTargets,
+      wrongEntities: item.grade.wrongEntities,
+      absentFabrications: item.grade.absentFabrications,
+      unverifiedExtras: item.grade.unverifiedExtras,
+      depthScore: item.grade.depthScore,
+      durationMs: item.grade.durationMs,
+      credits: item.grade.credits,
+      costUsd: item.grade.costUsd,
+      platformChecks: item.grade.platformChecks,
+      errorMessage: item.outcome?.errorMessage ?? null,
+    });
+    grouped.set(item.contenderId, list);
+  }
+
+  const paths: string[] = [];
+  await store.withLock(async () => {
+    for (const [contenderId, rows] of grouped.entries()) {
+      const preview: VendorPreviewFile = {
+        contenderId,
+        runId,
+        generatedAt,
+        expiresAfterDays: 3,
+        rows,
+      };
+      const relPath = `benchmarks/.local/cross-platform/vendor-preview/${runId}-${contenderId}.json`;
+      await store.writePrivate(relPath, JSON.stringify(preview, null, 2));
+      paths.push(relPath);
+    }
+  });
+  return paths;
+}

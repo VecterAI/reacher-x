@@ -1,0 +1,558 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  recordingTransport,
+  type Exchange,
+  type HttpRequest,
+  type Transport,
+} from "../../core/calls/http";
+import {
+  LookupStop,
+  readCrossPlatformConfig,
+  type LookupContext,
+} from "../../cross-platform/providers/outcome";
+import { contextAdapter } from "../../cross-platform/providers/direct/context";
+import { exaAdapter } from "../../cross-platform/providers/direct/exa";
+import { firecrawlAdapter } from "../../cross-platform/providers/direct/firecrawl";
+import { happenstanceAdapter } from "../../cross-platform/providers/direct/happenstance";
+import { parallelAdapter } from "../../cross-platform/providers/direct/parallel";
+import {
+  clearMonidPreflightCache,
+  monidAdapter,
+} from "../../cross-platform/providers/routers/monid";
+import { sixtyfourAdapter } from "../../cross-platform/providers/routers/sixtyfour";
+import { tregAdapter } from "../../cross-platform/providers/routers/treg";
+import type { CrossPlatformSeed } from "../../cross-platform/setup/schema";
+
+const FAKE_SECRETS = {
+  HAPPENSTANCE_API_KEY: "syn-secret-hs-key",
+  TREG_TOKEN: "syn-secret-treg-token",
+  CONTEXT_DEV_API_KEY: "syn-secret-context-key",
+  EXA_API_KEY: "syn-secret-exa-key",
+  FIRECRAWL_API_KEY: "syn-secret-firecrawl-key",
+  PARALLEL_API_KEY: "syn-secret-parallel-key",
+  MONID_API_KEY: "syn-secret-monid-key",
+};
+
+const PERSON_X_SEED: CrossPlatformSeed = {
+  entityId: "syn-alice",
+  kind: "person",
+  seedType: "x",
+  seedPlatform: "x",
+  tier: "medium",
+  seedValue: "https://x.com/synalice",
+};
+
+const COMPANY_LI_SEED: CrossPlatformSeed = {
+  entityId: "syn-acme",
+  kind: "company",
+  seedType: "linkedin",
+  seedPlatform: "linkedin",
+  tier: "easy",
+  seedValue: "https://www.linkedin.com/company/syn-acme",
+};
+
+function buildQueuedContext(
+  responder: (
+    req: HttpRequest,
+    index: number
+  ) => { status: number; body: unknown; headers?: Record<string, string> },
+  envOverrides: Record<string, string> = {}
+): {
+  context: LookupContext;
+  requests: HttpRequest[];
+  recorded: Exchange[];
+} {
+  const requests: HttpRequest[] = [];
+  const recorded: Exchange[] = [];
+  let idx = 0;
+
+  const base: Transport = async (req) => {
+    requests.push(req);
+    const res = responder(req, idx++);
+    return {
+      step: req.step,
+      request: { method: req.method, url: req.url, body: req.body },
+      response: {
+        status: res.status,
+        body: res.body,
+        headers: res.headers ?? {},
+      },
+      latencyMs: 5,
+    };
+  };
+
+  return {
+    requests,
+    recorded,
+    context: {
+      transport: recordingTransport(base, (ex) => {
+        recorded.push(ex);
+      }),
+      secrets: FAKE_SECRETS,
+      config: readCrossPlatformConfig(envOverrides),
+      sleep: async () => {},
+    },
+  };
+}
+
+function assertNoSecretsLeaked(recorded: readonly Exchange[]) {
+  const serialized = JSON.stringify(recorded);
+  for (const val of Object.values(FAKE_SECRETS)) {
+    assert.ok(
+      !serialized.includes(val),
+      `Recorded exchange leaked secret ${val}`
+    );
+  }
+}
+
+test("happenstance polls to COMPLETED, rejects company track, and handles FAILED_AMBIGUOUS", async () => {
+  const { context, recorded } = buildQueuedContext((req) => {
+    if (req.url === "https://api.happenstance.ai/v1/research") {
+      return { status: 200, body: { id: "res-123" } };
+    }
+    if (req.url === "https://api.happenstance.ai/v1/research/res-123") {
+      return {
+        status: 200,
+        body: {
+          id: "res-123",
+          status: "COMPLETED",
+          profile: {
+            person_metadata: {
+              full_name: "Synthetic Alice",
+              profile_urls: [
+                "https://www.linkedin.com/in/syn-alice/",
+                "https://github.com/synalice",
+              ],
+              current_locations: ["San Francisco, CA"],
+              tagline: "Founder and distributed systems engineer.",
+            },
+            employment: [
+              { title: "Founder", company: "SynLabs", is_current: true },
+            ],
+            education: [{ school: "State University", degree: "B.S." }],
+          },
+        },
+      };
+    }
+    return { status: 404, body: null };
+  });
+
+  const outcome = await happenstanceAdapter.lookup(PERSON_X_SEED, context);
+  assert.equal(outcome.status, "found");
+  assert.equal(
+    outcome.profiles.linkedin,
+    "https://www.linkedin.com/in/syn-alice"
+  );
+  assert.equal(outcome.profiles.github, "https://github.com/synalice");
+  assert.equal(outcome.credits, 1);
+  assert.equal(outcome.costUsd, null);
+  assert.equal(
+    (outcome.depth as { currentRole?: string | null })?.currentRole,
+    "Founder at SynLabs"
+  );
+  assertNoSecretsLeaked(recorded);
+
+  await assert.rejects(
+    () => happenstanceAdapter.lookup(COMPANY_LI_SEED, context),
+    LookupStop
+  );
+
+  const ambig = buildQueuedContext((req) =>
+    req.url.endsWith("/research")
+      ? { status: 200, body: { id: "res-ambig" } }
+      : { status: 200, body: { id: "res-ambig", status: "FAILED_AMBIGUOUS" } }
+  );
+  const ambigRes = await happenstanceAdapter.lookup(
+    PERSON_X_SEED,
+    ambig.context
+  );
+  assert.equal(ambigRes.status, "not_found");
+  assert.equal(ambigRes.credits, 0);
+});
+
+test("sixtyfour polls async 202 jobs via sixtyfour/job-status and sums treg cost", async () => {
+  let polls = 0;
+  const { context, requests, recorded } = buildQueuedContext((req) => {
+    if (req.url.endsWith("sixtyfour.people.intelligence.start")) {
+      return {
+        status: 202,
+        body: {
+          task_id: "job-sf-1",
+          _treg: { outcome: "pending" },
+        },
+      };
+    }
+    if (req.url.includes("sixtyfour/job-status/job-sf-1")) {
+      polls += 1;
+      if (polls === 1) {
+        return { status: 200, body: { status: "running" } };
+      }
+      return {
+        status: 200,
+        headers: { "x-treg-cost-micro": "300000" },
+        body: {
+          status: "completed",
+          charge_credits: 1,
+          result: {
+            structured_data: {
+              full_name: "Synthetic Alice",
+              linkedin_url: "https://www.linkedin.com/in/syn-alice",
+              website_url: "https://synalice.example.invalid",
+              current_role: "CTO at SynCo",
+              location: "Austin, TX",
+              bio: "Systems architect working on streaming pipelines.",
+              career_or_education: "Ex-Staff at CloudExample",
+            },
+          },
+        },
+      };
+    }
+    return { status: 404, body: null };
+  });
+
+  const outcome = await sixtyfourAdapter.lookup(PERSON_X_SEED, context);
+  assert.equal(outcome.status, "found");
+  assert.equal(outcome.costUsd, 0.3);
+  assert.equal(outcome.credits, 1);
+  assert.equal(
+    outcome.profiles.linkedin,
+    "https://www.linkedin.com/in/syn-alice"
+  );
+  assert.equal(outcome.profiles.website, "https://synalice.example.invalid");
+  assert.ok(
+    requests.some((r) => r.url.includes("sixtyfour/job-status/job-sf-1"))
+  );
+  assertNoSecretsLeaked(recorded);
+});
+
+test("context uses social_urls on people/enrich and falls back to web/answers json_format on miss or free email", async () => {
+  const enrichHit = buildQueuedContext((req) => {
+    assert.equal(req.url, "https://api.context.dev/v1/people/enrich");
+    const body = req.body as Record<string, unknown>;
+    assert.deepEqual(body.social_urls, [PERSON_X_SEED.seedValue]);
+    assert.equal("socials_urls" in body, false);
+    return {
+      status: 200,
+      body: {
+        match: {
+          status: "candidate",
+          score: 92,
+          person: {
+            name: { full: "Synthetic Alice" },
+            social_urls: ["https://www.linkedin.com/in/syn-alice"],
+            website_urls: ["https://synalice.example.invalid"],
+            bio: "Building open source tools for founders.",
+            location: { display: "New York, NY" },
+            current_role: { title: "CEO", organization: { name: "SynCo" } },
+          },
+        },
+      },
+    };
+  });
+  const hitRes = await contextAdapter.lookup(PERSON_X_SEED, enrichHit.context);
+  assert.equal(hitRes.status, "found");
+  assert.equal(hitRes.credits, 20);
+  assert.equal(hitRes.costUsd, 0.04);
+  assert.equal(
+    hitRes.profiles.linkedin,
+    "https://www.linkedin.com/in/syn-alice"
+  );
+
+  const fallback = buildQueuedContext((req) => {
+    if (req.url.endsWith("/people/enrich")) {
+      return { status: 200, body: { match: { status: "not_found" } } };
+    }
+    assert.equal(req.url, "https://api.context.dev/v1/web/answers");
+    const body = req.body as Record<string, unknown>;
+    assert.equal(body.mode, "fast");
+    const jf = body.json_format as Record<string, unknown>;
+    assert.equal(typeof jf.linkedin_url, "string");
+    return {
+      status: 200,
+      body: {
+        credits_used: 10,
+        answer: {
+          full_name: "Synthetic Alice",
+          linkedin_url: "https://www.linkedin.com/in/syn-alice-fallback",
+          github_url: "https://github.com/synalice",
+        },
+      },
+    };
+  });
+  const fbRes = await contextAdapter.lookup(PERSON_X_SEED, fallback.context);
+  assert.equal(fbRes.status, "found");
+  assert.equal(fbRes.credits, 10);
+  assert.equal(
+    fbRes.profiles.linkedin,
+    "https://www.linkedin.com/in/syn-alice-fallback"
+  );
+  assertNoSecretsLeaked(fallback.recorded);
+
+  const answers500 = buildQueuedContext(
+    () => ({ status: 500, body: { error: "MISS" } }),
+    { CROSS_CONTEXT_STRATEGY: "answers" }
+  );
+  const miss500 = await contextAdapter.lookup(
+    COMPANY_LI_SEED,
+    answers500.context
+  );
+  assert.equal(miss500.status, "not_found");
+  assert.equal(miss500.costUsd, 0);
+});
+
+test("exa deep search enforces 10-property outputSchema and records costDollars", async () => {
+  const { context, requests, recorded } = buildQueuedContext((req) => {
+    const schema = (
+      req.body as { outputSchema: { properties: Record<string, unknown> } }
+    ).outputSchema;
+    assert.ok(Object.keys(schema.properties).length <= 10);
+    return {
+      status: 200,
+      body: {
+        costDollars: { total: 0.0145 },
+        output: {
+          content: {
+            full_name: "Synthetic Alice",
+            linkedin_url: "https://www.linkedin.com/in/syn-alice",
+            other_profile_urls: [
+              "https://synalice.substack.com",
+              "https://www.youtube.com/@synalice",
+            ],
+            current_role: "Founder",
+            location: "Berlin",
+            bio: "Independent systems builder and writer.",
+            career_or_education: "Previously worked at SynCorp",
+          },
+        },
+      },
+    };
+  });
+
+  const outcome = await exaAdapter.lookup(PERSON_X_SEED, context);
+  assert.equal(outcome.status, "found");
+  assert.equal(outcome.costUsd, 0.0145);
+  assert.equal(outcome.profiles.blog, "https://synalice.substack.com");
+  assert.equal(outcome.profiles.youtube, "https://www.youtube.com/@synalice");
+  assert.equal((requests[0].body as { type: string }).type, "deep");
+  assertNoSecretsLeaked(recorded);
+});
+
+test("firecrawl agent respects maxCredits cap and handles partial schema completions", async () => {
+  const { context, requests, recorded } = buildQueuedContext(
+    (req) => {
+      if (req.url === "https://api.firecrawl.dev/v2/agent") {
+        assert.equal((req.body as { maxCredits: number }).maxCredits, 15);
+        return { status: 200, body: { success: true, id: "fc-1" } };
+      }
+      return {
+        status: 200,
+        body: {
+          success: true,
+          status: "completed",
+          creditsUsed: 11,
+          data: {
+            company_name: "Syn Acme",
+            x_url: "https://x.com/synacme",
+            website_url: "https://synacme.example.invalid",
+            industry: "AI Infrastructure",
+            description: "Cloud API routing platform for teams.",
+          },
+        },
+      };
+    },
+    { CROSS_FIRECRAWL_MAX_CREDITS: "15" }
+  );
+
+  const outcome = await firecrawlAdapter.lookup(COMPANY_LI_SEED, context);
+  assert.equal(outcome.status, "found");
+  assert.equal(outcome.credits, 11);
+  assert.equal(outcome.costUsd, null);
+  assert.equal(outcome.profiles.x, "https://x.com/synacme");
+  assert.equal(requests.length, 2);
+  assertNoSecretsLeaked(recorded);
+});
+
+test("parallel runs task lifecycle and accounts failed runs as zero cost", async () => {
+  const { context, recorded } = buildQueuedContext(
+    (req) => {
+      if (req.url === "https://api.parallel.ai/v1/tasks/runs") {
+        assert.equal((req.body as { processor: string }).processor, "base");
+        return { status: 200, body: { run_id: "pr-9", status: "queued" } };
+      }
+      if (req.url.endsWith("/pr-9")) {
+        return {
+          status: 200,
+          body: { run_id: "pr-9", status: "completed", is_active: false },
+        };
+      }
+      return {
+        status: 200,
+        body: {
+          output: {
+            type: "json",
+            content: {
+              full_name: "Synthetic Alice",
+              linkedin_url: "https://www.linkedin.com/in/syn-alice",
+              github_url: "https://github.com/synalice",
+            },
+          },
+        },
+      };
+    },
+    { CROSS_PARALLEL_PROCESSOR: "base" }
+  );
+
+  const outcome = await parallelAdapter.lookup(PERSON_X_SEED, context);
+  assert.equal(outcome.status, "found");
+  assert.equal(outcome.costUsd, 0.01);
+  assert.equal(outcome.profiles.github, "https://github.com/synalice");
+  assertNoSecretsLeaked(recorded);
+
+  const failed = buildQueuedContext((req) =>
+    req.url.endsWith("/runs")
+      ? { status: 200, body: { run_id: "pr-fail" } }
+      : {
+          status: 200,
+          body: { status: "failed", is_active: false, error: "upstream error" },
+        }
+  );
+  const failedOutcome = await parallelAdapter.lookup(
+    PERSON_X_SEED,
+    failed.context
+  );
+  assert.equal(failedOutcome.status, "error");
+  assert.equal(failedOutcome.costUsd, 0);
+});
+
+test("treg routes multi-step social/enrichment endpoints and tracks servedBy and costUsd", async () => {
+  const { context, recorded } = buildQueuedContext((req) => {
+    if (req.url.endsWith("treg.x.user.profile")) {
+      return {
+        status: 200,
+        headers: {
+          "x-treg-cost-micro": "2000",
+          "x-treg-served-by": "crawl4ai.x.user.profile",
+        },
+        body: {
+          output: {
+            name: "Synthetic Alice",
+            bio: "Building devtools at https://synalice.example.invalid",
+            location: "Seattle, WA",
+          },
+        },
+      };
+    }
+    if (req.url.endsWith("treg.web.search")) {
+      return {
+        status: 200,
+        headers: {
+          "x-treg-cost-micro": "1500",
+          "x-treg-served-by": "exa.web.search",
+        },
+        body: {
+          output: {
+            results: [{ url: "https://www.linkedin.com/in/syn-alice" }],
+          },
+        },
+      };
+    }
+    return {
+      status: 200,
+      headers: {
+        "x-treg-cost-micro": "8000",
+        "x-treg-served-by": "apollo.people.enrich",
+      },
+      body: {
+        output: {
+          full_name: "Synthetic Alice",
+          linkedin_url: "https://www.linkedin.com/in/syn-alice",
+          github_url: "https://github.com/synalice",
+          job_title: "Founder",
+          company: "SynTools",
+        },
+      },
+    };
+  });
+
+  const outcome = await tregAdapter.lookup(PERSON_X_SEED, context);
+  assert.equal(outcome.status, "found");
+  assert.equal(
+    outcome.profiles.linkedin,
+    "https://www.linkedin.com/in/syn-alice"
+  );
+  assert.equal(outcome.profiles.github, "https://github.com/synalice");
+  assert.equal(outcome.profiles.website, "https://synalice.example.invalid");
+  assert.equal(outcome.costUsd, 0.0115);
+  assert.ok(outcome.servedBy?.includes("crawl4ai.x.user.profile"));
+  assertNoSecretsLeaked(recorded);
+});
+
+test("monid executes discover -> inspect -> run with flat input and handles async 202 polling", async () => {
+  clearMonidPreflightCache();
+  const seenEndpoints: string[] = [];
+
+  const { context, recorded } = buildQueuedContext((req) => {
+    if (req.url.endsWith("/discover") || req.url.endsWith("/inspect")) {
+      return { status: 200, body: { ok: true } };
+    }
+    if (req.url.endsWith("/v1/run")) {
+      const b = req.body as {
+        provider: string;
+        endpoint: string;
+        input: Record<string, unknown>;
+      };
+      seenEndpoints.push(`${b.provider}${b.endpoint}`);
+      assert.equal("body" in b.input, false, "Monid input must be flat");
+      assert.equal("queryParams" in b.input, false, "Monid input must be flat");
+
+      if (b.provider === "orbit") {
+        return {
+          status: 202,
+          body: { runId: "monid-orbit-1", status: "READY" },
+        };
+      }
+      return {
+        status: 200,
+        body: {
+          status: "COMPLETED",
+          billing: { reportedCost: { value: 1000, unit: "MICRO_DOLLAR" } },
+          output: {
+            results: [{ link: "https://github.com/synalice" }],
+          },
+        },
+      };
+    }
+    if (req.url.endsWith("/runs/monid-orbit-1")) {
+      return {
+        status: 200,
+        body: {
+          status: "COMPLETED",
+          billing: { reportedCost: { value: 70000, unit: "MICRO_DOLLAR" } },
+          output: {
+            results: [
+              {
+                full_name: "Synthetic Alice",
+                linkedin_url: "https://www.linkedin.com/in/syn-alice",
+              },
+            ],
+          },
+        },
+      };
+    }
+    return { status: 404, body: null };
+  });
+
+  const outcome = await monidAdapter.lookup(PERSON_X_SEED, context);
+  assert.equal(outcome.status, "found");
+  assert.equal(
+    outcome.profiles.linkedin,
+    "https://www.linkedin.com/in/syn-alice"
+  );
+  assert.equal(outcome.profiles.github, "https://github.com/synalice");
+  assert.ok(seenEndpoints.includes("crawl4ai/x/profile"));
+  assert.ok(seenEndpoints.includes("orbit/v3/search"));
+  assert.ok(seenEndpoints.includes("search1api/search"));
+  assert.ok((outcome.costUsd ?? 0) >= 0.07);
+  assertNoSecretsLeaked(recorded);
+});
