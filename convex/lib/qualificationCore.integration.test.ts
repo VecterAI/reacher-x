@@ -260,8 +260,8 @@ describe("direct strong qualification and profile evidence", () => {
       expect(result.criterionResults[0].verdict).toBe(
         evidence === "activity" ? "unknown" : "matched"
       );
-      // Existing formula rewards either/activity intent; profile-only intent does not earn those points.
-      expect(result.qualified).toBe(evidence === "either");
+      // Verified profile evidence satisfies profile and either criteria, but not activity-only criteria.
+      expect(result.qualified).toBe(evidence !== "activity");
       if (evidence !== "activity") expect(result.score).toBeGreaterThan(0);
       expect(result.matchReasoning).not.toContain("usage");
     }
