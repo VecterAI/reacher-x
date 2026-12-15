@@ -30,6 +30,8 @@ export const startUserPostsSearchForResult = internalMutation({
     urn: v.string(),
     keywords: v.array(v.string()),
     maxPosts: v.optional(v.number()),
+    // Optional per-prospect cap on upstream provider calls.
+    maxCalls: v.optional(v.number()),
     // Set by enrichment's keyword post search (development benchmark cap).
     purpose: v.optional(linkdApiPurposeValidator),
   },
@@ -42,6 +44,7 @@ export const startUserPostsSearchForResult = internalMutation({
         urn: args.urn,
         keywords: args.keywords,
         maxPosts: args.maxPosts,
+        ...(args.maxCalls !== undefined ? { maxCalls: args.maxCalls } : {}),
         ...(args.purpose !== undefined ? { purpose: args.purpose } : {}),
       },
       {

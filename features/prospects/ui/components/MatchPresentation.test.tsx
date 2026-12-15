@@ -109,4 +109,42 @@ describe("match presentation for existing records", () => {
     );
     expect(new Set(icons).size).toBe(3);
   });
+
+  it("renders on-demand contact states cleanly without breaking layout", () => {
+    const loadHtml = renderToStaticMarkup(
+      <ProspectDetailsCard
+        canLoadContactInfo
+        onLoadContactInfo={() => undefined}
+      />
+    );
+    expect(loadHtml).toContain("Contact");
+    expect(loadHtml).toContain("Load contact info");
+
+    const errorHtml = renderToStaticMarkup(
+      <ProspectDetailsCard
+        canLoadContactInfo
+        contactInfoError="Couldn't load contact details right now. Try again."
+        onLoadContactInfo={() => undefined}
+      />
+    );
+    expect(errorHtml).toContain("Try again");
+    expect(errorHtml).toContain(
+      "Couldn&#x27;t load contact details right now."
+    );
+
+    const emptyHtml = renderToStaticMarkup(
+      <ProspectDetailsCard contactInfoChecked />
+    );
+    expect(emptyHtml).toContain("Not listed");
+
+    const cachedHtml = renderToStaticMarkup(
+      <ProspectDetailsCard
+        email="ada@example.com"
+        canLoadContactInfo
+        onLoadContactInfo={() => undefined}
+      />
+    );
+    expect(cachedHtml).toContain("ada@example.com");
+    expect(cachedHtml).not.toContain("Load contact info");
+  });
 });

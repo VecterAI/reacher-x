@@ -66,6 +66,16 @@ export interface ProspectDetailsCardProps {
   phone?: string;
   /** Phone source metadata */
   phoneSource?: ProspectContactSource;
+  /** Whether LinkedIn contact details can be fetched on demand */
+  canLoadContactInfo?: boolean;
+  /** Whether an on-demand contact lookup is currently running */
+  isLoadingContactInfo?: boolean;
+  /** Whether contact details were already checked and none were listed */
+  contactInfoChecked?: boolean;
+  /** User-friendly inline error from a failed contact lookup */
+  contactInfoError?: string | null;
+  /** Handler to fetch contact details on demand */
+  onLoadContactInfo?: () => void;
   /** Finance display value (e.g., "$9000-$14000") */
   finance?: string;
   /** Location */
@@ -248,6 +258,11 @@ export function ProspectDetailsCard({
   emailSource,
   phone,
   phoneSource,
+  canLoadContactInfo = false,
+  isLoadingContactInfo = false,
+  contactInfoChecked = false,
+  contactInfoError,
+  onLoadContactInfo,
   finance,
   location,
   foundViaLabel,
@@ -402,6 +417,40 @@ export function ProspectDetailsCard({
             </a>
             <ContactSourceMeta source={phoneSource} />
           </div>
+        </DetailRow>
+      ) : null}
+
+      {!email && !phone && canLoadContactInfo && onLoadContactInfo ? (
+        <DetailRow
+          icon={<MailIcon className="fill-current" />}
+          label="Contact"
+          className="items-start"
+          valueClassName="text-muted-foreground overflow-visible whitespace-normal"
+        >
+          <div className="space-y-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              onClick={onLoadContactInfo}
+              disabled={isLoadingContactInfo}
+            >
+              {isLoadingContactInfo
+                ? "Checking..."
+                : contactInfoError
+                  ? "Try again"
+                  : "Load contact info"}
+            </Button>
+            {contactInfoError ? (
+              <p className="text-destructive text-xs leading-5">
+                {contactInfoError}
+              </p>
+            ) : null}
+          </div>
+        </DetailRow>
+      ) : !email && !phone && contactInfoChecked ? (
+        <DetailRow icon={<MailIcon className="fill-current" />} label="Contact">
+          <span>Not listed</span>
         </DetailRow>
       ) : null}
 

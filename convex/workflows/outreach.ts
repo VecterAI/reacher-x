@@ -118,6 +118,30 @@ export const outreachPlanWorkflow = workflowManager.define({
     const prospectPlatform =
       prospect.platform === "linkedin" ? "linkedin" : "twitter";
 
+    // Lazily fetch and cache LinkedIn contact info when starting outreach so
+    // email-assisted invitations and contact details are hydrated on demand
+    // instead of up front during enrichment.
+    if (
+      prospectPlatform === "linkedin" &&
+      !prospect.email &&
+      prospect.contactInfoFetchedAt === undefined
+    ) {
+      await step
+        .runAction(internal.linkedin.fetchLinkedInProspectContactInfoInternal, {
+          prospectId: plan.prospectId,
+        })
+        .catch((error: unknown) => {
+          outreachWorkflowLogger.warn(
+            "Lazy LinkedIn contact info lookup failed at outreach start",
+            {
+              planId: String(args.planId),
+              prospectId: String(plan.prospectId),
+            },
+            error instanceof Error ? error : new Error(String(error))
+          );
+        });
+    }
+
     // Step 3: Execute tasks in order, re-reading the latest plan state so
     // refinements to future tasks can take effect while a plan is executing.
     let completedTasks = 0;
