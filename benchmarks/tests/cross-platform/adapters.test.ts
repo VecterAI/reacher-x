@@ -15,7 +15,10 @@ import {
 } from "../../cross-platform/providers/outcome";
 import { contextAdapter } from "../../cross-platform/providers/direct/context";
 import { exaAdapter } from "../../cross-platform/providers/direct/exa";
-import { firecrawlAdapter } from "../../cross-platform/providers/direct/firecrawl";
+import {
+  clearFirecrawlKeyState,
+  firecrawlAdapter,
+} from "../../cross-platform/providers/direct/firecrawl";
 import {
   clearHappenstanceKeyState,
   happenstanceAdapter,
@@ -394,8 +397,12 @@ test("exa deep search enforces 10-property outputSchema and records costDollars"
 });
 
 test("firecrawl agent respects maxCredits cap and handles partial schema completions", async () => {
+  clearFirecrawlKeyState();
   const { context, requests, recorded } = buildQueuedContext(
     (req) => {
+      if (req.url === "https://api.firecrawl.dev/v2/team/credit-usage") {
+        return { status: 200, body: { data: { remainingCredits: 500 } } };
+      }
       if (req.url === "https://api.firecrawl.dev/v2/agent") {
         assert.equal((req.body as { maxCredits: number }).maxCredits, 15);
         return { status: 200, body: { success: true, id: "fc-1" } };
@@ -424,8 +431,10 @@ test("firecrawl agent respects maxCredits cap and handles partial schema complet
   assert.equal(outcome.credits, 11);
   assert.equal(outcome.costUsd, null);
   assert.equal(outcome.profiles.x, "https://x.com/synacme");
-  assert.equal(requests.length, 2);
+  // Balance read, agent create, 1 poll.
+  assert.equal(requests.length, 3);
   assertNoSecretsLeaked(recorded);
+  clearFirecrawlKeyState();
 });
 
 test("parallel runs task lifecycle and accounts failed runs as zero cost", async () => {
@@ -1058,7 +1067,11 @@ test("polling stays inside one deadline across waits and requests", async () => 
   Date.now = () => now;
   try {
     const deadline = now + 180_000; // Firecrawl's pollTimeoutMs
+    clearFirecrawlKeyState();
     const { context } = buildQueuedContext((req) => {
+      if (req.url.endsWith("/v2/team/credit-usage")) {
+        return { status: 200, body: { data: { remainingCredits: 500 } } };
+      }
       if (req.method === "POST") {
         return { status: 200, body: { success: true, id: "fc-slow" } };
       }
@@ -1282,4 +1295,94 @@ test("sixtyfour retries a 5xx poll instead of failing the paid lookup", async ()
   assert.equal(outcome.status, "found");
   assert.equal(polls, 2);
   assert.equal(outcome.costUsd, 0.3);
+});
+
+test("firecrawl moves to the next key when a balance can't cover the cap or a key answers 402", async () => {
+  clearFirecrawlKeyState();
+  const balances: Record<string, number> = {
+    "fc-a": 40, // below the 50-credit cap: skipped
+    "fc-b": 120, // refuses with 402 despite its balance
+    "fc-c": 100, // covers 2 reservations, then the unused part comes back
+  };
+  const createsByKey: Record<string, number> = {};
+  const { context } = buildQueuedContext(
+    (req) => {
+      const key = (req.secretHeaders?.authorization ?? "").replace(
+        "Bearer ",
+        ""
+      );
+      if (req.url === "https://api.firecrawl.dev/v2/team/credit-usage") {
+        return {
+          status: 200,
+          body: { data: { remainingCredits: balances[key] } },
+        };
+      }
+      if (req.url === "https://api.firecrawl.dev/v2/agent") {
+        createsByKey[key] = (createsByKey[key] ?? 0) + 1;
+        if (key === "fc-b") return { status: 402, body: {} };
+        return { status: 200, body: { success: true, id: `job-${key}` } };
+      }
+      // Each job spends 30 of its 50 reserved credits.
+      return {
+        status: 200,
+        body: {
+          status: "completed",
+          creditsUsed: 30,
+          data: { company_name: "Syn Acme", x_url: "https://x.com/synacme" },
+        },
+      };
+    },
+    { CROSS_FIRECRAWL_MAX_CREDITS: "50" }
+  );
+  const pooled = {
+    ...context,
+    secrets: {
+      FIRECRAWL_API_KEY: "fc-a",
+      FIRECRAWL_API_KEY_2: "fc-b",
+      FIRECRAWL_API_KEY_3: "fc-c",
+    },
+  };
+
+  // Started together: fc-c holds 100, so both 50-credit reservations fit.
+  await Promise.all([
+    firecrawlAdapter.lookup(COMPANY_LI_SEED, pooled),
+    firecrawlAdapter.lookup(COMPANY_LI_SEED, pooled),
+  ]);
+  // 100 - 30 - 30 leaves 40 on fc-c: a 3rd lookup no longer fits anywhere.
+  const third = await firecrawlAdapter.lookup(COMPANY_LI_SEED, pooled);
+  assert.equal(third.status, "error");
+  assert.match(third.errorMessage ?? "", /exhausted on all 3 keys/);
+  assert.equal(createsByKey["fc-a"], undefined);
+  // Both concurrent lookups had claimed fc-b before its 402 came back.
+  assert.equal(createsByKey["fc-b"], 2);
+  assert.equal(createsByKey["fc-c"], 2);
+  clearFirecrawlKeyState();
+});
+
+test("firecrawl claims on one key never double-spend under concurrency", async () => {
+  clearFirecrawlKeyState();
+  let creates = 0;
+  const { context } = buildQueuedContext(
+    (req) => {
+      if (req.url === "https://api.firecrawl.dev/v2/team/credit-usage") {
+        return { status: 200, body: { data: { remainingCredits: 100 } } };
+      }
+      if (req.url === "https://api.firecrawl.dev/v2/agent") {
+        creates += 1;
+        return { status: 200, body: { success: true, id: "job" } };
+      }
+      return {
+        status: 200,
+        body: { status: "completed", creditsUsed: 50, data: null },
+      };
+    },
+    { CROSS_FIRECRAWL_MAX_CREDITS: "50" }
+  );
+  const outcomes = await Promise.all(
+    [1, 2, 3].map(() => firecrawlAdapter.lookup(COMPANY_LI_SEED, context))
+  );
+  // 100 credits cover exactly 2 reservations of 50, never 3.
+  assert.equal(creates, 2);
+  assert.equal(outcomes.filter((o) => o.status === "error").length, 1);
+  clearFirecrawlKeyState();
 });

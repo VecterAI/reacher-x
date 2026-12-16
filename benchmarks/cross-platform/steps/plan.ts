@@ -291,9 +291,9 @@ async function readAllBalances(
     });
   }
 
-  // Firecrawl (free GET /v2/team/credit-usage)
-  const fc = checkKey("FIRECRAWL_API_KEY");
-  if (!fc.keySet) {
+  // Firecrawl (free GET /v2/team/credit-usage), summed over every configured key
+  const fcKeys = secretPool(secrets, "FIRECRAWL_API_KEY");
+  if (fcKeys.length === 0) {
     results.push({
       accountKey: "firecrawl",
       keySet: false,
@@ -304,25 +304,35 @@ async function readAllBalances(
       note: "FIRECRAWL_API_KEY missing.",
     });
   } else {
-    const res = await safeGetJson(
-      transport,
-      "plan.firecrawl.usage",
-      "https://api.firecrawl.dev/v2/team/credit-usage",
-      { authorization: `Bearer ${fc.val}` }
-    );
-    const data = asRecord(res?.body?.data);
-    const credits = data ? asFiniteNumber(data.remainingCredits) : null;
+    let total = 0;
+    const failed: string[] = [];
+    for (const key of fcKeys) {
+      const res = await safeGetJson(
+        transport,
+        "plan.firecrawl.usage",
+        "https://api.firecrawl.dev/v2/team/credit-usage",
+        { authorization: `Bearer ${key}` }
+      );
+      const data = asRecord(res?.body?.data);
+      const credits =
+        res && res.status === 200 && data
+          ? asFiniteNumber(data.remainingCredits)
+          : null;
+      if (credits === null) failed.push(`HTTP ${res?.status ?? "err"}`);
+      else total += credits;
+    }
+    const ok = failed.length === 0;
+    const keysLabel = fcKeys.length > 1 ? ` across ${fcKeys.length} keys` : "";
     results.push({
       accountKey: "firecrawl",
       keySet: true,
-      keyFingerprint: fc.fp,
+      keyFingerprint: keyFingerprint(fcKeys[0]),
       unit: "credits",
-      available: credits,
-      status: res && res.status === 200 && credits !== null ? "ok" : "error",
-      note:
-        credits !== null
-          ? `${credits} credits remaining`
-          : `Credit usage check failed (HTTP ${res?.status ?? "err"}).`,
+      available: ok ? total : null,
+      status: ok ? "ok" : "error",
+      note: ok
+        ? `${total} credits remaining${keysLabel}`
+        : `Credit usage check failed on ${failed.length} of ${fcKeys.length} keys (${failed.join(", ")}).`,
     });
   }
 
