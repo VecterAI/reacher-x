@@ -60,3 +60,37 @@ test("assertCrossPlatformReportSafe rejects personal fields, URLs, emails, and u
     PersonalDataError
   );
 });
+
+test("overview chart shows executed/eligible units and marks partial rows", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "reacherx-xp-units-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const { report } = await runCrossPlatformDryRun(root, "2026-12-15T00:00:00Z");
+  const partial: PublicCrossPlatformReport = {
+    ...report,
+    peopleTrack: {
+      ...report.peopleTrack,
+      contenders: report.peopleTrack.contenders.map((c) =>
+        c.contenderId === "exa"
+          ? {
+              ...c,
+              overall: {
+                ...c.overall,
+                executedCalls: 1,
+                notSentCount: c.overall.executedCalls - 1,
+              },
+            }
+          : c
+      ),
+    },
+  };
+  const markdown = renderCrossPlatformMarkdown(partial);
+  const exaLine = markdown
+    .split("\n")
+    .find((line) => /^\s+exa\s/.test(line) && line.includes("/hit"));
+  assert.ok(exaLine?.includes("1/7 (partial)"), exaLine);
+  const treg = markdown
+    .split("\n")
+    .find((line) => /^\s+treg\s/.test(line) && line.includes("/hit"));
+  assert.ok(treg?.includes("7/7") && !treg.includes("partial"), treg);
+});

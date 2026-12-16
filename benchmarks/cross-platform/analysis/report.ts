@@ -201,6 +201,7 @@ function renderTrackOverviewChart(
     "Target recall",
     "Recall",
     "Hits",
+    "Units run",
     "95% CI",
     "Wrong",
     "Depth",
@@ -226,6 +227,9 @@ function renderTrackOverviewChart(
     const depthText =
       s.meanDepthScore !== null ? percent(s.meanDepthScore) : "n/a";
     const ciText = s.recall?.interval ? wilsonText(s.recall.interval) : "n/a";
+    // Recall covers executed units only, so show how much of the track ran.
+    const eligibleUnits = s.executedCalls + s.notSentCount;
+    const unitsText = `${s.executedCalls}/${eligibleUnits}${s.executedCalls < eligibleUnits ? " (partial)" : ""}`;
 
     return {
       label: contender.contenderId,
@@ -233,6 +237,7 @@ function renderTrackOverviewChart(
       shown: share !== null ? percent(share) : "n/a",
       details: [
         `${s.matchedTargets}/${s.expectedTargets}`,
+        unitsText,
         ciText,
         wrongText,
         depthText,
