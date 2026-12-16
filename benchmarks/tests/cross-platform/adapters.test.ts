@@ -826,3 +826,33 @@ test("monid checks HTTP status and reports unfinished runs as timeouts", async (
   assert.equal(stuck.costUsd, 0.001);
   clearMonidPreflightCache();
 });
+
+test("treg reports failed calls as errors, not empty discoveries", async () => {
+  const webSeed: CrossPlatformSeed = {
+    entityId: "syn-web",
+    kind: "person",
+    seedType: "web",
+    seedPlatform: "website",
+    tier: "hard",
+    seedValue: "https://synalice.example.invalid",
+  };
+  const outage = buildQueuedContext(() => ({ status: 503, body: null }));
+  const res503 = await tregAdapter.lookup(webSeed, outage.context);
+  assert.equal(res503.status, "error");
+  assert.match(res503.errorMessage ?? "", /treg\.web\.search HTTP 503/);
+
+  const reset = buildQueuedContext(() => {
+    throw new Error("ECONNRESET");
+  });
+  const resReset = await tregAdapter.lookup(webSeed, reset.context);
+  assert.equal(resReset.status, "error");
+  assert.match(resReset.errorMessage ?? "", /ECONNRESET/);
+
+  const empty = buildQueuedContext(() => ({
+    status: 200,
+    body: { output: { results: [] } },
+  }));
+  const resEmpty = await tregAdapter.lookup(webSeed, empty.context);
+  assert.equal(resEmpty.status, "not_found");
+  assert.equal(resEmpty.errorMessage, null);
+});

@@ -138,6 +138,9 @@ export const tregAdapter: CrossPlatformAdapter = {
       endpointsCalled: [],
       lastStatus: null,
     };
+    // Calls that failed (transport or non-2xx), as opposed to a successful
+    // call that matched nothing.
+    const failures: string[] = [];
 
     const callTreg = async (
       endpointId: string,
@@ -175,6 +178,9 @@ export const tregAdapter: CrossPlatformAdapter = {
           if (isTimeoutTransportError(error)) {
             throw error;
           }
+          failures.push(
+            `${endpointId}: ${error instanceof Error ? error.message : "failed"}`
+          );
           return null;
         }
 
@@ -203,6 +209,7 @@ export const tregAdapter: CrossPlatformAdapter = {
         if (exchange.response.status >= 200 && exchange.response.status < 300) {
           return body;
         }
+        failures.push(`${endpointId} HTTP ${exchange.response.status}`);
         return null;
       }
       return null;
@@ -568,6 +575,21 @@ export const tregAdapter: CrossPlatformAdapter = {
 
     const foundAny =
       countDiscoveredProfiles(finalMerged) > 0 || discoveredName !== null;
+
+    if (!foundAny && failures.length > 0) {
+      // Nothing found and some calls failed: not a clean miss.
+      return errorOutcome(
+        "error",
+        `Treg calls failed: ${failures.join("; ")}.`,
+        {
+          durationMs: Date.now() - startedAt,
+          costUsd: Number(acc.costUsd.toFixed(6)),
+          servedBy: [...acc.servedByList].join(", ") || null,
+          endpointsCalled: acc.endpointsCalled,
+          httpStatus: acc.lastStatus,
+        }
+      );
+    }
 
     return {
       status: foundAny ? "found" : "not_found",
