@@ -10,7 +10,10 @@ import {
 import { FileCheckpointStore } from "../../core/execution/checkpoints";
 import { BudgetStop } from "../../core/execution/spend";
 import { interruptOnSignals } from "../../core/steps/interrupt";
-import { CONTENDER_CATALOG } from "../providers/catalog";
+import {
+  CONTENDER_CATALOG,
+  contenderSupportsEntity,
+} from "../providers/catalog";
 import { runContenderForEntity } from "../providers/live";
 import {
   loadBenchmarkSecrets,
@@ -355,6 +358,25 @@ export async function runLiveCrossPlatformStep(
           if (signal?.aborted || budgetStopError) return;
           const entity = entities[cursor];
           cursor += 1;
+          const unitId = makeUnitId(options.step, providerId, entity.id);
+
+          // Unsupported units are never sent, so they must not touch the budget.
+          if (!contenderSupportsEntity(providerId, entity)) {
+            const now = new Date().toISOString();
+            notSentCount += 1;
+            await serializedCheckpointWrite(unitId, {
+              unitId,
+              step: options.step,
+              providerId,
+              entityId: entity.id,
+              status: "not_sent",
+              startedAt: now,
+              updatedAt: now,
+              reason: `Contender ${providerId} does not support ${entity.kind} entities.`,
+              outcome: null,
+            });
+            continue;
+          }
 
           let reservedEst: Reservation;
           try {
@@ -367,7 +389,6 @@ export async function runLiveCrossPlatformStep(
             throw error;
           }
 
-          const unitId = makeUnitId(options.step, providerId, entity.id);
           const startedAt = new Date().toISOString();
           await serializedCheckpointWrite(unitId, {
             unitId,

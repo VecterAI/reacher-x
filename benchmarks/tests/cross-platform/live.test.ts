@@ -163,3 +163,60 @@ test("an empty checkpoint file blocks the run instead of resending the unit", as
   );
   assert.equal(calls, 0);
 });
+
+test("unsupported units are classified before the spend guard runs", async (t) => {
+  const root = await frozenSmoke(t);
+  const dataset = await loadFrozenDataset(root, "smoke");
+  const people = dataset.entities.filter((e) => e.kind === "person");
+  const companies = dataset.entities.filter((e) => e.kind === "company");
+  assert.ok(companies.length > 0);
+  const dir = join(root, "benchmarks/.local/cross-platform/checkpoints");
+  await mkdir(dir, { recursive: true });
+  // Every person already ran and used the whole Happenstance credit approval.
+  for (const person of people) {
+    const unitId = makeUnitId("smoke", "happenstance", person.id);
+    await writeFile(
+      join(dir, `${unitId}.json`),
+      JSON.stringify({
+        unitId,
+        step: "smoke",
+        providerId: "happenstance",
+        entityId: person.id,
+        status: "completed",
+        startedAt: "2026-12-15T00:00:00Z",
+        updatedAt: "2026-12-15T00:00:00Z",
+        outcome: {
+          status: "not_found",
+          discoveredName: null,
+          profiles: {},
+          rawUrlsFound: [],
+          depth: null,
+          durationMs: 1,
+          credits: 1,
+          costUsd: null,
+          servedBy: null,
+          endpointsCalled: [],
+          httpStatus: 200,
+          errorMessage: null,
+        },
+      })
+    );
+  }
+  let calls = 0;
+  const summary = await runLiveCrossPlatformStep(root, {
+    step: "smoke",
+    providers: ["happenstance"],
+    secrets: SYNTHETIC_SECRETS,
+    transport: async () => {
+      calls += 1;
+      throw new Error("no request expected");
+    },
+    approval: {
+      ...APPROVAL,
+      maxCreditsByProvider: { happenstance: people.length },
+    },
+  });
+  assert.equal(calls, 0);
+  assert.equal(summary.reusedCount, people.length);
+  assert.equal(summary.notSentCount, companies.length);
+});
