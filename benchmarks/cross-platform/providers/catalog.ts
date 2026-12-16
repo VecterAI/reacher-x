@@ -59,7 +59,7 @@ export const CONTENDER_CATALOG: Readonly<Record<ProviderId, ContenderSpec>> = {
     docsUrl:
       "https://docs.sixtyfour.ai/api-reference/enrichment/lead-intelligence-async",
     maxConcurrency: 4,
-    pollTimeoutMs: 180_000,
+    pollTimeoutMs: 600_000,
     defaultUnitLabel: "treg_sixtyfour_call",
     estimatedUsdPerCall: 0.3,
     notes:

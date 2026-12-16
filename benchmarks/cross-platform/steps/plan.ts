@@ -10,6 +10,7 @@ import {
   asString,
   loadBenchmarkSecrets,
   readCrossPlatformConfig,
+  secretPool,
   type CrossPlatformConfig,
 } from "../providers/outcome";
 import { loadFrozenDataset, type FreezeStep } from "../setup/freeze";
@@ -171,9 +172,9 @@ async function readAllBalances(
     };
   };
 
-  // Happenstance (free GET /v1/usage)
-  const hs = checkKey("HAPPENSTANCE_API_KEY");
-  if (!hs.keySet) {
+  // Happenstance (free GET /v1/usage), summed over every configured key
+  const hsKeys = secretPool(secrets, "HAPPENSTANCE_API_KEY");
+  if (hsKeys.length === 0) {
     results.push({
       accountKey: "happenstance",
       keySet: false,
@@ -184,24 +185,34 @@ async function readAllBalances(
       note: "HAPPENSTANCE_API_KEY missing.",
     });
   } else {
-    const res = await safeGetJson(
-      transport,
-      "plan.happenstance.usage",
-      "https://api.happenstance.ai/v1/usage",
-      { authorization: `Bearer ${hs.val}` }
-    );
-    const credits = res?.body ? asFiniteNumber(res.body.balance_credits) : null;
+    let total = 0;
+    const failed: string[] = [];
+    for (const key of hsKeys) {
+      const res = await safeGetJson(
+        transport,
+        "plan.happenstance.usage",
+        "https://api.happenstance.ai/v1/usage",
+        { authorization: `Bearer ${key}` }
+      );
+      const credits =
+        res && res.status === 200 && res.body
+          ? asFiniteNumber(res.body.balance_credits)
+          : null;
+      if (credits === null) failed.push(`HTTP ${res?.status ?? "err"}`);
+      else total += credits;
+    }
+    const ok = failed.length === 0;
+    const keysLabel = hsKeys.length > 1 ? ` across ${hsKeys.length} keys` : "";
     results.push({
       accountKey: "happenstance",
       keySet: true,
-      keyFingerprint: hs.fp,
+      keyFingerprint: keyFingerprint(hsKeys[0]),
       unit: "credits",
-      available: credits,
-      status: res && res.status === 200 && credits !== null ? "ok" : "error",
-      note:
-        credits !== null
-          ? `${credits} research credits remaining`
-          : `Usage check failed (HTTP ${res?.status ?? "err"}).`,
+      available: ok ? total : null,
+      status: ok ? "ok" : "error",
+      note: ok
+        ? `${total} research credits remaining${keysLabel}`
+        : `Usage check failed on ${failed.length} of ${hsKeys.length} keys (${failed.join(", ")}).`,
     });
   }
 

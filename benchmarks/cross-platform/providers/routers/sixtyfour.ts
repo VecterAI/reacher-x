@@ -279,7 +279,9 @@ export const sixtyfourAdapter: CrossPlatformAdapter = {
         }
 
         const pollStatus = pollExchange.response.status;
-        if (pollStatus === 429 || pollStatus === 502 || pollStatus === 503) {
+        // Polls are free, so a rate limit or any 5xx (Cloudflare 520 included)
+        // is retried until the deadline instead of failing the lookup.
+        if (pollStatus === 429 || pollStatus >= 500) {
           await sleep(
             parseRetryAfterMs(pollExchange.response.headers),
             context.signal

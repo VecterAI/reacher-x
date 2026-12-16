@@ -14,6 +14,7 @@ import {
   parseRetryAfterMs,
   remainingMs,
   requireSecret,
+  secretPool,
   sleepWithSignal,
   timeoutWithin,
   throwIfStopped,
@@ -23,6 +24,64 @@ import {
 import type { CrossPlatformSeed, LookupOutcome } from "../../setup/schema";
 
 const BASE_URL = "https://api.happenstance.ai/v1/research";
+const USAGE_URL = "https://api.happenstance.ai/v1/usage";
+
+// Several Happenstance keys can share the work (HAPPENSTANCE_API_KEY, then
+// HAPPENSTANCE_API_KEY_2 ...). Each key's balance is read once (free GET
+// /v1/usage), one credit is claimed per lookup, and a key that runs out or
+// answers 402 is skipped. Failed lookups are not refunded, so the pool errs
+// toward moving to the next key early.
+type KeyState = { remaining: Promise<number | null> };
+const keyStates = new Map<string, KeyState>();
+
+export function clearHappenstanceKeyState(): void {
+  keyStates.clear();
+}
+
+async function readKeyBalance(
+  apiKey: string,
+  context: LookupContext
+): Promise<number | null> {
+  try {
+    const exchange = await context.transport({
+      step: "happenstance.usage",
+      method: "GET",
+      url: USAGE_URL,
+      secretHeaders: { authorization: `Bearer ${apiKey}` },
+      timeoutMs: 15_000,
+    });
+    if (exchange.response.status !== 200) return null;
+    return asFiniteNumber(asRecord(exchange.response.body)?.balance_credits);
+  } catch {
+    return null;
+  }
+}
+
+/** Claims one credit from the first key with credit left; null if none. */
+async function claimKey(
+  keys: readonly string[],
+  context: LookupContext
+): Promise<string | null> {
+  for (const key of keys) {
+    let state = keyStates.get(key);
+    if (!state) {
+      state = { remaining: readKeyBalance(key, context) };
+      keyStates.set(key, state);
+    }
+    const remaining = await state.remaining;
+    // An unreadable balance is tried; a 402 then marks the key empty.
+    if (remaining === null) return key;
+    if (remaining >= 1) {
+      state.remaining = Promise.resolve(remaining - 1);
+      return key;
+    }
+  }
+  return null;
+}
+
+function markKeyEmpty(key: string): void {
+  keyStates.set(key, { remaining: Promise.resolve(0) });
+}
 
 function formatEmployment(raw: unknown): {
   currentRole: string | null;
@@ -87,11 +146,17 @@ export const happenstanceAdapter: CrossPlatformAdapter = {
     if (seed.kind === "company") {
       throw new LookupStop("Happenstance does not support the company track.");
     }
-    const apiKey = requireSecret(
+    const keys = secretPool(
       context.secrets,
-      CONTENDER_CATALOG.happenstance.envVar,
-      CONTENDER_CATALOG.happenstance.displayName
+      CONTENDER_CATALOG.happenstance.envVar
     );
+    if (keys.length === 0) {
+      requireSecret(
+        context.secrets,
+        CONTENDER_CATALOG.happenstance.envVar,
+        CONTENDER_CATALOG.happenstance.displayName
+      );
+    }
     const sleep = context.sleep ?? sleepWithSignal;
     // One deadline: waits and each poll are bounded by the time left.
     const deadline = Date.now() + CONTENDER_CATALOG.happenstance.pollTimeoutMs;
@@ -99,6 +164,15 @@ export const happenstanceAdapter: CrossPlatformAdapter = {
     const endpointsCalled = ["POST /v1/research"];
 
     let researchId: string | null = null;
+    throwIfStopped(context.signal);
+    let apiKey = await claimKey(keys, context);
+    if (!apiKey) {
+      return errorOutcome(
+        "error",
+        `Happenstance credits exhausted on all ${keys.length} keys.`,
+        { durationMs: Date.now() - startedAt, credits: 0, endpointsCalled }
+      );
+    }
     for (let attempt = 0; attempt < 4; attempt++) {
       throwIfStopped(context.signal);
       let exchange;
@@ -136,12 +210,24 @@ export const happenstanceAdapter: CrossPlatformAdapter = {
         });
       }
       if (status === 402) {
-        return errorOutcome("error", "Happenstance credits exhausted.", {
-          durationMs: Date.now() - startedAt,
-          credits: 0,
-          endpointsCalled,
-          httpStatus: status,
-        });
+        // Nothing is charged on 402; move to the next key with credit.
+        markKeyEmpty(apiKey);
+        const next = await claimKey(keys, context);
+        if (next) {
+          apiKey = next;
+          attempt -= 1;
+          continue;
+        }
+        return errorOutcome(
+          "error",
+          `Happenstance credits exhausted on all ${keys.length} keys.`,
+          {
+            durationMs: Date.now() - startedAt,
+            credits: 0,
+            endpointsCalled,
+            httpStatus: status,
+          }
+        );
       }
       if ((status === 429 || status === 502 || status === 503) && attempt < 3) {
         await sleep(
