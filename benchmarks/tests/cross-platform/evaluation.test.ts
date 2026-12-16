@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { summarizeCrossPlatform } from "../../cross-platform/analysis/metrics";
 import { freezeCrossPlatformDataset } from "../../cross-platform/setup/freeze";
 import { evaluateCrossPlatformStep } from "../../cross-platform/steps/evaluate";
 import { makeUnitId } from "../../cross-platform/steps/live";
@@ -211,4 +212,35 @@ test("evaluate keeps failed and ambiguous checkpoints apart from not_sent", asyn
       assert.ok(!previewText.includes(url), `leaked truth ${url}`);
     }
   }
+});
+
+test("platform slices skip rows seeded on that platform", () => {
+  const xSeeded = syntheticEntity("syn-person-x-1");
+  const rows = [
+    gradeEntityOutcome(
+      xSeeded,
+      "exa",
+      foundOutcome({ linkedin: xSeeded.groundTruth.linkedin })
+    ),
+    gradeEntityOutcome(xSeeded, "context", null, { notSent: true }),
+  ];
+  const summary = summarizeCrossPlatform(rows);
+  const exa = summary.person.contenders.find((c) => c.contenderId === "exa")!;
+  const xSlice = exa.platformSlices.find((p) => p.platform === "x")!.metrics;
+  assert.equal(xSlice.executedCalls, 0);
+  assert.equal(xSlice.completedCalls, 0);
+  assert.equal(xSlice.unpricedCalls, 0);
+  const liSlice = exa.platformSlices.find(
+    (p) => p.platform === "linkedin"
+  )!.metrics;
+  assert.equal(liSlice.executedCalls, 1);
+  assert.equal(liSlice.matchedTargets, 1);
+  const context = summary.person.contenders.find(
+    (c) => c.contenderId === "context"
+  )!;
+  assert.equal(
+    context.platformSlices.find((p) => p.platform === "x")!.metrics
+      .notSentCount,
+    0
+  );
 });

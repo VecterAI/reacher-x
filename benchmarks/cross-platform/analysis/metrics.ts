@@ -232,7 +232,9 @@ function summarizePlatformSlice(
   rows: readonly GradedEntityResult[],
   platform: TargetPlatform
 ): SliceMetrics {
-  const executed = rows.filter((r) => !r.notSent);
+  // A row seeded on this platform received it as input, so it is not a call here.
+  const platformRows = rows.filter((r) => r.seedPlatform !== platform);
+  const executed = platformRows.filter((r) => !r.notSent);
   let expectedTargets = 0;
   let matchedTargets = 0;
   let wrongEntities = 0;
@@ -242,7 +244,6 @@ function summarizePlatformSlice(
   let entitiesWithPlatformTarget = 0;
 
   for (const row of executed) {
-    if (row.seedPlatform === platform) continue;
     const checks = row.platformChecks.filter((c) => c.platform === platform);
     if (checks.length === 0) continue;
     for (const check of checks) {
@@ -275,7 +276,7 @@ function summarizePlatformSlice(
     completedCalls: executed.filter(
       (r) => r.status === "found" || r.status === "not_found"
     ).length,
-    notSentCount: rows.length - executed.length,
+    notSentCount: platformRows.length - executed.length,
     errorCount: executed.filter(isErrorRow).length,
     timeoutCount: executed.filter((r) => r.status === "timeout").length,
     ambiguousCount: executed.filter((r) => r.status === "ambiguous").length,
