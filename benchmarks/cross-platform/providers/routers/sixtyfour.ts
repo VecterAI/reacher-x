@@ -158,8 +158,16 @@ export const sixtyfourAdapter: CrossPlatformAdapter = {
 
     const startStatus = startExchange.response.status;
     const startBody = asRecord(startExchange.response.body);
-    let totalCostMicro =
-      readTregCostMicro(startExchange.response.headers, startBody) ?? 0;
+    const startMicro = readTregCostMicro(
+      startExchange.response.headers,
+      startBody
+    );
+    let totalCostMicro = startMicro ?? 0;
+    // Whether Treg reported any charge, so an explicit $0 is kept as $0
+    // rather than replaced by the tier estimate.
+    let costReported = startMicro !== null;
+    const knownCostUsd = () =>
+      costReported ? totalCostMicro / 1_000_000 : null;
 
     if (startStatus === 401 || startStatus === 403) {
       return errorOutcome(
@@ -190,7 +198,7 @@ export const sixtyfourAdapter: CrossPlatformAdapter = {
           `Sixtyfour returned HTTP ${startStatus}.`,
         {
           durationMs: Date.now() - startedAt,
-          costUsd: totalCostMicro > 0 ? totalCostMicro / 1_000_000 : null,
+          costUsd: knownCostUsd(),
           endpointsCalled,
           httpStatus: startStatus,
         }
@@ -215,6 +223,7 @@ export const sixtyfourAdapter: CrossPlatformAdapter = {
           "Sixtyfour returned pending status without task_id.",
           {
             durationMs: Date.now() - startedAt,
+            costUsd: knownCostUsd(),
             endpointsCalled,
             httpStatus: startStatus,
           }
@@ -241,6 +250,7 @@ export const sixtyfourAdapter: CrossPlatformAdapter = {
           if (isTimeoutTransportError(error)) {
             return errorOutcome("timeout", "Sixtyfour job poll timed out.", {
               durationMs: Date.now() - startedAt,
+              costUsd: knownCostUsd(),
               endpointsCalled,
             });
           }
@@ -260,7 +270,10 @@ export const sixtyfourAdapter: CrossPlatformAdapter = {
           pollExchange.response.headers,
           pollBody
         );
-        if (pollMicro !== null) totalCostMicro += pollMicro;
+        if (pollMicro !== null) {
+          totalCostMicro += pollMicro;
+          costReported = true;
+        }
 
         if (pollStatus < 200 || pollStatus >= 300 || !pollBody) {
           return errorOutcome(
@@ -268,7 +281,7 @@ export const sixtyfourAdapter: CrossPlatformAdapter = {
             `Sixtyfour poll failed with HTTP ${pollStatus}.`,
             {
               durationMs: Date.now() - startedAt,
-              costUsd: totalCostMicro > 0 ? totalCostMicro / 1_000_000 : null,
+              costUsd: knownCostUsd(),
               endpointsCalled,
               httpStatus: pollStatus,
             }
@@ -310,6 +323,7 @@ export const sixtyfourAdapter: CrossPlatformAdapter = {
       if (!resolved) {
         return errorOutcome("timeout", "Sixtyfour exceeded polling deadline.", {
           durationMs: Date.now() - startedAt,
+          costUsd: knownCostUsd(),
           endpointsCalled,
         });
       }
@@ -325,12 +339,11 @@ export const sixtyfourAdapter: CrossPlatformAdapter = {
 
     const chargeCredits = asFiniteNumber(finalBody.charge_credits);
     const tierFallbackUsd = tier === "micro" ? 0.09 : 0.3;
-    const costUsd =
-      totalCostMicro > 0
-        ? totalCostMicro / 1_000_000
-        : chargeCredits !== null
-          ? Number((chargeCredits * 0.3).toFixed(6))
-          : tierFallbackUsd;
+    const costUsd = costReported
+      ? totalCostMicro / 1_000_000
+      : chargeCredits !== null
+        ? Number((chargeCredits * 0.3).toFixed(6))
+        : tierFallbackUsd;
 
     const resultObj = unwrapSixtyfourResult(finalBody);
     if (!resultObj) {

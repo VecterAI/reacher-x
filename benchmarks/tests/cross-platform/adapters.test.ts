@@ -941,3 +941,51 @@ test("sixtyfour rejects a failed start even when its body looks pending", async 
   assert.equal(outcome.httpStatus, 503);
   assert.ok(!requests.some((r) => r.url.includes("job-status")));
 });
+
+test("sixtyfour keeps reported Treg charges, including zero and on timeouts", async () => {
+  const free = buildQueuedContext(() => ({
+    status: 200,
+    headers: { "x-treg-cost-micro": "0" },
+    body: {
+      status: "completed",
+      result: { structured_data: { full_name: "Synthetic Alice" } },
+    },
+  }));
+  const freeRes = await sixtyfourAdapter.lookup(PERSON_X_SEED, free.context);
+  assert.equal(freeRes.status, "found");
+  assert.equal(
+    freeRes.costUsd,
+    0,
+    "an explicit $0 charge is not the $0.30 estimate"
+  );
+
+  const pending = (poll: () => never | { status: number; body: unknown }) =>
+    buildQueuedContext((req) =>
+      req.url.includes("job-status")
+        ? poll()
+        : {
+            status: 202,
+            headers: { "x-treg-cost-micro": "300000" },
+            body: { task_id: "job-cost", _treg: { outcome: "pending" } },
+          }
+    );
+
+  const pollTimeout = pending(() => {
+    throw Object.assign(new Error("The operation timed out."), {
+      name: "TimeoutError",
+    });
+  });
+  const timeoutRes = await sixtyfourAdapter.lookup(
+    PERSON_X_SEED,
+    pollTimeout.context
+  );
+  assert.equal(timeoutRes.status, "timeout");
+  assert.equal(timeoutRes.costUsd, 0.3);
+
+  const deadlineRes = await withFakeClock((sleep) => {
+    const stuck = pending(() => ({ status: 200, body: { status: "running" } }));
+    return sixtyfourAdapter.lookup(PERSON_X_SEED, { ...stuck.context, sleep });
+  });
+  assert.equal(deadlineRes.status, "timeout");
+  assert.equal(deadlineRes.costUsd, 0.3);
+});
