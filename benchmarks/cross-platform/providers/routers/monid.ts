@@ -10,6 +10,7 @@ import {
   extractProfilesAndUrls,
   extractUrlsFromText,
   firstNonEmptyText,
+  isSeedOwnResult,
   isTimeoutTransportError,
   LookupStop,
   mergePlatformUrls,
@@ -168,19 +169,13 @@ function parseSearch1Urls(output: unknown, seed: CrossPlatformSeed): string[] {
         ? rec.organic
         : [];
   const urls: string[] = [];
-  const seedHost =
-    seed.seedType === "web" ? extractDomain(seed.seedValue) : null;
 
   for (const row of rows) {
     const r = asRecord(row);
     if (!r) continue;
     const url = asString(r.link ?? r.url);
     if (url) urls.push(url);
-    const host = extractDomain(url);
-    if (
-      url &&
-      ((seedHost && host === seedHost) || url.includes(seed.seedValue))
-    ) {
+    if (url && isSeedOwnResult(url, seed)) {
       urls.push(
         ...extractUrlsFromText(
           [asString(r.snippet), asString(r.content)].filter(Boolean).join(" ")

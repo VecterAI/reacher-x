@@ -856,3 +856,35 @@ test("treg reports failed calls as errors, not empty discoveries", async () => {
   assert.equal(resEmpty.status, "not_found");
   assert.equal(resEmpty.errorMessage, null);
 });
+
+test("treg takes snippet links only from the seed's own profile, not a handle prefix match", async () => {
+  const { context, requests } = buildQueuedContext((req) => {
+    if (req.url.endsWith("treg.web.search")) {
+      return {
+        status: 200,
+        body: {
+          output: {
+            results: [
+              {
+                url: "https://x.com/synalice2",
+                snippet: "Me: https://www.linkedin.com/in/someone-else",
+              },
+              {
+                url: "https://x.com/synalice",
+                snippet: "Code at https://github.com/synalice",
+              },
+            ],
+          },
+        },
+      };
+    }
+    return { status: 200, body: { output: {} } };
+  });
+  const outcome = await tregAdapter.lookup(PERSON_X_SEED, context);
+  assert.equal(outcome.profiles.github, "https://github.com/synalice");
+  assert.equal(outcome.profiles.linkedin, undefined);
+  assert.ok(
+    !requests.some((r) => r.url.endsWith("treg.people.enrich")),
+    "another person's LinkedIn must not drive enrichment"
+  );
+});

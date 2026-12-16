@@ -10,6 +10,7 @@ import {
   extractProfilesAndUrls,
   extractUrlsFromText,
   firstNonEmptyText,
+  isSeedOwnResult,
   isTimeoutTransportError,
   LookupStop,
   mergePlatformUrls,
@@ -91,8 +92,6 @@ function parseWebSearchUrls(
     [];
 
   const urls: string[] = [];
-  const seedHost =
-    seed.seedType === "web" ? extractDomainFromUrl(seed.seedValue) : null;
 
   for (const item of candidates) {
     const rec = asRecord(item);
@@ -100,11 +99,7 @@ function parseWebSearchUrls(
     const url = asString(rec.url ?? rec.link ?? rec.page_url);
     if (url) urls.push(url);
     // Extract inline links only when the result URL itself belongs to the target seed site or first-party profile.
-    const rowHost = extractDomainFromUrl(url);
-    if (
-      url &&
-      ((seedHost && rowHost === seedHost) || url.includes(seed.seedValue))
-    ) {
+    if (url && isSeedOwnResult(url, seed)) {
       const textBlob = [
         asString(rec.snippet),
         asString(rec.text),

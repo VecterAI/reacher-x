@@ -10,7 +10,9 @@ import type {
 } from "../setup/schema";
 import {
   classifyProfileUrl,
+  cleanHost,
   normalizeProfileUrl,
+  parseCandidateUrl,
   TARGET_PLATFORMS,
   type EntityKind,
   type TargetPlatform,
@@ -478,6 +480,28 @@ export function buildSixtyfourStruct(kind: EntityKind): Record<string, string> {
     headquarters: "Headquarters city and country",
     description: "Short company overview description",
   };
+}
+
+/**
+ * Whether a search result is the seed's own page, so links in its snippet are
+ * first-party evidence. Profile seeds compare normalized identities
+ * (x.com/alice is not x.com/alice2); website and blog seeds compare hosts.
+ */
+export function isSeedOwnResult(url: string, seed: CrossPlatformSeed): boolean {
+  if (seed.seedType === "email") return url.includes(seed.seedValue);
+  const platform = seed.seedPlatform;
+  if (!platform || platform === "website" || platform === "blog") {
+    const seedUrl = parseCandidateUrl(seed.seedValue);
+    const rowUrl = parseCandidateUrl(url);
+    return (
+      seedUrl !== null &&
+      rowUrl !== null &&
+      cleanHost(seedUrl.hostname) === cleanHost(rowUrl.hostname)
+    );
+  }
+  const seedId = normalizeProfileUrl(platform, seed.seedValue, seed.kind);
+  const rowId = normalizeProfileUrl(platform, url, seed.kind);
+  return seedId !== null && rowId !== null && seedId.url === rowId.url;
 }
 
 const HTTP_URL_REGEX = /https?:\/\/[^\s"'<>)\]]+/gi;
