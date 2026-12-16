@@ -141,10 +141,12 @@ export function gradeEntityOutcome(
     // Seed platform is supplied as input, never scored as a discovery target.
     if (platform === entity.seedPlatform) continue;
 
-    const expectedUrl = entity.groundTruth[platform] ?? null;
+    // With no primary truth, the first alternate stands in as the expected URL.
+    const alternates = entity.alternateTruth?.[platform] ?? [];
+    const expectedUrl = entity.groundTruth[platform] ?? alternates[0] ?? null;
     const isAbsent = entity.absentPlatforms.includes(platform);
     const acceptedUrls = expectedUrl
-      ? [expectedUrl, ...(entity.alternateTruth?.[platform] ?? [])]
+      ? [...new Set([expectedUrl, ...alternates])]
       : [];
     const candidateRaw =
       !notSent && outcome ? (outcome.profiles[platform] ?? null) : null;
