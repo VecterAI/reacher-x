@@ -34,6 +34,10 @@ export type ContenderPlanLine = Readonly<{
   totalCalls: number;
   estimatedWorstCredits: number | null;
   estimatedWorstUsd: number | null;
+  /** "bounded" when the provider fixes or caps the price per unit; "estimate" when one unit can cost more. */
+  costBasis: UnitCostBound["basis"];
+  /** Hard USD ceiling for every planned call, when one is known; null when only an estimate exists. */
+  upperBoundUsd: number | null;
   pricingBasis: string;
   sufficient: boolean | null;
   warning: string | null;
@@ -55,9 +59,80 @@ export type CrossPlatformPlan = Readonly<{
     step: FreezeStep;
     approvedAt: string;
     maxUsdByProvider: Readonly<Partial<Record<ProviderId, number>>>;
+    maxCreditsByProvider: Readonly<Partial<Record<ProviderId, number>>>;
     maxTotalUsd: number;
   }>;
 }>;
+
+export type UnitCostBound = Readonly<{
+  /** USD reserved before one unit is sent; 0 for contenders billed only in credits. */
+  usd: number;
+  /** Provider credits reserved before one unit is sent; null when the contender bills only in USD. */
+  credits: number | null;
+  basis: "bounded" | "estimate";
+}>;
+
+const CONTEXT_USD_PER_CREDIT = 0.002;
+/** Typical routed Treg mix per entity; individual lookups can cost more. */
+export const TREG_AVERAGE_USD_PER_ENTITY = 0.04;
+/** Most routed hops one Treg lookup makes (for example search, enrich, then an X profile). */
+export const TREG_MAX_HOPS = 3;
+
+/**
+ * Per-unit admission cost for one contender under the current configuration.
+ * The plan's approval template and the live spend guard both use this, so an
+ * approval built from the plan covers the run the guard admits.
+ */
+export function unitCostBound(
+  providerId: ProviderId,
+  config: CrossPlatformConfig,
+  kind: "person" | "company"
+): UnitCostBound {
+  switch (providerId) {
+    case "happenstance":
+      return { usd: 0, credits: 1, basis: "estimate" };
+    case "sixtyfour":
+      return {
+        usd: config.sixtyfourTier === "micro" ? 0.09 : 0.3,
+        credits: null,
+        basis: "estimate",
+      };
+    case "context": {
+      const answersCredits = config.contextMode === "ultra" ? 100 : 10;
+      // A hybrid person that misses people/enrich (0 credits) falls through to
+      // web/answers, so budget the dearer of the two reachable branches.
+      const credits =
+        kind === "person" && config.contextStrategy === "hybrid"
+          ? Math.max(20, answersCredits)
+          : answersCredits;
+      return {
+        usd: Number((credits * CONTEXT_USD_PER_CREDIT).toFixed(6)),
+        credits,
+        basis: "estimate",
+      };
+    }
+    case "exa":
+      return { usd: 0.015, credits: null, basis: "estimate" };
+    case "firecrawl":
+      return config.firecrawlMode === "search"
+        ? { usd: 0, credits: 2, basis: "estimate" }
+        : { usd: 0, credits: config.firecrawlMaxCredits, basis: "bounded" };
+    case "parallel":
+      return {
+        usd: config.parallelProcessor === "base" ? 0.01 : 0.025,
+        credits: null,
+        basis: "bounded",
+      };
+    case "treg":
+      return {
+        usd: TREG_AVERAGE_USD_PER_ENTITY,
+        credits: null,
+        basis: "estimate",
+      };
+    case "monid":
+      return { usd: 0.09, credits: null, basis: "estimate" };
+  }
+}
 
 async function safeGetJson(
   transport: Transport,
@@ -328,9 +403,6 @@ export async function buildCrossPlatformPlan(
   const companyCount = dataset.entities.filter(
     (e) => e.kind === "company"
   ).length;
-  const emailEligiblePeople = dataset.entities.filter(
-    (e) => e.kind === "person"
-  ).length;
 
   const balances =
     options.readLiveBalances === false
@@ -341,6 +413,7 @@ export async function buildCrossPlatformPlan(
   const contenders: ContenderPlanLine[] = [];
   const globalWarnings: string[] = [];
   const maxUsdByProvider: Partial<Record<ProviderId, number>> = {};
+  const maxCreditsByProvider: Partial<Record<ProviderId, number>> = {};
 
   for (const contenderId of PROVIDER_IDS) {
     const spec = CONTENDER_CATALOG[contenderId];
@@ -348,40 +421,57 @@ export async function buildCrossPlatformPlan(
     const companyCalls = spec.tracks.company.supported ? companyCount : 0;
     const totalCalls = personCalls + companyCalls;
 
-    let worstCredits: number | null = null;
-    let worstUsd: number | null = null;
+    const personBound = unitCostBound(contenderId, config, "person");
+    const companyBound = unitCostBound(contenderId, config, "company");
+    const billsUsd = personBound.usd > 0 || companyBound.usd > 0;
+    const billsCredits =
+      personBound.credits !== null || companyBound.credits !== null;
+    const worstUsd: number | null = billsUsd
+      ? Number(
+          (
+            personCalls * personBound.usd +
+            companyCalls * companyBound.usd
+          ).toFixed(4)
+        )
+      : null;
+    const worstCredits: number | null = billsCredits
+      ? personCalls * (personBound.credits ?? 0) +
+        companyCalls * (companyBound.credits ?? 0)
+      : null;
+    const costBasis = personBound.basis;
+    let upperBoundUsd: number | null =
+      costBasis === "bounded" ? worstUsd : null;
     let pricingBasis = "";
     let sufficient: boolean | null = null;
     let warning: string | null = null;
 
     if (contenderId === "happenstance") {
-      worstCredits = personCalls * 1;
-      worstUsd = null;
       pricingBasis = "1 credit per completed person run (companies N/A)";
       const bal = balanceByAccount.get("happenstance");
-      if (bal?.available !== null && bal?.available !== undefined) {
+      if (
+        worstCredits !== null &&
+        bal?.available !== null &&
+        bal?.available !== undefined
+      ) {
         sufficient = bal.available >= worstCredits;
         if (!sufficient) {
           warning = `Insufficient Happenstance credits: ${bal.available} available vs ${worstCredits} needed for ${options.step}.`;
         }
       }
     } else if (contenderId === "sixtyfour") {
-      const rate = config.sixtyfourTier === "micro" ? 0.09 : 0.3;
-      worstUsd = Number((totalCalls * rate).toFixed(4));
-      pricingBasis = `$${rate.toFixed(2)}/call on Treg (${config.sixtyfourTier} tier)`;
+      pricingBasis = `$${personBound.usd.toFixed(2)}/call on Treg (${config.sixtyfourTier} tier)`;
     } else if (contenderId === "context") {
       const answersCr = config.contextMode === "ultra" ? 100 : 10;
-      if (config.contextStrategy === "hybrid") {
-        // Worst case: every person hits 20-cr enrich OR falls back to answers, and every company uses answers.
-        worstCredits = emailEligiblePeople * 20 + companyCalls * answersCr;
-        pricingBasis = `hybrid: people/enrich (20 cr matched) or web/answers (${config.contextMode} ${answersCr} cr), $0.002/credit`;
-      } else {
-        worstCredits = totalCalls * answersCr;
-        pricingBasis = `answers-only: web/answers ${config.contextMode} (${answersCr} cr/call), $0.002/credit`;
-      }
-      worstUsd = Number((worstCredits * 0.002).toFixed(4));
+      pricingBasis =
+        config.contextStrategy === "hybrid"
+          ? `hybrid: people/enrich (20 cr matched) or web/answers (${config.contextMode} ${answersCr} cr); ${personBound.credits} cr/person worst, ${companyBound.credits} cr/company, $0.002/credit`
+          : `answers-only: web/answers ${config.contextMode} (${answersCr} cr/call), $0.002/credit`;
       const bal = balanceByAccount.get("context");
-      if (bal?.available !== null && bal?.available !== undefined) {
+      if (
+        worstCredits !== null &&
+        bal?.available !== null &&
+        bal?.available !== undefined
+      ) {
         sufficient = bal.available >= worstCredits;
         if (!sufficient) {
           const answersOnlyCredits = totalCalls * answersCr;
@@ -389,41 +479,41 @@ export async function buildCrossPlatformPlan(
         }
       }
     } else if (contenderId === "exa") {
-      worstUsd = Number((totalCalls * 0.015).toFixed(4));
       pricingBasis = "~$0.015/req for type=deep + outputSchema";
     } else if (contenderId === "firecrawl") {
-      const perCallCr =
-        config.firecrawlMode === "search" ? 2 : config.firecrawlMaxCredits;
-      worstCredits = totalCalls * perCallCr;
-      worstUsd = null;
       pricingBasis =
         config.firecrawlMode === "search"
           ? "2 credits/search"
           : `up to ${config.firecrawlMaxCredits} credits/run via /v2/agent maxCredits cap`;
       const bal = balanceByAccount.get("firecrawl");
-      if (bal?.available !== null && bal?.available !== undefined) {
+      if (
+        worstCredits !== null &&
+        bal?.available !== null &&
+        bal?.available !== undefined
+      ) {
         sufficient = bal.available >= worstCredits;
         if (!sufficient) {
           warning = `Firecrawl worst-case ${worstCredits} credits exceeds ${bal.available} remaining.`;
         }
       }
     } else if (contenderId === "parallel") {
-      const rate = config.parallelProcessor === "base" ? 0.01 : 0.025;
-      worstUsd = Number((totalCalls * rate).toFixed(4));
-      pricingBasis = `$${rate.toFixed(3)}/run on processor=${config.parallelProcessor}`;
+      pricingBasis = `$${personBound.usd.toFixed(3)}/run on processor=${config.parallelProcessor}`;
     } else if (contenderId === "treg") {
-      // Expected multi-step mix ~$0.03/entity typical; hard ceiling bounded by maxRoute * up to 3 routed steps.
-      const expectedPerCall = 0.04;
-      worstUsd = Number((totalCalls * expectedPerCall).toFixed(4));
-      pricingBasis = `Treg routed mix (~$${expectedPerCall.toFixed(2)}/entity avg; X-Treg-Route-Max-Cost=$${config.tregRouteMaxCostUsd.toFixed(2)}/hop)`;
+      // The average drives the approval template; the hop cap gives the ceiling.
+      upperBoundUsd = Number(
+        (totalCalls * TREG_MAX_HOPS * config.tregRouteMaxCostUsd).toFixed(4)
+      );
+      pricingBasis = `Treg routed mix (~$${TREG_AVERAGE_USD_PER_ENTITY.toFixed(2)}/entity average; ceiling ${TREG_MAX_HOPS} hops x X-Treg-Route-Max-Cost $${config.tregRouteMaxCostUsd.toFixed(2)} = $${upperBoundUsd.toFixed(2)} total)`;
     } else if (contenderId === "monid") {
       // Orbit partial (~$0.07/hit) + datalegion/crawl4ai/search1api (~$0.02).
-      const estPerCall = 0.09;
-      worstUsd = Number((totalCalls * estPerCall).toFixed(4));
       pricingBasis =
         "Monid native routes (orbit ~$0.07 + datalegion $0.01 + search1api $0.001)";
       const bal = balanceByAccount.get("monid");
-      if (bal?.available !== null && bal?.available !== undefined) {
+      if (
+        worstUsd !== null &&
+        bal?.available !== null &&
+        bal?.available !== undefined
+      ) {
         sufficient = bal.available >= worstUsd;
       }
     }
@@ -431,6 +521,9 @@ export async function buildCrossPlatformPlan(
     // Shared Treg USD balance check covering sixtyfour + treg combined.
     if (worstUsd !== null) {
       maxUsdByProvider[contenderId] = Number((worstUsd * 1.25).toFixed(2));
+    }
+    if (worstCredits !== null) {
+      maxCreditsByProvider[contenderId] = Math.ceil(worstCredits * 1.25);
     }
 
     if (warning) globalWarnings.push(warning);
@@ -443,6 +536,8 @@ export async function buildCrossPlatformPlan(
       totalCalls,
       estimatedWorstCredits: worstCredits,
       estimatedWorstUsd: worstUsd,
+      costBasis,
+      upperBoundUsd,
       pricingBasis,
       sufficient,
       warning,
@@ -459,6 +554,17 @@ export async function buildCrossPlatformPlan(
       globalWarnings.push(
         `Shared Treg balance $${tregBal.available.toFixed(2)} is below combined Sixtyfour+Treg estimate $${combinedTregEst.toFixed(2)}.`
       );
+    } else {
+      const tregCeiling =
+        contenders.find((c) => c.contenderId === "treg")?.upperBoundUsd ?? 0;
+      const sixtyfourEst =
+        contenders.find((c) => c.contenderId === "sixtyfour")
+          ?.estimatedWorstUsd ?? 0;
+      if (tregBal.available < tregCeiling + sixtyfourEst) {
+        globalWarnings.push(
+          `Shared Treg balance $${tregBal.available.toFixed(2)} covers the Sixtyfour+Treg estimate but not the Treg hop ceiling ($${(tregCeiling + sixtyfourEst).toFixed(2)}); the per-provider approval caps stop the run first.`
+        );
+      }
     }
   }
 
@@ -490,6 +596,7 @@ export async function buildCrossPlatformPlan(
       step: options.step,
       approvedAt: new Date().toISOString(),
       maxUsdByProvider,
+      maxCreditsByProvider,
       maxTotalUsd: Number((totalEstimatedWorstUsd * 1.35).toFixed(2)),
     },
   };
@@ -529,7 +636,7 @@ export function formatCrossPlatformPlan(plan: CrossPlatformPlan): string {
         : "n/a cr";
     const usd =
       c.estimatedWorstUsd !== null
-        ? `$${c.estimatedWorstUsd.toFixed(2)}`
+        ? `$${c.estimatedWorstUsd.toFixed(2)}${c.costBasis === "estimate" ? " (estimate)" : ""}`
         : "credit-only";
     lines.push(
       `  - ${c.displayName} (${c.category}): ${c.totalCalls} calls (${c.personCalls}p/${c.companyCalls}c) | ${cr} | ${usd} | ${c.pricingBasis}`
@@ -541,6 +648,14 @@ export function formatCrossPlatformPlan(plan: CrossPlatformPlan): string {
     "",
     `Total estimated USD across priced contenders: $${plan.totalEstimatedWorstUsd.toFixed(2)}`
   );
+  const estimated = plan.contenders
+    .filter((c) => c.costBasis === "estimate")
+    .map((c) => c.contenderId);
+  if (estimated.length > 0) {
+    lines.push(
+      `Estimated (not provider-capped) per-unit costs: ${estimated.join(", ")}. The live guard admits each unit on this estimate, so a unit can cost more than it reserved and their caps are targets, not hard limits.`
+    );
+  }
   if (plan.warnings.length > 0) {
     lines.push("", "Warnings:");
     for (const w of plan.warnings) lines.push(`  ! ${w}`);

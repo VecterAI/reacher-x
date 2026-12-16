@@ -26,6 +26,7 @@ import {
   type CrossPlatformEntity,
   type ProviderId,
 } from "../setup/schema";
+import { unitCostBound } from "./plan";
 
 export class SpendApprovalRequiredError extends Error {}
 export class AmbiguousCheckpointError extends Error {}
@@ -253,8 +254,17 @@ export async function runLiveCrossPlatformStep(
       }
     }
 
-    const reserveForCall = (providerId: ProviderId): number => {
-      const est = CONTENDER_CATALOG[providerId].estimatedUsdPerCall;
+    type Reservation = Readonly<{ usd: number; credits: number }>;
+    const reservedCreditsByProvider = new Map<ProviderId, number>();
+
+    // Admits a unit only if settled spend + in-flight reservations + this
+    // unit's configuration-aware bound stay inside every approved cap.
+    const reserveForCall = (
+      providerId: ProviderId,
+      entity: CrossPlatformEntity
+    ): Reservation => {
+      const bound = unitCostBound(providerId, config, entity.kind);
+      const est = bound.usd;
       if (
         totalUsdSpent + totalReservedUsd + est >
         approval.maxTotalUsd + 1e-9
@@ -275,9 +285,16 @@ export async function runLiveCrossPlatformStep(
         }
       }
       const cLimit = approval.maxCreditsByProvider?.[providerId];
+      const credits = bound.credits ?? 0;
       if (cLimit !== undefined) {
-        const cSpent = creditsByProvider.get(providerId) ?? 0;
-        if (cSpent >= cLimit) {
+        const cSpent =
+          (creditsByProvider.get(providerId) ?? 0) +
+          (reservedCreditsByProvider.get(providerId) ?? 0);
+        const over =
+          bound.credits === null
+            ? cSpent >= cLimit
+            : cSpent + credits > cLimit + 1e-9;
+        if (over) {
           throw new BudgetStop(
             `Approved credit budget for ${providerId} (${cLimit}) reached at ${cSpent}.`
           );
@@ -288,14 +305,28 @@ export async function runLiveCrossPlatformStep(
         providerId,
         (reservedByProvider.get(providerId) ?? 0) + est
       );
-      return est;
+      reservedCreditsByProvider.set(
+        providerId,
+        (reservedCreditsByProvider.get(providerId) ?? 0) + credits
+      );
+      return { usd: est, credits };
     };
 
-    const releaseReservation = (providerId: ProviderId, reserved: number) => {
-      totalReservedUsd = Math.max(0, totalReservedUsd - reserved);
+    const releaseReservation = (
+      providerId: ProviderId,
+      reserved: Reservation
+    ) => {
+      totalReservedUsd = Math.max(0, totalReservedUsd - reserved.usd);
       reservedByProvider.set(
         providerId,
-        Math.max(0, (reservedByProvider.get(providerId) ?? 0) - reserved)
+        Math.max(0, (reservedByProvider.get(providerId) ?? 0) - reserved.usd)
+      );
+      reservedCreditsByProvider.set(
+        providerId,
+        Math.max(
+          0,
+          (reservedCreditsByProvider.get(providerId) ?? 0) - reserved.credits
+        )
       );
     };
 
@@ -316,9 +347,9 @@ export async function runLiveCrossPlatformStep(
           const entity = entities[cursor];
           cursor += 1;
 
-          let reservedEst: number;
+          let reservedEst: Reservation;
           try {
-            reservedEst = reserveForCall(providerId);
+            reservedEst = reserveForCall(providerId, entity);
           } catch (error) {
             if (error instanceof BudgetStop) {
               budgetStopError = error;

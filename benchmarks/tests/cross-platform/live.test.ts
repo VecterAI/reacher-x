@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import type { Transport } from "../../core/calls/http";
+import { BudgetStop } from "../../core/execution/spend";
 import { buildSyntheticCrossPlatformEntities } from "../../cross-platform/dryRun/synthetic";
+import { readCrossPlatformConfig } from "../../cross-platform/providers/outcome";
 import { freezeCrossPlatformDataset } from "../../cross-platform/setup/freeze";
 import { runLiveCrossPlatformStep } from "../../cross-platform/steps/live";
 
@@ -79,4 +81,48 @@ test("a repeated provider runs one queue, so each unit is sent once", async (t) 
   });
   assert.equal(summary.executedCount, 10);
   assert.equal(calls, 10);
+});
+
+test("the USD guard reserves the configured Context ultra cost before sending", async (t) => {
+  const root = await frozenSmoke(t);
+  let calls = 0;
+  await assert.rejects(
+    () =>
+      runLiveCrossPlatformStep(root, {
+        step: "smoke",
+        providers: ["context"],
+        secrets: SYNTHETIC_SECRETS,
+        config: readCrossPlatformConfig({ CROSS_CONTEXT_MODE: "ultra" }),
+        transport: async () => {
+          calls += 1;
+          throw new Error("no request expected");
+        },
+        // $0.15 covers the flat catalog estimate but not a 100-credit answer.
+        approval: { ...APPROVAL, maxUsdByProvider: { context: 0.15 } },
+      }),
+    BudgetStop
+  );
+  assert.equal(calls, 0);
+});
+
+test("the credit guard counts the next unit's credits, not only settled ones", async (t) => {
+  const root = await frozenSmoke(t);
+  let calls = 0;
+  await assert.rejects(
+    () =>
+      runLiveCrossPlatformStep(root, {
+        step: "smoke",
+        providers: ["firecrawl"],
+        secrets: SYNTHETIC_SECRETS,
+        config: readCrossPlatformConfig({ CROSS_FIRECRAWL_MODE: "search" }),
+        transport: async () => {
+          calls += 1;
+          throw new Error("no request expected");
+        },
+        // One search costs 2 credits, so a 1-credit approval admits nothing.
+        approval: { ...APPROVAL, maxCreditsByProvider: { firecrawl: 1 } },
+      }),
+    BudgetStop
+  );
+  assert.equal(calls, 0);
 });
