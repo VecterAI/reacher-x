@@ -33,8 +33,15 @@ const SEARCH_RESERVE_CREDITS = 2;
 // FIRECRAWL_API_KEY_2 ...). Each key's balance is read once (free GET
 // /v2/team/credit-usage). A lookup reserves its worst case (the agent
 // maxCredits cap) on the first key that can cover it, and gives back what the
-// job did not use once it ends. A key that answers 402 is skipped.
-type KeyState = { remaining: Promise<number | null> };
+// job did not use once it ends. A key that answers 402 is skipped. Firecrawl
+// often omits creditsUsed, so a finished job may keep its whole reservation:
+// before reporting every key empty, the real balances are read again (minus
+// what in-flight lookups still hold).
+type KeyState = {
+  remaining: Promise<number | null>;
+  inFlight: number;
+  refused: boolean;
+};
 const keyStates = new Map<string, KeyState>();
 
 export function clearFirecrawlKeyState(): void {
@@ -69,12 +76,36 @@ async function claimKey(
   need: number,
   context: LookupContext
 ): Promise<Lease | null> {
+  const lease = await claimFromTracked(keys, need, context);
+  if (lease) return lease;
+  // The tracked balances can undercount; read the real ones once and retry.
+  for (const key of keys) {
+    const state = keyStates.get(key);
+    if (!state || state.refused) continue;
+    const held = () => state.inFlight;
+    state.remaining = readKeyBalance(key, context).then((real) =>
+      real === null ? 0 : Math.max(0, real - held())
+    );
+  }
+  return claimFromTracked(keys, need, context);
+}
+
+async function claimFromTracked(
+  keys: readonly string[],
+  need: number,
+  context: LookupContext
+): Promise<Lease | null> {
   for (const key of keys) {
     let state = keyStates.get(key);
     if (!state) {
-      state = { remaining: readKeyBalance(key, context) };
+      state = {
+        remaining: readKeyBalance(key, context),
+        inFlight: 0,
+        refused: false,
+      };
       keyStates.set(key, state);
     }
+    if (state.refused) continue;
     // Chained so concurrent claims on one key never read the same balance.
     const step = state.remaining.then((left) => ({
       left,
@@ -86,13 +117,19 @@ async function claimKey(
     const { left, took } = await step;
     // An unreadable balance is tried; a 402 then marks the key empty.
     if (left === null) return { key, reserved: 0, started: false };
-    if (took) return { key, reserved: need, started: false };
+    if (took) {
+      state.inFlight += need;
+      return { key, reserved: need, started: false };
+    }
   }
   return null;
 }
 
 function markKeyEmpty(key: string): void {
-  keyStates.set(key, { remaining: Promise.resolve(0) });
+  const state = keyStates.get(key);
+  if (!state) return;
+  state.remaining = Promise.resolve(0);
+  state.refused = true;
 }
 
 /** Gives back the part of a reservation the lookup did not spend. */
@@ -100,6 +137,7 @@ function settleLease(lease: Lease | null, used: number | null | undefined) {
   if (!lease || lease.reserved === 0) return;
   const state = keyStates.get(lease.key);
   if (!state) return;
+  state.inFlight = Math.max(0, state.inFlight - lease.reserved);
   const spent = used ?? (lease.started ? lease.reserved : 0);
   const refund = lease.reserved - Math.min(spent, lease.reserved);
   if (refund <= 0) return;

@@ -1320,6 +1320,7 @@ test("firecrawl moves to the next key when a balance can't cover the cap or a ke
       if (req.url === "https://api.firecrawl.dev/v2/agent") {
         createsByKey[key] = (createsByKey[key] ?? 0) + 1;
         if (key === "fc-b") return { status: 402, body: {} };
+        balances[key] -= 30; // the real account is charged what the job uses
         return { status: 200, body: { success: true, id: `job-${key}` } };
       }
       // Each job spends 30 of its 50 reserved credits.
@@ -1384,5 +1385,42 @@ test("firecrawl claims on one key never double-spend under concurrency", async (
   // 100 credits cover exactly 2 reservations of 50, never 3.
   assert.equal(creates, 2);
   assert.equal(outcomes.filter((o) => o.status === "error").length, 1);
+  clearFirecrawlKeyState();
+});
+
+test("firecrawl reads real balances again before calling every key empty", async () => {
+  clearFirecrawlKeyState();
+  // The account really has 200 credits, and jobs never report creditsUsed,
+  // so every finished job keeps its full 50-credit reservation.
+  let realBalance = 200;
+  let usageReads = 0;
+  let creates = 0;
+  const { context } = buildQueuedContext(
+    (req) => {
+      if (req.url === "https://api.firecrawl.dev/v2/team/credit-usage") {
+        usageReads += 1;
+        return {
+          status: 200,
+          body: { data: { remainingCredits: realBalance } },
+        };
+      }
+      if (req.url === "https://api.firecrawl.dev/v2/agent") {
+        creates += 1;
+        realBalance -= 20; // what each job really costs
+        return { status: 200, body: { success: true, id: "job" } };
+      }
+      return {
+        status: 200,
+        body: { status: "completed", data: { company_name: "Syn Acme" } },
+      };
+    },
+    { CROSS_FIRECRAWL_MAX_CREDITS: "50" }
+  );
+  for (let i = 0; i < 6; i++) {
+    await firecrawlAdapter.lookup(COMPANY_LI_SEED, context);
+  }
+  // Tracked: 200 covers 4 x 50. A re-read then shows 120 left, so 2 more run.
+  assert.equal(creates, 6);
+  assert.ok(usageReads >= 2);
   clearFirecrawlKeyState();
 });
