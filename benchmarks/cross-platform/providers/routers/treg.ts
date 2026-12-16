@@ -225,7 +225,7 @@ export const tregAdapter: CrossPlatformAdapter = {
         seed.kind,
         extraUrls
       );
-      profiles = mergePlatformUrls(profiles, extracted);
+      profiles = mergePlatformUrls(seed.kind, profiles, extracted);
       for (const u of rawUrlsFound) rawUrls.add(u);
 
       if (!out) return;
@@ -540,6 +540,7 @@ export const tregAdapter: CrossPlatformAdapter = {
       return c !== null && !c.kindMismatch;
     });
     const finalMerged = mergePlatformUrls(
+      seed.kind,
       profiles,
       extractProfilesAndUrls(null, seed.kind, normalizedExtra).profiles
     );

@@ -7,7 +7,9 @@ import {
   type Transport,
 } from "../../core/calls/http";
 import {
+  extractProfilesAndUrls,
   LookupStop,
+  mergePlatformUrls,
   readCrossPlatformConfig,
   type LookupContext,
 } from "../../cross-platform/providers/outcome";
@@ -555,4 +557,47 @@ test("monid executes discover -> inspect -> run with flat input and handles asyn
   assert.ok(seenEndpoints.includes("search1api/search"));
   assert.ok((outcome.costUsd ?? 0) >= 0.07);
   assertNoSecretsLeaked(recorded);
+});
+
+test("claimed profile URLs that fail for the entity kind stay in their slot for grading", () => {
+  const claimed = extractProfilesAndUrls(
+    {
+      github_url: "https://github.com/orgs/acme-labs",
+      other_profile_urls: ["https://www.linkedin.com/company/acme-labs"],
+    },
+    "person"
+  );
+  assert.equal(
+    claimed.profiles.linkedin,
+    "https://www.linkedin.com/company/acme-labs"
+  );
+  assert.equal(claimed.profiles.github, "https://github.com/orgs/acme-labs");
+
+  // A valid URL wins its slot over a rejected one, whatever the order.
+  const validWins = extractProfilesAndUrls(
+    {
+      linkedin_url: "https://www.linkedin.com/company/acme-labs",
+      other_profile_urls: ["https://www.linkedin.com/in/syn-alice"],
+    },
+    "person"
+  );
+  assert.equal(
+    validWins.profiles.linkedin,
+    "https://www.linkedin.com/in/syn-alice"
+  );
+
+  // Loose search hits are not claims: a wrong-kind hit is still dropped.
+  const loose = extractProfilesAndUrls(null, "person", [
+    "https://www.linkedin.com/company/acme-labs",
+  ]);
+  assert.equal(loose.profiles.linkedin, undefined);
+
+  assert.deepEqual(
+    mergePlatformUrls(
+      "person",
+      { linkedin: "https://www.linkedin.com/company/acme-labs" },
+      { linkedin: "https://www.linkedin.com/in/syn-alice" }
+    ),
+    { linkedin: "https://www.linkedin.com/in/syn-alice" }
+  );
 });

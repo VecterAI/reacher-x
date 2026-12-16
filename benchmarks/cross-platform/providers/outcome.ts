@@ -513,9 +513,24 @@ const SLOT_FIELD_MAP: Readonly<Record<string, TargetPlatform>> = {
   blueskyUrl: "bluesky",
 };
 
+// Arrays in which a provider claims profile URLs for the entity, so a wrong
+// kind or invalid URL there is a claim to grade, not noise to drop.
+const CLAIMED_URL_ARRAYS = new Set([
+  "other_profile_urls",
+  "profile_urls",
+  "social_urls",
+  "socials",
+]);
+
 /**
  * Extracts and canonicalizes discovered profiles and depth metadata from any
  * provider response object and optional loose URL arrays.
+ *
+ * A URL the provider claimed in a structured field but that fails
+ * normalization for this entity (a company LinkedIn page for a person, a
+ * person's github_url pointing at /orgs/...) is kept raw in its platform slot
+ * when no valid URL fills that slot, so grading can penalize it. Loose
+ * `extraUrls` (search hits, citations) are not claims and stay valid-only.
  */
 export function extractProfilesAndUrls(
   record: Record<string, unknown> | null,
@@ -523,12 +538,21 @@ export function extractProfilesAndUrls(
   extraUrls: readonly string[] = []
 ): { profiles: PlatformUrls; rawUrlsFound: string[] } {
   const profiles: Partial<Record<TargetPlatform, string>> = {};
+  const rejected: Partial<Record<TargetPlatform, string>> = {};
   const rawSet = new Set<string>();
 
-  const recordCandidate = (raw: string, preferredPlatform?: TargetPlatform) => {
+  const keepRejected = (platform: TargetPlatform, raw: string) => {
+    if (!rejected[platform]) rejected[platform] = raw;
+  };
+
+  const recordCandidate = (
+    raw: string,
+    options: Readonly<{ slot?: TargetPlatform; claimed: boolean }>
+  ) => {
     const trimmed = raw.trim();
     if (!trimmed) return;
     rawSet.add(trimmed);
+    const preferredPlatform = options.slot;
     if (preferredPlatform) {
       const normalized = normalizeProfileUrl(
         preferredPlatform,
@@ -543,27 +567,34 @@ export function extractProfilesAndUrls(
         profiles[preferredPlatform] = normalized.url;
         return;
       }
-      // Preserve raw type mismatches/placeholders in preferred slot only when grading should flag invalid/wrong_type?
-      // Never dump obvious empty placeholders; preserve actual URL-like strings from explicit provider slots so bad classifications stay observable.
-      if (normalized?.kindMismatch && !profiles[preferredPlatform]) {
-        profiles[preferredPlatform] = trimmed;
+      if (normalized?.kindMismatch) {
+        keepRejected(preferredPlatform, trimmed);
+        return;
+      }
+      // Invalid for this entity but recognizably the slot's platform, e.g. a
+      // person's github_url pointing at an organization.
+      if (classifyProfileUrl(trimmed)?.platform === preferredPlatform) {
+        keepRejected(preferredPlatform, trimmed);
         return;
       }
     }
     const classified = classifyProfileUrl(trimmed, expectedKind);
-    if (
-      classified &&
-      !classified.kindMismatch &&
-      !profiles[classified.platform]
-    ) {
-      profiles[classified.platform] = classified.url;
+    if (classified && !classified.kindMismatch) {
+      if (!profiles[classified.platform]) {
+        profiles[classified.platform] = classified.url;
+      }
+      return;
     }
+    if (!options.claimed) return;
+    const platform =
+      classified?.platform ?? classifyProfileUrl(trimmed)?.platform;
+    if (platform) keepRejected(platform, trimmed);
   };
 
   if (record) {
     for (const [key, slot] of Object.entries(SLOT_FIELD_MAP)) {
       const value = asString(record[key]);
-      if (value) recordCandidate(value, slot);
+      if (value) recordCandidate(value, { slot, claimed: true });
     }
     for (const arrayKey of [
       "other_profile_urls",
@@ -574,27 +605,29 @@ export function extractProfilesAndUrls(
       "urls",
       "socials",
     ]) {
+      const claimed = CLAIMED_URL_ARRAYS.has(arrayKey);
       for (const item of asStringArray(record[arrayKey])) {
-        recordCandidate(item);
+        recordCandidate(item, { claimed });
       }
       if (Array.isArray(record[arrayKey])) {
         for (const entry of record[arrayKey] as unknown[]) {
           const obj = asRecord(entry);
           const urlVal = obj ? asString(obj.url ?? obj.link ?? obj.href) : null;
-          if (urlVal) recordCandidate(urlVal);
+          if (urlVal) recordCandidate(urlVal, { claimed });
         }
       }
     }
   }
 
   for (const url of extraUrls) {
-    recordCandidate(url);
+    recordCandidate(url, { claimed: false });
   }
 
-  // Keep keys clean and deterministic.
+  // Keep keys clean and deterministic; a valid URL always wins its slot.
   const ordered: Partial<Record<TargetPlatform, string>> = {};
   for (const platform of TARGET_PLATFORMS) {
-    if (profiles[platform]) ordered[platform] = profiles[platform];
+    const chosen = profiles[platform] ?? rejected[platform];
+    if (chosen) ordered[platform] = chosen;
   }
   return {
     profiles: ordered,
@@ -690,17 +723,25 @@ export function depthFromStructuredRecord(
   });
 }
 
+/**
+ * Merges profiles from several calls, first source first. A URL that is valid
+ * for the entity kind beats an earlier rejected one kept only for grading.
+ */
 export function mergePlatformUrls(
+  expectedKind: EntityKind,
   ...sources: readonly (PlatformUrls | undefined)[]
 ): PlatformUrls {
   const merged: Partial<Record<TargetPlatform, string>> = {};
-  for (const source of sources) {
-    if (!source) continue;
-    for (const platform of TARGET_PLATFORMS) {
-      if (!merged[platform] && source[platform]) {
-        merged[platform] = source[platform];
-      }
-    }
+  for (const platform of TARGET_PLATFORMS) {
+    const values = sources
+      .map((source) => source?.[platform])
+      .filter((value): value is string => Boolean(value));
+    const valid = values.find((value) => {
+      const normalized = normalizeProfileUrl(platform, value, expectedKind);
+      return normalized !== null && !normalized.kindMismatch;
+    });
+    const chosen = valid ?? values[0];
+    if (chosen) merged[platform] = chosen;
   }
   return merged;
 }

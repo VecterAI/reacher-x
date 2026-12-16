@@ -341,7 +341,7 @@ export const monidAdapter: CrossPlatformAdapter = {
         seed.kind,
         inlineUrls
       );
-      profiles = mergePlatformUrls(profiles, extracted);
+      profiles = mergePlatformUrls(seed.kind, profiles, extracted);
       for (const u of rawUrlsFound) rawUrls.add(u);
 
       if (!rec) return;
@@ -676,6 +676,7 @@ export const monidAdapter: CrossPlatformAdapter = {
       return c !== null && !c.kindMismatch;
     });
     const finalMerged = mergePlatformUrls(
+      seed.kind,
       profiles,
       extractProfilesAndUrls(null, seed.kind, validUrls).profiles
     );
