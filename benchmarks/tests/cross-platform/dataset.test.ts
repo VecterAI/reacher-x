@@ -226,3 +226,36 @@ test("selectSmokeEntities draws 10 balanced entities and detects frozen digest t
     /digest mismatch/
   );
 });
+
+test("selectSmokeEntities requires both absent-platform negatives, which one person may cover", () => {
+  const normalized85 = prepareCrossPlatformDataset(
+    buildFull85SyntheticDataset()
+  );
+  const noAbsentX = normalized85.filter(
+    (e) => !e.absentPlatforms.includes("x")
+  );
+  assert.throws(() => selectSmokeEntities(noAbsentX, 172), /absentPlatforms=x/);
+
+  let promoted = false;
+  const bothOnOnePerson = noAbsentX.map((e) => {
+    if (!promoted && e.absentPlatforms.includes("linkedin")) {
+      promoted = true;
+      return {
+        ...e,
+        absentPlatforms: ["linkedin", "x"] as typeof e.absentPlatforms,
+      };
+    }
+    return e.kind === "person" && e.absentPlatforms.includes("linkedin")
+      ? { ...e, absentPlatforms: [] }
+      : e;
+  });
+  const smoke = selectSmokeEntities(bothOnOnePerson, 172);
+  assert.equal(smoke.length, 10);
+  assert.ok(
+    smoke.some(
+      (e) =>
+        e.absentPlatforms.includes("linkedin") &&
+        e.absentPlatforms.includes("x")
+    )
+  );
+});

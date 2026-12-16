@@ -55,18 +55,20 @@ export function selectSmokeEntities(
   const usedIds = new Set<string>();
 
   // Guarantee at least one absent-LinkedIn and one absent-X negative among people.
-  pickUnique(
-    people.filter((e) => e.absentPlatforms.includes("linkedin")),
-    chosen,
-    usedIds,
-    random
-  );
-  pickUnique(
-    people.filter((e) => e.absentPlatforms.includes("x")),
-    chosen,
-    usedIds,
-    random
-  );
+  // One person may cover both. Both picks always run so a seed keeps its draw.
+  for (const absent of ["linkedin", "x"] as const) {
+    const picked = pickUnique(
+      people.filter((e) => e.absentPlatforms.includes(absent)),
+      chosen,
+      usedIds,
+      random
+    );
+    if (!picked && !chosen.some((e) => e.absentPlatforms.includes(absent))) {
+      throw new Error(
+        `Cannot build smoke subset: no person with absentPlatforms=${absent}.`
+      );
+    }
+  }
 
   // Cover all 5 person seed types.
   const requiredPersonSeeds: readonly PersonSeedType[] = [
