@@ -29,6 +29,9 @@ function formatEmployment(raw: unknown): {
   if (!Array.isArray(raw)) return { currentRole: null, summary: null };
   const parts: string[] = [];
   let currentRole: string | null = null;
+  // The first entry, when it carries no dates or flags at all, is taken as
+  // current; an entry with an end date or is_current: false never is.
+  let undatedFirst: string | null = null;
   for (const item of raw) {
     const rec = asRecord(item);
     if (!rec) continue;
@@ -45,8 +48,14 @@ function formatEmployment(raw: unknown): {
       rec.end_date === null ||
       rec.end_year === null;
     if (!currentRole && isCurrent) currentRole = label;
+    const hasEndEvidence =
+      rec.is_current === false ||
+      rec.current === false ||
+      (rec.end_date !== undefined && rec.end_date !== null) ||
+      (rec.end_year !== undefined && rec.end_year !== null);
+    if (parts.length === 1 && !hasEndEvidence) undatedFirst = label;
   }
-  if (!currentRole && parts.length > 0) currentRole = parts[0];
+  if (!currentRole) currentRole = undatedFirst;
   return {
     currentRole,
     summary: parts.length > 0 ? parts.slice(0, 5).join("; ") : null,

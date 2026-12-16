@@ -1009,3 +1009,34 @@ test("parallel keeps the completed run's cost when the result fetch times out", 
   assert.equal(outcome.status, "timeout");
   assert.equal(outcome.costUsd, 0.01);
 });
+
+test("happenstance keeps an ended job in the career summary, not as current role", async () => {
+  const { context } = buildQueuedContext((req) =>
+    req.url.endsWith("/research")
+      ? { status: 200, body: { id: "res-ended" } }
+      : {
+          status: 200,
+          body: {
+            status: "COMPLETED",
+            profile: {
+              person_metadata: { full_name: "Synthetic Alice" },
+              employment: [
+                {
+                  title: "Engineer",
+                  company: "OldCo",
+                  is_current: false,
+                  end_year: 2022,
+                },
+              ],
+            },
+          },
+        }
+  );
+  const outcome = await happenstanceAdapter.lookup(PERSON_X_SEED, context);
+  const depth = outcome.depth as {
+    currentRole: string | null;
+    careerOrEducation: string | null;
+  } | null;
+  assert.equal(depth?.currentRole, null);
+  assert.match(depth?.careerOrEducation ?? "", /Engineer at OldCo/);
+});
