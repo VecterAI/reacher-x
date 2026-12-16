@@ -180,26 +180,28 @@ test("happenstance polls to COMPLETED, rejects company track, and handles FAILED
   assert.equal(ambigRes.credits, 0);
 });
 
-test("sixtyfour polls async 202 jobs via sixtyfour/job-status and sums treg cost", async () => {
+test("sixtyfour polls Treg tasks by call id, including a 200 RUNNING start, and sums treg cost", async () => {
   let polls = 0;
   const { context, requests, recorded } = buildQueuedContext((req) => {
     if (req.url.endsWith("sixtyfour.people.intelligence.start")) {
+      // Treg answers the start with 200, the job in capitals, and the call
+      // id it polls by in a header.
       return {
-        status: 202,
-        body: {
-          task_id: "job-sf-1",
-          _treg: { outcome: "pending" },
+        status: 200,
+        headers: {
+          "x-treg-call-id": "call-sf-1",
+          "x-treg-cost-micro": "300000",
         },
+        body: { task_id: "job-sf-1", status: "RUNNING" },
       };
     }
-    if (req.url.includes("sixtyfour/job-status/job-sf-1")) {
+    if (req.url === "https://treg.to/tasks/call-sf-1") {
       polls += 1;
       if (polls === 1) {
-        return { status: 200, body: { status: "running" } };
+        return { status: 200, body: { status: "RUNNING" } };
       }
       return {
         status: 200,
-        headers: { "x-treg-cost-micro": "300000" },
         body: {
           status: "completed",
           charge_credits: 1,
@@ -229,9 +231,7 @@ test("sixtyfour polls async 202 jobs via sixtyfour/job-status and sums treg cost
     "https://www.linkedin.com/in/syn-alice"
   );
   assert.equal(outcome.profiles.website, "https://synalice.example.invalid");
-  assert.ok(
-    requests.some((r) => r.url.includes("sixtyfour/job-status/job-sf-1"))
-  );
+  assert.ok(requests.some((r) => r.url === "https://treg.to/tasks/call-sf-1"));
   assertNoSecretsLeaked(recorded);
 });
 
@@ -1156,4 +1156,41 @@ test("follow-up requests never send a rejected profile claim as their subject", 
   await tregAdapter.lookup(emailSeed, treg.context);
   assert.equal(enrichBodies.length, 1);
   assert.deepEqual(enrichBodies[0], { email: emailSeed.seedValue });
+});
+
+test("monid reads crawl4ai X profiles from output.rows", async () => {
+  clearMonidPreflightCache();
+  const { context } = buildQueuedContext((req) => {
+    if (req.url.endsWith("/discover") || req.url.endsWith("/inspect")) {
+      return { status: 200, body: {} };
+    }
+    const b = req.body as { provider: string };
+    return {
+      status: 200,
+      body: {
+        status: "COMPLETED",
+        billing: { reportedCost: { value: 1000, unit: "MICRO_DOLLAR" } },
+        output:
+          b.provider === "crawl4ai"
+            ? {
+                rows: [
+                  {
+                    name: "Syn Acme",
+                    website: "https://synacme.example.invalid",
+                  },
+                ],
+              }
+            : {},
+      },
+    };
+  });
+  const companyXSeed: CrossPlatformSeed = {
+    ...COMPANY_LI_SEED,
+    seedType: "x",
+    seedPlatform: "x",
+    seedValue: "https://x.com/synacme",
+  };
+  const outcome = await monidAdapter.lookup(companyXSeed, context);
+  assert.equal(outcome.profiles.website, "https://synacme.example.invalid");
+  clearMonidPreflightCache();
 });

@@ -197,7 +197,9 @@ export function parseRetryAfterMs(
   if (!raw) return 2_000;
   const seconds = Number(raw);
   if (Number.isFinite(seconds) && seconds >= 0) {
-    return Math.min(30_000, Math.max(500, Math.ceil(seconds * 1_000)));
+    // Firecrawl asks for up to 60 s on its per-minute limit; a shorter wait
+    // only spends the retries.
+    return Math.min(60_000, Math.max(500, Math.ceil(seconds * 1_000)));
   }
   return 2_000;
 }

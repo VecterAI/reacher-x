@@ -109,7 +109,7 @@ export const CONTENDER_CATALOG: Readonly<Record<ProviderId, ContenderSpec>> = {
     },
     envVar: "FIRECRAWL_API_KEY",
     docsUrl: "https://docs.firecrawl.dev/features/agent",
-    maxConcurrency: 3,
+    maxConcurrency: 2,
     pollTimeoutMs: 180_000,
     defaultUnitLabel: "firecrawl_credit",
     estimatedUsdPerCall: 0.08,
@@ -127,7 +127,7 @@ export const CONTENDER_CATALOG: Readonly<Record<ProviderId, ContenderSpec>> = {
     envVar: "PARALLEL_API_KEY",
     docsUrl: "https://docs.parallel.ai/task-api/task-quickstart",
     maxConcurrency: 5,
-    pollTimeoutMs: 180_000,
+    pollTimeoutMs: 600_000,
     defaultUnitLabel: "parallel_task",
     estimatedUsdPerCall: 0.025,
     notes:
@@ -161,7 +161,7 @@ export const CONTENDER_CATALOG: Readonly<Record<ProviderId, ContenderSpec>> = {
     envVar: "MONID_API_KEY",
     docsUrl: "https://api.monid.ai/v1/discover",
     maxConcurrency: 3,
-    pollTimeoutMs: 360_000,
+    pollTimeoutMs: 600_000,
     defaultUnitLabel: "monid_routed_usd",
     estimatedUsdPerCall: 0.08,
     notes:
