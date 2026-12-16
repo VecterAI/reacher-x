@@ -78,6 +78,15 @@ export interface CrossPlatformAdapter {
   ): Promise<LookupOutcome>;
 }
 
+/**
+ * Throws LookupStop once the live run is cancelled. Call it before every paid
+ * dispatch: the transport honours only its own request timeout, not the
+ * run's signal.
+ */
+export function throwIfStopped(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new LookupStop("Lookup interrupted.");
+}
+
 export async function sleepWithSignal(
   ms: number,
   signal?: AbortSignal

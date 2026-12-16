@@ -644,3 +644,71 @@ test("claimed profile URLs that fail for the entity kind stay in their slot for 
     { linkedin: "https://www.linkedin.com/in/syn-alice" }
   );
 });
+
+test("cancellation stops follow-up paid requests and reaches the runner as LookupStop", async () => {
+  const contextStop = new AbortController();
+  const context = buildQueuedContext(() => {
+    contextStop.abort();
+    return { status: 200, body: { match: { status: "not_found" } } };
+  });
+  await assert.rejects(
+    () =>
+      contextAdapter.lookup(PERSON_X_SEED, {
+        ...context.context,
+        signal: contextStop.signal,
+      }),
+    LookupStop
+  );
+  assert.equal(context.requests.length, 1, "web/answers must not be sent");
+
+  const tregStop = new AbortController();
+  const treg = buildQueuedContext(() => {
+    tregStop.abort();
+    return { status: 200, body: { output: { name: "Synthetic Alice" } } };
+  });
+  await assert.rejects(
+    () =>
+      tregAdapter.lookup(PERSON_X_SEED, {
+        ...treg.context,
+        signal: tregStop.signal,
+      }),
+    LookupStop
+  );
+  assert.equal(treg.requests.length, 1, "web search must not be sent");
+
+  // A stop during a 429 retry wait is rethrown, not saved as an error outcome.
+  const tregRetry = buildQueuedContext(() => ({ status: 429, body: null }));
+  await assert.rejects(
+    () =>
+      tregAdapter.lookup(PERSON_X_SEED, {
+        ...tregRetry.context,
+        sleep: async () => {
+          throw new LookupStop("Lookup interrupted.");
+        },
+      }),
+    LookupStop
+  );
+
+  clearMonidPreflightCache();
+  const monidStop = new AbortController();
+  const monid = buildQueuedContext((req) => {
+    if (req.url.endsWith("/v1/run")) monidStop.abort();
+    return {
+      status: 200,
+      body: { status: "COMPLETED", output: { name: "Synthetic Alice" } },
+    };
+  });
+  await assert.rejects(
+    () =>
+      monidAdapter.lookup(PERSON_X_SEED, {
+        ...monid.context,
+        signal: monidStop.signal,
+      }),
+    LookupStop
+  );
+  assert.equal(
+    monid.requests.filter((r) => r.url.endsWith("/v1/run")).length,
+    1,
+    "no further Monid runs after cancellation"
+  );
+});

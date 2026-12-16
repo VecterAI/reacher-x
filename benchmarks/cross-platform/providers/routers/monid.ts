@@ -11,10 +11,12 @@ import {
   extractUrlsFromText,
   firstNonEmptyText,
   isTimeoutTransportError,
+  LookupStop,
   mergePlatformUrls,
   parseRetryAfterMs,
   requireSecret,
   sleepWithSignal,
+  throwIfStopped,
   type CrossPlatformAdapter,
   type LookupContext,
 } from "../outcome";
@@ -208,6 +210,7 @@ export const monidAdapter: CrossPlatformAdapter = {
 
       let exchange;
       for (let attempt = 0; attempt < 2; attempt++) {
+        throwIfStopped(context.signal);
         try {
           exchange = await context.transport({
             step: `monid.${provider}${endpoint}`,
@@ -649,6 +652,9 @@ export const monidAdapter: CrossPlatformAdapter = {
         }
       }
     } catch (error) {
+      // Cancellation goes to the runner's interruption handling, not into a
+      // completed outcome.
+      if (error instanceof LookupStop) throw error;
       if (isTimeoutTransportError(error)) {
         return errorOutcome("timeout", "Monid lookup timed out.", {
           durationMs: Date.now() - startedAt,

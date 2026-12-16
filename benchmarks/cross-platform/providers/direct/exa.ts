@@ -14,6 +14,7 @@ import {
   parseRetryAfterMs,
   requireSecret,
   sleepWithSignal,
+  throwIfStopped,
   type CrossPlatformAdapter,
   type LookupContext,
 } from "../outcome";
@@ -50,6 +51,7 @@ export const exaAdapter: CrossPlatformAdapter = {
     const endpointsCalled = ["POST /search (type=deep)"];
 
     for (let attempt = 0; attempt < 3; attempt++) {
+      throwIfStopped(context.signal);
       let exchange;
       try {
         exchange = await context.transport({

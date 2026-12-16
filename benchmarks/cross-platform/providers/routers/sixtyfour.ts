@@ -13,6 +13,7 @@ import {
   parseRetryAfterMs,
   requireSecret,
   sleepWithSignal,
+  throwIfStopped,
   type CrossPlatformAdapter,
   type LookupContext,
 } from "../outcome";
@@ -116,6 +117,7 @@ export const sixtyfourAdapter: CrossPlatformAdapter = {
 
     let startExchange;
     for (let attempt = 0; attempt < 3; attempt++) {
+      throwIfStopped(context.signal);
       try {
         startExchange = await context.transport({
           step: `sixtyfour.${seed.kind}.start`,

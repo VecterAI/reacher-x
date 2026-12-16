@@ -14,6 +14,7 @@ import {
   parseRetryAfterMs,
   requireSecret,
   sleepWithSignal,
+  throwIfStopped,
   type CrossPlatformAdapter,
   type LookupContext,
 } from "../outcome";
@@ -40,6 +41,7 @@ async function runFirecrawlSearch(
   startedAt: number
 ): Promise<LookupOutcome> {
   const endpointsCalled = ["POST /v2/search"];
+  throwIfStopped(context.signal);
   let exchange;
   try {
     exchange = await context.transport({
@@ -136,6 +138,7 @@ export const firecrawlAdapter: CrossPlatformAdapter = {
     let jobId: string | null = null;
 
     for (let attempt = 0; attempt < 4; attempt++) {
+      throwIfStopped(context.signal);
       let exchange;
       try {
         exchange = await context.transport({

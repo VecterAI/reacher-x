@@ -11,10 +11,12 @@ import {
   extractUrlsFromText,
   firstNonEmptyText,
   isTimeoutTransportError,
+  LookupStop,
   mergePlatformUrls,
   parseRetryAfterMs,
   requireSecret,
   sleepWithSignal,
+  throwIfStopped,
   type CrossPlatformAdapter,
   type LookupContext,
 } from "../outcome";
@@ -148,6 +150,7 @@ export const tregAdapter: CrossPlatformAdapter = {
       const method = options.method ?? "POST";
       acc.endpointsCalled.push(`${method} ${endpointId}`);
       for (let attempt = 0; attempt < 2; attempt++) {
+        throwIfStopped(context.signal);
         let exchange;
         try {
           exchange = await context.transport({
@@ -512,6 +515,9 @@ export const tregAdapter: CrossPlatformAdapter = {
         }
       }
     } catch (error) {
+      // Cancellation goes to the runner's interruption handling, not into a
+      // completed outcome.
+      if (error instanceof LookupStop) throw error;
       if (isTimeoutTransportError(error)) {
         return errorOutcome("timeout", "Treg lookup timed out.", {
           durationMs: Date.now() - startedAt,

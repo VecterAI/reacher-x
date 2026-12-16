@@ -14,6 +14,7 @@ import {
   parseRetryAfterMs,
   requireSecret,
   sleepWithSignal,
+  throwIfStopped,
   type CrossPlatformAdapter,
   type LookupContext,
 } from "../outcome";
@@ -87,6 +88,7 @@ export const happenstanceAdapter: CrossPlatformAdapter = {
 
     let researchId: string | null = null;
     for (let attempt = 0; attempt < 4; attempt++) {
+      throwIfStopped(context.signal);
       let exchange;
       try {
         exchange = await context.transport({

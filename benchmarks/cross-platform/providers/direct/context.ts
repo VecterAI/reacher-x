@@ -15,6 +15,7 @@ import {
   parseRetryAfterMs,
   requireSecret,
   sleepWithSignal,
+  throwIfStopped,
   type CrossPlatformAdapter,
   type LookupContext,
 } from "../outcome";
@@ -173,6 +174,7 @@ export const contextAdapter: CrossPlatformAdapter = {
 
     if (tryEnrich) {
       endpointsCalled.push("POST /v1/people/enrich");
+      throwIfStopped(context.signal);
       let exchange;
       try {
         exchange = await context.transport({
@@ -284,6 +286,7 @@ export const contextAdapter: CrossPlatformAdapter = {
     endpointsCalled.push(`POST /v1/web/answers (${mode})`);
 
     for (let attempt = 0; attempt < 3; attempt++) {
+      throwIfStopped(context.signal);
       let exchange;
       try {
         exchange = await context.transport({
