@@ -767,6 +767,21 @@ export function depthFromStructuredRecord(
 }
 
 /**
+ * Returns the URL only when it is a valid profile of the expected kind. Slots
+ * can hold rejected claims kept for grading; follow-up requests must not send
+ * those as their subject.
+ */
+export function requestableProfileUrl(
+  platform: TargetPlatform,
+  url: string | undefined,
+  expectedKind: EntityKind
+): string | undefined {
+  if (!url) return undefined;
+  const normalized = normalizeProfileUrl(platform, url, expectedKind);
+  return normalized !== null && !normalized.kindMismatch ? url : undefined;
+}
+
+/**
  * Merges profiles from several calls, first source first. A URL that is valid
  * for the entity kind beats an earlier rejected one kept only for grading.
  */

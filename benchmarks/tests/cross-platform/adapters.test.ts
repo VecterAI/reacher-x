@@ -1091,3 +1091,69 @@ test("the secret-leak check catches a key sent in recorded headers", async () =>
   });
   assert.throws(() => assertNoSecretsLeaked(recorded));
 });
+
+test("follow-up requests never send a rejected profile claim as their subject", async () => {
+  const companyLinkedin = "https://www.linkedin.com/company/syn-acme";
+
+  // Monid: Orbit claims a company LinkedIn for a person web seed. It stays in
+  // the slot for grading, but DataLegion person enrichment is not called.
+  clearMonidPreflightCache();
+  const monidEndpoints: string[] = [];
+  const monid = buildQueuedContext((req) => {
+    if (req.url.endsWith("/discover") || req.url.endsWith("/inspect")) {
+      return { status: 200, body: {} };
+    }
+    const b = req.body as { provider: string; endpoint: string };
+    monidEndpoints.push(`${b.provider}${b.endpoint}`);
+    return {
+      status: 200,
+      body: {
+        status: "COMPLETED",
+        billing: { reportedCost: { value: 1000, unit: "MICRO_DOLLAR" } },
+        output:
+          b.provider === "orbit"
+            ? { results: [{ profile_urls: [companyLinkedin] }] }
+            : {},
+      },
+    };
+  });
+  const webSeed: CrossPlatformSeed = {
+    ...PERSON_X_SEED,
+    seedType: "web",
+    seedPlatform: "website",
+    seedValue: "https://synalice.example.invalid",
+  };
+  const monidOutcome = await monidAdapter.lookup(webSeed, monid.context);
+  assert.equal(monidOutcome.profiles.linkedin, companyLinkedin);
+  assert.equal(
+    monidEndpoints.some((e) => e.startsWith("datalegion/person/enrich")),
+    false
+  );
+  clearMonidPreflightCache();
+
+  // Treg: identity resolve claims a company LinkedIn for an email seed, so
+  // people enrich keeps the email as its subject.
+  const enrichBodies: unknown[] = [];
+  const treg = buildQueuedContext((req) => {
+    if (req.url.endsWith("treg.people.identity.resolve")) {
+      return {
+        status: 200,
+        body: { output: { profile_urls: [companyLinkedin] } },
+      };
+    }
+    if (req.url.endsWith("treg.people.enrich")) {
+      enrichBodies.push(req.body);
+      return { status: 200, body: { output: {} } };
+    }
+    return { status: 200, body: { output: { results: [] } } };
+  });
+  const emailSeed: CrossPlatformSeed = {
+    ...PERSON_X_SEED,
+    seedType: "email",
+    seedPlatform: null,
+    seedValue: "alice@synthetic.example.invalid",
+  };
+  await tregAdapter.lookup(emailSeed, treg.context);
+  assert.equal(enrichBodies.length, 1);
+  assert.deepEqual(enrichBodies[0], { email: emailSeed.seedValue });
+});

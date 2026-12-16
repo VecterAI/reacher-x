@@ -20,6 +20,7 @@ import {
   throwIfStopped,
   type CrossPlatformAdapter,
   type LookupContext,
+  requestableProfileUrl,
 } from "../outcome";
 import {
   cleanHost,
@@ -211,6 +212,11 @@ export const tregAdapter: CrossPlatformAdapter = {
     };
 
     let profiles: PlatformUrls = {};
+    // Follow-up requests only send profiles valid for the entity kind; a
+    // rejected claim stays in its slot for grading but is never a subject.
+    const linkedinInput = () =>
+      requestableProfileUrl("linkedin", profiles.linkedin, seed.kind);
+    const xInput = () => requestableProfileUrl("x", profiles.x, seed.kind);
     const rawUrls = new Set<string>();
     let discoveredName: string | null = null;
     let roleOrIndustry: string | null = null;
@@ -358,10 +364,10 @@ export const tregAdapter: CrossPlatformAdapter = {
           });
           absorbStructured(null, parseWebSearchUrls(searchBody, seed));
 
-          if (profiles.linkedin || (discoveredName && domainHint)) {
+          if (linkedinInput() || (discoveredName && domainHint)) {
             const enrichBody = await callTreg("treg.people.enrich", {
-              body: profiles.linkedin
-                ? { linkedin_url: profiles.linkedin }
+              body: linkedinInput()
+                ? { linkedin_url: linkedinInput() }
                 : { full_name: discoveredName ?? "", domain: domainHint ?? "" },
             });
             absorbStructured(enrichBody);
@@ -410,9 +416,9 @@ export const tregAdapter: CrossPlatformAdapter = {
           });
           absorbStructured(null, parseWebSearchUrls(searchBody, seed));
 
-          if (profiles.linkedin) {
+          if (linkedinInput()) {
             const enrichBody = await callTreg("treg.people.enrich", {
-              body: { linkedin_url: profiles.linkedin },
+              body: { linkedin_url: linkedinInput() },
             });
             absorbStructured(enrichBody);
           }
@@ -423,8 +429,8 @@ export const tregAdapter: CrossPlatformAdapter = {
           absorbStructured(resolveBody);
 
           const enrichBody = await callTreg("treg.people.enrich", {
-            body: profiles.linkedin
-              ? { linkedin_url: profiles.linkedin }
+            body: linkedinInput()
+              ? { linkedin_url: linkedinInput() }
               : { email: seed.seedValue },
           });
           absorbStructured(enrichBody);
@@ -443,13 +449,13 @@ export const tregAdapter: CrossPlatformAdapter = {
           });
           absorbStructured(null, parseWebSearchUrls(searchBody, seed));
 
-          if (profiles.linkedin) {
+          if (linkedinInput()) {
             const enrichBody = await callTreg("treg.people.enrich", {
-              body: { linkedin_url: profiles.linkedin },
+              body: { linkedin_url: linkedinInput() },
             });
             absorbStructured(enrichBody);
-          } else if (profiles.x) {
-            const handle = normalizeXHandle(profiles.x);
+          } else if (xInput()) {
+            const handle = normalizeXHandle(xInput()!);
             if (handle) {
               const xBody = await callTreg("treg.x.user.profile", {
                 body: { username: handle },

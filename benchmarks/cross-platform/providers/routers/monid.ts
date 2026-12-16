@@ -22,6 +22,7 @@ import {
   throwIfStopped,
   type CrossPlatformAdapter,
   type LookupContext,
+  requestableProfileUrl,
 } from "../outcome";
 import {
   cleanHost,
@@ -619,11 +620,16 @@ export const monidAdapter: CrossPlatformAdapter = {
           });
           absorbOutput(null, parseSearch1Urls(searchOut, seed));
 
-          if (profiles.linkedin) {
+          const linkedinInput = requestableProfileUrl(
+            "linkedin",
+            profiles.linkedin,
+            seed.kind
+          );
+          if (linkedinInput) {
             const dlOut = await runEndpoint(
               "datalegion",
               "/person/enrich/base/no-pii",
-              { social_url: profiles.linkedin }
+              { social_url: linkedinInput }
             );
             absorbOutput(dlOut);
           }
