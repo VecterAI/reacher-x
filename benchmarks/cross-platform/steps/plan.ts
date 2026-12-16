@@ -73,7 +73,10 @@ async function safeGetJson(
       secretHeaders,
       timeoutMs: 15_000,
     });
-    return { status: ex.response.status, body: asRecord(ex.response.body) };
+    const status = ex.response.status;
+    // A balance in an error response is not a reading; report the failed check.
+    const ok = status >= 200 && status < 300;
+    return { status, body: ok ? asRecord(ex.response.body) : null };
   } catch {
     return null;
   }
