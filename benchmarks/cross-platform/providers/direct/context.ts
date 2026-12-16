@@ -96,10 +96,35 @@ function formatListItems(
   return labels.length > 0 ? labels.join("; ") : null;
 }
 
+/**
+ * Usage Context.dev reports for a call: `key_metadata.credits_consumed` in the
+ * body, then the `X-Credits-Used` header, then the legacy `credits_used`.
+ * An explicit zero is kept; null means nothing was reported.
+ */
+function readReportedCredits(
+  body: Record<string, unknown> | null,
+  headers: Readonly<Record<string, string>>
+): number | null {
+  const header = Object.entries(headers).find(
+    ([name]) => name.toLowerCase() === "x-credits-used"
+  )?.[1];
+  return (
+    asFiniteNumber(asRecord(body?.key_metadata)?.credits_consumed) ??
+    asFiniteNumber(header) ??
+    asFiniteNumber(body?.credits_used)
+  );
+}
+
 function parseAnswersObject(
   body: Record<string, unknown>
 ): Record<string, unknown> | null {
-  const candidate = body.answer ?? body.data ?? body.result;
+  // Context.dev returns the structured answer in `json_content` (an object,
+  // or a JSON string); null there is an explicit "nothing found". The other
+  // names are older shapes, kept for saved exchanges.
+  const candidate =
+    "json_content" in body
+      ? body.json_content
+      : (body.answer ?? body.data ?? body.result);
   if (typeof candidate === "string") {
     const trimmed = candidate.trim();
     if (!trimmed) return null;
@@ -137,6 +162,8 @@ export const contextAdapter: CrossPlatformAdapter = {
     const sleep = context.sleep ?? sleepWithSignal;
     const startedAt = Date.now();
     const endpointsCalled: string[] = [];
+    // Credits reported by people/enrich when it misses and we fall through.
+    let enrichCredits = 0;
 
     // Step 1: Try /v1/people/enrich for eligible person seeds under hybrid strategy.
     const tryEnrich =
@@ -226,7 +253,8 @@ export const contextAdapter: CrossPlatformAdapter = {
             bio: asString(person.bio),
             careerOrEducation: career || null,
           });
-          const credits = 20;
+          const credits =
+            readReportedCredits(body, exchange.response.headers) ?? 20;
           return {
             status:
               countDiscoveredProfiles(profiles) > 0 || fullName !== null
@@ -247,6 +275,7 @@ export const contextAdapter: CrossPlatformAdapter = {
         }
       }
       // On not_found (0 credits) or free-email 422 (0 credits), fall through to Web Answers.
+      enrichCredits = readReportedCredits(body, exchange.response.headers) ?? 0;
     }
 
     // Step 2: Structured web research via /v1/web/answers.
@@ -347,8 +376,12 @@ export const contextAdapter: CrossPlatformAdapter = {
       }
 
       const answer = parseAnswersObject(body);
+      // A successful answer is billed whether or not it holds a usable
+      // profile; the mode's rate applies only when no usage was reported.
       const creditsUsed =
-        asFiniteNumber(body.credits_used) ?? (answer ? answersCredits : 0);
+        enrichCredits +
+        (readReportedCredits(body, exchange.response.headers) ??
+          answersCredits);
 
       if (!answer) {
         return {

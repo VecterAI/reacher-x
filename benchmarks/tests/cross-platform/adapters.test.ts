@@ -273,23 +273,63 @@ test("context uses social_urls on people/enrich and falls back to web/answers js
     return {
       status: 200,
       body: {
-        credits_used: 10,
-        answer: {
+        json_content: {
           full_name: "Synthetic Alice",
           linkedin_url: "https://www.linkedin.com/in/syn-alice-fallback",
           github_url: "https://github.com/synalice",
         },
+        key_metadata: { credits_consumed: 10 },
       },
     };
   });
   const fbRes = await contextAdapter.lookup(PERSON_X_SEED, fallback.context);
   assert.equal(fbRes.status, "found");
   assert.equal(fbRes.credits, 10);
+  assert.equal(fbRes.costUsd, 0.02);
   assert.equal(
     fbRes.profiles.linkedin,
     "https://www.linkedin.com/in/syn-alice-fallback"
   );
   assertNoSecretsLeaked(fallback.recorded);
+
+  // A billed answer with nothing usable still records the reported usage.
+  const emptyAnswer = buildQueuedContext(
+    () => ({
+      status: 200,
+      headers: { "x-credits-used": "10" },
+      body: { json_content: null },
+    }),
+    { CROSS_CONTEXT_STRATEGY: "answers" }
+  );
+  const emptyRes = await contextAdapter.lookup(
+    COMPANY_LI_SEED,
+    emptyAnswer.context
+  );
+  assert.equal(emptyRes.status, "not_found");
+  assert.equal(emptyRes.credits, 10);
+  assert.equal(emptyRes.costUsd, 0.02);
+
+  // Older saved shapes still parse, and an explicit zero charge is kept.
+  const legacy = buildQueuedContext(
+    () => ({
+      status: 200,
+      body: {
+        credits_used: 0,
+        answer: JSON.stringify({
+          company_name: "Syn Acme",
+          x_url: "https://x.com/synacme",
+        }),
+      },
+    }),
+    { CROSS_CONTEXT_STRATEGY: "answers" }
+  );
+  const legacyRes = await contextAdapter.lookup(
+    COMPANY_LI_SEED,
+    legacy.context
+  );
+  assert.equal(legacyRes.status, "found");
+  assert.equal(legacyRes.profiles.x, "https://x.com/synacme");
+  assert.equal(legacyRes.credits, 0);
 
   const answers500 = buildQueuedContext(
     () => ({ status: 500, body: { error: "MISS" } }),
