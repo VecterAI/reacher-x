@@ -45,12 +45,25 @@ function parseStepValue(
   throw new Error(`Invalid step "${raw}". Expected "smoke" or "main".`);
 }
 
-function parseProviders(raw: string | undefined): ProviderId[] | undefined {
-  if (!raw) return undefined;
-  const requested = raw
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
+/**
+ * Reads `--only`. Absent means every contender; present but empty (`--only`,
+ * `--only=`, `--only ,`) is rejected so a typo never widens a paid run.
+ */
+function parseProviders(args: ParsedArgs): ProviderId[] | undefined {
+  if (!args.flags.has("only")) return undefined;
+  const requested = [
+    ...new Set(
+      (args.values.get("only") ?? "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    ),
+  ];
+  if (requested.length === 0) {
+    throw new Error(
+      `--only needs at least one contender ID. Expected one of: ${PROVIDER_IDS.join(", ")}.`
+    );
+  }
   const valid = new Set<string>(PROVIDER_IDS);
   for (const item of requested) {
     if (!valid.has(item)) {
@@ -87,11 +100,14 @@ function printHelp(): void {
 }
 
 async function main(): Promise<void> {
-  const { flags, values } = parseArgs(process.argv.slice(2));
+  const args = parseArgs(process.argv.slice(2));
+  const { flags, values } = args;
   if (flags.size === 0 || flags.has("help")) {
     printHelp();
     return;
   }
+  // Validated before anything else so a bad --only stops the run at once.
+  const providers = parseProviders(args);
 
   const root = await resolveBenchmarkRoot();
 
@@ -140,7 +156,6 @@ async function main(): Promise<void> {
   if (flags.has("live")) {
     const step = parseStepValue(values.get("live"), "smoke");
     const approvalFilePath = values.get("approve");
-    const providers = parseProviders(values.get("only"));
     const summary = await runLiveCrossPlatformStep(root, {
       step,
       approvalFilePath,
@@ -155,7 +170,6 @@ async function main(): Promise<void> {
 
   if (flags.has("evaluate")) {
     const step = parseStepValue(values.get("evaluate"), "smoke");
-    const providers = parseProviders(values.get("only"));
     const evaluated = await evaluateCrossPlatformStep(root, {
       step,
       providers,

@@ -169,15 +169,20 @@ export async function runLiveCrossPlatformStep(
     );
   }
 
+  // Undefined means every contender; an explicit empty list is a mistake, not "all".
+  const selectedProviders =
+    options.providers === undefined
+      ? PROVIDER_IDS
+      : [...new Set(options.providers)];
+  if (selectedProviders.length === 0) {
+    throw new Error("No contenders selected for the live run.");
+  }
+
   const dataset = await loadFrozenDataset(repositoryRoot, options.step);
   const secrets =
     options.secrets ?? (await loadBenchmarkSecrets(repositoryRoot));
   const config = options.config ?? readCrossPlatformConfig(process.env);
   const baseTransport = options.transport ?? liveTransport();
-  const selectedProviders =
-    options.providers && options.providers.length > 0
-      ? options.providers
-      : PROVIDER_IDS;
 
   const store = new FileCheckpointStore(repositoryRoot, "cross-platform");
   const interrupt = options.signal ? null : interruptOnSignals();
