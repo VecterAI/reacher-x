@@ -81,6 +81,29 @@ test("gradeEntityOutcome uses the first alternate when a platform has no primary
   assert.equal(missed.missedTargets, 1);
 });
 
+test("gradeEntityOutcome ignores alternates for a platform marked absent", () => {
+  const base = syntheticEntity("syn-person-x-1");
+  const entity: CrossPlatformEntity = {
+    ...base,
+    groundTruth: { x: base.groundTruth.x, linkedin: base.groundTruth.linkedin },
+    absentPlatforms: ["github"],
+    alternateTruth: { github: ["https://github.com/synalpha-alt"] },
+  };
+
+  const graded = gradeEntityOutcome(
+    entity,
+    "exa",
+    foundOutcome({
+      linkedin: base.groundTruth.linkedin,
+      github: "https://github.com/synalpha-alt",
+    })
+  );
+  assert.equal(graded.expectedTargets, 1);
+  assert.equal(graded.absentFabrications, 1);
+  const github = graded.platformChecks.find((c) => c.platform === "github");
+  assert.equal(github?.expectedUrl ?? null, null);
+});
+
 async function frozenSmokeRoot(
   t: test.TestContext
 ): Promise<{ root: string; entities: readonly CrossPlatformEntity[] }> {
