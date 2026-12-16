@@ -13,6 +13,7 @@ import {
 } from "../../cross-platform/setup/freeze";
 import {
   AmbiguousCheckpointError,
+  CheckpointMismatchError,
   makeUnitId,
   runLiveCrossPlatformStep,
 } from "../../cross-platform/steps/live";
@@ -368,4 +369,61 @@ test("a failure before dispatch, such as a missing key, stays retryable", async 
   });
   assert.equal(resumed.executedCount, 10);
   assert.equal(calls, 10);
+});
+
+test("completed checkpoints are not reused under different lookup settings", async (t) => {
+  const root = await frozenSmoke(t);
+  const fast = readCrossPlatformConfig({});
+  const contextTransport: Transport = async (req) => ({
+    step: req.step,
+    request: { method: req.method, url: req.url },
+    response: {
+      status: 200,
+      body: { credits_used: 10, data: null },
+      headers: {},
+    },
+    latencyMs: 1,
+  });
+  const first = await runLiveCrossPlatformStep(root, {
+    step: "smoke",
+    providers: ["context"],
+    secrets: SYNTHETIC_SECRETS,
+    config: readCrossPlatformConfig({ CROSS_CONTEXT_STRATEGY: "answers" }),
+    transport: contextTransport,
+    signal: new AbortController().signal,
+    approval: APPROVAL,
+  });
+  assert.equal(first.executedCount, 10);
+
+  let calls = 0;
+  await assert.rejects(
+    () =>
+      runLiveCrossPlatformStep(root, {
+        step: "smoke",
+        providers: ["context"],
+        secrets: SYNTHETIC_SECRETS,
+        config: fast,
+        transport: async (req) => {
+          calls += 1;
+          return contextTransport(req);
+        },
+        signal: new AbortController().signal,
+        approval: APPROVAL,
+      }),
+    CheckpointMismatchError
+  );
+  assert.equal(calls, 0);
+
+  // The same settings resume without sending anything.
+  const again = await runLiveCrossPlatformStep(root, {
+    step: "smoke",
+    providers: ["context"],
+    secrets: SYNTHETIC_SECRETS,
+    config: readCrossPlatformConfig({ CROSS_CONTEXT_STRATEGY: "answers" }),
+    transport: contextTransport,
+    signal: new AbortController().signal,
+    approval: APPROVAL,
+  });
+  assert.equal(again.reusedCount, 10);
+  assert.equal(again.executedCount, 0);
 });

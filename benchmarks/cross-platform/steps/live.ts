@@ -33,6 +33,7 @@ import { unitCostBound } from "./plan";
 
 export class SpendApprovalRequiredError extends Error {}
 export class AmbiguousCheckpointError extends Error {}
+export class CheckpointMismatchError extends Error {}
 
 export const crossPlatformSpendApprovalSchema = z.strictObject({
   step: z.enum(["smoke", "main"]),
@@ -59,8 +60,32 @@ export const unitCheckpointSchema = z.strictObject({
   updatedAt: z.iso.datetime({ offset: true }),
   reason: z.string().optional(),
   outcome: lookupOutcomeSchema.nullable(),
+  /** Frozen dataset digest and lookup settings the unit ran with; absent in older checkpoints. */
+  datasetDigest: z.string().optional(),
+  lookupConfig: z.string().optional(),
 });
 export type UnitCheckpoint = z.infer<typeof unitCheckpointSchema>;
+
+/** The settings that change what one contender's lookup sends or returns. */
+export function lookupConfigKey(
+  providerId: ProviderId,
+  config: CrossPlatformConfig
+): string {
+  switch (providerId) {
+    case "sixtyfour":
+      return `tier=${config.sixtyfourTier}`;
+    case "context":
+      return `strategy=${config.contextStrategy};mode=${config.contextMode}`;
+    case "firecrawl":
+      return `mode=${config.firecrawlMode};maxCredits=${config.firecrawlMaxCredits}`;
+    case "parallel":
+      return `processor=${config.parallelProcessor}`;
+    case "treg":
+      return `routeMaxCostUsd=${config.tregRouteMaxCostUsd}`;
+    default:
+      return "default";
+  }
+}
 
 export function makeUnitId(
   step: FreezeStep,
@@ -213,9 +238,14 @@ export async function runLiveCrossPlatformStep(
     unitId: string,
     checkpoint: UnitCheckpoint
   ) => {
+    const bound: UnitCheckpoint = {
+      ...checkpoint,
+      datasetDigest: dataset.digest,
+      lookupConfig: lookupConfigKey(checkpoint.providerId, config),
+    };
     await serializedWritePrivate(
       `benchmarks/.local/cross-platform/checkpoints/${unitId}.json`,
-      JSON.stringify(checkpoint, null, 2)
+      JSON.stringify(bound, null, 2)
     );
   };
 
@@ -226,6 +256,21 @@ export async function runLiveCrossPlatformStep(
       dataset.entities,
       selectedProviders
     );
+
+    // Reused results must come from this dataset and these lookup settings.
+    for (const cp of existing.values()) {
+      if (cp.status !== "completed" && cp.status !== "not_sent") continue;
+      const expectedConfig = lookupConfigKey(cp.providerId, config);
+      if (
+        (cp.datasetDigest !== undefined &&
+          cp.datasetDigest !== dataset.digest) ||
+        (cp.lookupConfig !== undefined && cp.lookupConfig !== expectedConfig)
+      ) {
+        throw new CheckpointMismatchError(
+          `Checkpoint ${cp.unitId} was recorded with a different dataset or lookup settings (saved ${cp.lookupConfig ?? "unknown"}, now ${expectedConfig}). Restore the original settings or move the checkpoint aside before resuming.`
+        );
+      }
+    }
 
     // Block immediately if any prior crashed unit left a 'started' state unresolved.
     for (const cp of existing.values()) {
