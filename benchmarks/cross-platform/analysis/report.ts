@@ -70,6 +70,7 @@ const sliceMetricsSchema = z.strictObject({
   unpricedCalls: z.number().int().nonnegative(),
   totalCostUsd: z.number().finite().nonnegative().nullable(),
   costPerCorrectProfileUsd: z.number().finite().nonnegative().nullable(),
+  uncreditedCalls: z.number().int().nonnegative(),
   totalCredits: z.number().finite().nonnegative().nullable(),
   creditsPerCorrectProfile: z.number().finite().nonnegative().nullable(),
 });
@@ -181,7 +182,7 @@ function formatCostRate(slice: SliceMetrics): string {
     return `${slice.creditsPerCorrectProfile.toFixed(2)} cr/hit`;
   }
   if (slice.totalCredits !== null && slice.unpricedCalls > 0) {
-    return `${slice.totalCredits} cr (unpriced)`;
+    return `${slice.totalCredits} cr (${slice.uncreditedCalls > 0 ? "partial, " : ""}unpriced)`;
   }
   return "n/a";
 }
@@ -300,7 +301,10 @@ function renderNegativesAndLatencyTable(track: TrackSummary): string[] {
       s.totalCostUsd !== null
         ? `$${s.totalCostUsd.toFixed(4)}${s.unpricedCalls > 0 ? " (partial)" : ""}`
         : "n/a";
-    const crText = s.totalCredits !== null ? String(s.totalCredits) : "n/a";
+    const crText =
+      s.totalCredits !== null
+        ? `${s.totalCredits}${s.uncreditedCalls > 0 ? " (partial)" : ""}`
+        : "n/a";
     lines.push(
       `| ${contender.contenderId} | ${CATEGORY_LABELS[contender.category]} | ${exactText} | ${absentText} | ${s.unverifiedExtras} | ${s.errorCount} / ${s.timeoutCount} / ${s.ambiguousCount} | ${formatMs(s.latencyP50Ms)} / ${formatMs(s.latencyP95Ms)} | ${usdText} | ${crText} |`
     );

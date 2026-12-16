@@ -45,6 +45,7 @@ export type SliceMetrics = Readonly<{
   unpricedCalls: number;
   totalCostUsd: number | null;
   costPerCorrectProfileUsd: number | null;
+  uncreditedCalls: number;
   totalCredits: number | null;
   creditsPerCorrectProfile: number | null;
 }>;
@@ -138,6 +139,7 @@ export function summarizeSlice(
   let sumUsd = 0;
   let anyCredits = false;
   let sumCredits = 0;
+  let uncreditedCalls = 0;
 
   for (const row of rows) {
     if (row.notSent) continue;
@@ -164,6 +166,8 @@ export function summarizeSlice(
     if (row.credits !== null) {
       anyCredits = true;
       sumCredits += row.credits;
+    } else {
+      uncreditedCalls += 1;
     }
   }
 
@@ -175,8 +179,9 @@ export function summarizeSlice(
       : null;
 
   const totalCredits = anyCredits ? Number(sumCredits.toFixed(4)) : null;
+  // A partial credit total over every hit would understate the rate.
   const creditsPerCorrectProfile =
-    totalCredits !== null && matchedTargets > 0
+    totalCredits !== null && uncreditedCalls === 0 && matchedTargets > 0
       ? Number((totalCredits / matchedTargets).toFixed(4))
       : null;
 
@@ -223,6 +228,7 @@ export function summarizeSlice(
     unpricedCalls,
     totalCostUsd,
     costPerCorrectProfileUsd,
+    uncreditedCalls,
     totalCredits,
     creditsPerCorrectProfile,
   };
@@ -304,6 +310,7 @@ function summarizePlatformSlice(
     unpricedCalls: executed.length,
     totalCostUsd: null,
     costPerCorrectProfileUsd: null,
+    uncreditedCalls: executed.length,
     totalCredits: null,
     creditsPerCorrectProfile: null,
   };

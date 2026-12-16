@@ -244,3 +244,30 @@ test("platform slices skip rows seeded on that platform", () => {
     0
   );
 });
+
+test("credits per hit stays null while any executed call has unknown credits", () => {
+  const person = syntheticEntity("syn-person-x-1");
+  const hit = (credits: number | null) =>
+    gradeEntityOutcome(
+      person,
+      "happenstance",
+      foundOutcome(
+        { linkedin: person.groundTruth.linkedin },
+        { credits, costUsd: null }
+      )
+    );
+  const partial = summarizeCrossPlatform([hit(1), hit(null)]);
+  const hsPartial = partial.person.contenders.find(
+    (c) => c.contenderId === "happenstance"
+  )!.overall;
+  assert.equal(hsPartial.totalCredits, 1);
+  assert.equal(hsPartial.uncreditedCalls, 1);
+  assert.equal(hsPartial.creditsPerCorrectProfile, null);
+
+  const full = summarizeCrossPlatform([hit(1), hit(3)]);
+  assert.equal(
+    full.person.contenders.find((c) => c.contenderId === "happenstance")!
+      .overall.creditsPerCorrectProfile,
+    2
+  );
+});
