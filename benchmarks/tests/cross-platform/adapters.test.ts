@@ -72,9 +72,16 @@ function buildQueuedContext(
   const base: Transport = async (req) => {
     requests.push(req);
     const res = responder(req, idx++);
+    // Record what the live transport records: non-secret headers are kept,
+    // secretHeaders never are. A key moved into `headers` must show up here.
     return {
       step: req.step,
-      request: { method: req.method, url: req.url, body: req.body },
+      request: {
+        method: req.method,
+        url: req.url,
+        body: req.body,
+        ...(req.headers ? { headers: { ...req.headers } } : {}),
+      },
       response: {
         status: res.status,
         body: res.body,
@@ -1069,4 +1076,18 @@ test("polling stays inside one deadline across waits and requests", async () => 
     Date.now = realNow;
   }
   assert.deepEqual(late, [], "no poll may start or run past the deadline");
+});
+
+test("the secret-leak check catches a key sent in recorded headers", async () => {
+  const { context, recorded } = buildQueuedContext(() => ({
+    status: 200,
+    body: {},
+  }));
+  await context.transport({
+    step: "leaky",
+    method: "POST",
+    url: "https://api.example.invalid/v1",
+    headers: { authorization: `Bearer ${FAKE_SECRETS.EXA_API_KEY}` },
+  });
+  assert.throws(() => assertNoSecretsLeaked(recorded));
 });
