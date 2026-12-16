@@ -259,3 +259,51 @@ test("selectSmokeEntities requires both absent-platform negatives, which one per
     )
   );
 });
+
+test("prepareCrossPlatformDataset treats seed URLs as duplicate anchors", () => {
+  const xSeededWithoutXTruth = {
+    id: "syn-x-seed-only",
+    kind: "person",
+    name: "Synthetic Seed Owner",
+    seedType: "x",
+    seedPlatform: "x",
+    seedValue: "https://x.com/synseedowner",
+    tier: "easy",
+    seedBioIsolated: false,
+    groundTruth: { linkedin: "https://www.linkedin.com/in/syn-seed-owner" },
+    absentPlatforms: [],
+  };
+  const emailWithSameX = {
+    id: "syn-email-same-x",
+    kind: "person",
+    name: "Synthetic Seed Owner",
+    seedType: "email",
+    seedPlatform: null,
+    seedValue: "owner@syntest.invalid",
+    tier: "hard",
+    seedBioIsolated: true,
+    groundTruth: { x: "https://twitter.com/SynSeedOwner" },
+    absentPlatforms: [],
+  };
+  assert.throws(
+    () => prepareCrossPlatformDataset([xSeededWithoutXTruth, emailWithSameX]),
+    /Duplicate x profile shared between email and non-email/
+  );
+  assert.throws(
+    () => prepareCrossPlatformDataset([emailWithSameX, xSeededWithoutXTruth]),
+    /Duplicate x profile shared across entities/
+  );
+  // A seed URL repeated in the same row's ground truth is not a self-collision.
+  assert.equal(
+    prepareCrossPlatformDataset([
+      {
+        ...xSeededWithoutXTruth,
+        groundTruth: {
+          ...xSeededWithoutXTruth.groundTruth,
+          x: "https://x.com/synseedowner",
+        },
+      },
+    ]).length,
+    1
+  );
+});

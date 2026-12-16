@@ -207,26 +207,31 @@ export function prepareCrossPlatformDataset(
     seenSeeds.add(seedKey);
 
     for (const anchor of ["linkedin", "x", "github"] as const) {
-      const url = entity.groundTruth[anchor];
-      if (!url) continue;
-      const anchorKey = `${entity.kind}:${anchor}:${url}`;
-      if (entity.seedType === "email") {
-        if (seenNonEmailAnchors.has(anchorKey)) {
-          throw new Error(
-            `Duplicate ${anchor} profile shared between email and non-email entities (${entity.id}): ${url}`
-          );
+      // A seed URL anchors the entity even when ground truth omits it.
+      const urls = new Set<string>();
+      const truthUrl = entity.groundTruth[anchor];
+      if (truthUrl) urls.add(truthUrl);
+      if (entity.seedPlatform === anchor) urls.add(entity.seedValue);
+      for (const url of urls) {
+        const anchorKey = `${entity.kind}:${anchor}:${url}`;
+        if (entity.seedType === "email") {
+          if (seenNonEmailAnchors.has(anchorKey)) {
+            throw new Error(
+              `Duplicate ${anchor} profile shared between email and non-email entities (${entity.id}): ${url}`
+            );
+          }
+          seenEmailAnchors.add(anchorKey);
+        } else {
+          if (
+            seenNonEmailAnchors.has(anchorKey) ||
+            seenEmailAnchors.has(anchorKey)
+          ) {
+            throw new Error(
+              `Duplicate ${anchor} profile shared across entities (${entity.id}): ${url}`
+            );
+          }
+          seenNonEmailAnchors.add(anchorKey);
         }
-        seenEmailAnchors.add(anchorKey);
-      } else {
-        if (
-          seenNonEmailAnchors.has(anchorKey) ||
-          seenEmailAnchors.has(anchorKey)
-        ) {
-          throw new Error(
-            `Duplicate ${anchor} profile shared across entities (${entity.id}): ${url}`
-          );
-        }
-        seenNonEmailAnchors.add(anchorKey);
       }
     }
     normalized.push(entity);
