@@ -157,7 +157,7 @@ export async function loadSourceDataset(
     const priv = await store.readPrivate(CROSS_PLATFORM_SOURCE_REL);
     if (!priv) {
       throw new Error(
-        `Missing source dataset at benchmarks/.local/cross-platform/${CROSS_PLATFORM_SOURCE_REL}.`
+        `Missing source dataset at ${CROSS_PLATFORM_SOURCE_REL}.`
       );
     }
     rawText = priv;
