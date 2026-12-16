@@ -68,13 +68,17 @@ async function claimKey(
       state = { remaining: readKeyBalance(key, context) };
       keyStates.set(key, state);
     }
-    const remaining = await state.remaining;
+    // Chained so concurrent claims on one key never read the same balance.
+    const step = state.remaining.then((left) => ({
+      left,
+      took: left !== null && left >= 1,
+    }));
+    state.remaining = step.then(({ left, took }) =>
+      took && left !== null ? left - 1 : left
+    );
+    const { left, took } = await step;
     // An unreadable balance is tried; a 402 then marks the key empty.
-    if (remaining === null) return key;
-    if (remaining >= 1) {
-      state.remaining = Promise.resolve(remaining - 1);
-      return key;
-    }
+    if (left === null || took) return key;
   }
   return null;
 }
