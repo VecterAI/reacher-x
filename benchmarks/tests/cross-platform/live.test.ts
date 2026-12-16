@@ -251,16 +251,16 @@ test("a fatal failure in one queue stops sibling queues before the run returns",
 
 test("a stop during the started checkpoint write sends nothing and resumes cleanly", async (t) => {
   const root = await frozenSmoke(t);
-  // Reports a stop from the second read on: the first worker passes its loop
-  // check, the others stop at theirs, and the first sees the stop only after
-  // writing its started checkpoint.
+  // Reports a stop from the third read on: the runner's setup check and the
+  // first worker's loop check pass, the others stop at theirs, and the first
+  // sees the stop only after writing its started checkpoint.
   let reads = 0;
   const controller = new AbortController();
   const signal = new Proxy(controller.signal, {
     get(target, prop) {
       if (prop === "aborted") {
         reads += 1;
-        return reads > 1;
+        return reads > 2;
       }
       const value = Reflect.get(target, prop, target);
       return typeof value === "function" ? value.bind(target) : value;
@@ -426,4 +426,35 @@ test("completed checkpoints are not reused under different lookup settings", asy
   });
   assert.equal(again.reusedCount, 10);
   assert.equal(again.executedCount, 0);
+});
+
+test("a fatal failure in one queue stops other running lookups before their next paid request", async (t) => {
+  const root = await frozenSmoke(t);
+  // Parallel has no key, so its queue fails at once. Treg lookups already in
+  // flight finish their current request but must not start another hop.
+  const { PARALLEL_API_KEY: _omitted, ...secrets } = SYNTHETIC_SECRETS;
+  let tregCalls = 0;
+  const transport: Transport = async (req) => {
+    tregCalls += 1;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    return {
+      step: req.step,
+      request: { method: req.method, url: req.url, body: req.body },
+      response: { status: 200, body: { output: {} }, headers: {} },
+      latencyMs: 250,
+    };
+  };
+  await assert.rejects(
+    runLiveCrossPlatformStep(root, {
+      step: "smoke",
+      providers: ["treg", "parallel"],
+      secrets,
+      transport,
+      approval: APPROVAL,
+      signal: new AbortController().signal,
+    }),
+    /PARALLEL_API_KEY/
+  );
+  // One request per lookup that was already running (Treg runs up to 4).
+  assert.ok(tregCalls > 0 && tregCalls <= 4, `treg calls: ${tregCalls}`);
 });

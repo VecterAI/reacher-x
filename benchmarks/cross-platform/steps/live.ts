@@ -390,6 +390,17 @@ export async function runLiveCrossPlatformStep(
     let budgetStopError: BudgetStop | null = null;
     // The first unexpected failure stops every queue; units already sent drain.
     let fatalFailure: { error: unknown } | null = null;
+    // Adapters get one stop signal for the operator's interrupt and for a
+    // fatal failure in any queue, so a running lookup starts no further paid
+    // request after either; requests already sent still drain.
+    const runStop = new AbortController();
+    const stopRun = () => runStop.abort();
+    if (signal?.aborted) stopRun();
+    else signal?.addEventListener("abort", stopRun, { once: true });
+    const recordFatal = (error: unknown) => {
+      fatalFailure ??= { error };
+      stopRun();
+    };
     const stopRequested = () =>
       Boolean(signal?.aborted || budgetStopError || fatalFailure);
 
@@ -490,7 +501,7 @@ export async function runLiveCrossPlatformStep(
             transport,
             secrets,
             config,
-            signal,
+            signal: runStop.signal,
           };
 
           try {
@@ -550,6 +561,12 @@ export async function runLiveCrossPlatformStep(
               outcome: res.outcome,
             });
           } catch (error) {
+            // Record a fatal failure before any cleanup await, so sibling
+            // workers cannot start another paid request meanwhile.
+            const stopped =
+              error instanceof LookupStop &&
+              Boolean(signal?.aborted || fatalFailure);
+            if (!stopped) recordFatal(error);
             releaseReservation(providerId, reservedEst);
             // A dispatched unit keeps its started checkpoint, so the next run
             // asks for review instead of sending it again.
@@ -559,7 +576,7 @@ export async function runLiveCrossPlatformStep(
                 JSON.stringify(recordedExchanges, null, 2)
               );
             }
-            if (error instanceof LookupStop && signal?.aborted) {
+            if (stopped) {
               if (!dispatched) {
                 await serializedCheckpointWrite(unitId, {
                   unitId,
@@ -600,7 +617,7 @@ export async function runLiveCrossPlatformStep(
         try {
           await workUnits();
         } catch (error) {
-          fatalFailure ??= { error };
+          recordFatal(error);
         }
       };
 
@@ -613,6 +630,7 @@ export async function runLiveCrossPlatformStep(
     };
 
     await Promise.all(selectedProviders.map((id) => runProviderQueue(id)));
+    signal?.removeEventListener("abort", stopRun);
     if (fatalFailure) throw (fatalFailure as { error: unknown }).error;
     if (budgetStopError) throw budgetStopError;
 
