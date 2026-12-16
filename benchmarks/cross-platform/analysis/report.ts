@@ -289,9 +289,10 @@ function renderNegativesAndLatencyTable(track: TrackSummary): string[] {
       continue;
     }
     const s = contender.overall;
+    const exactTrials = s.exactAllFoundRate?.trials ?? 0;
     const exactText =
-      s.applicableEntities > 0
-        ? `${formatShareRate(s.exactAllFoundEntities, s.applicableEntities)} (${s.exactAllFoundEntities}/${s.applicableEntities})`
+      exactTrials > 0
+        ? `${formatShareRate(s.exactAllFoundEntities, exactTrials)} (${s.exactAllFoundEntities}/${exactTrials})`
         : "n/a";
     const absentText =
       s.absentTested > 0

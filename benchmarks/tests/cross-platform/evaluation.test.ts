@@ -301,3 +301,31 @@ test("category rollups do not add credits from different providers", () => {
     10
   );
 });
+
+test("Exact All-Found excludes negative-only entities from its denominator", () => {
+  const positive = syntheticEntity("syn-person-x-1");
+  const negBase = syntheticEntity("syn-person-x-neg-li");
+  const negativeOnly: CrossPlatformEntity = {
+    ...negBase,
+    groundTruth: { x: negBase.groundTruth.x },
+  };
+  const rows = [
+    gradeEntityOutcome(
+      positive,
+      "exa",
+      foundOutcome({
+        linkedin: positive.groundTruth.linkedin,
+        github: positive.groundTruth.github,
+        website: positive.groundTruth.website,
+      })
+    ),
+    gradeEntityOutcome(negativeOnly, "exa", foundOutcome({})),
+  ];
+  const overall = summarizeCrossPlatform(rows).person.contenders.find(
+    (c) => c.contenderId === "exa"
+  )!.overall;
+  assert.equal(overall.exactAllFoundEntities, 1);
+  assert.equal(overall.exactAllFoundRate?.trials, 1);
+  assert.equal(overall.absentTested, 1);
+  assert.equal(overall.absentFabrications, 0);
+});

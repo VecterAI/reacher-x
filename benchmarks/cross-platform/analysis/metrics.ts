@@ -172,6 +172,10 @@ export function summarizeSlice(
   }
 
   const applicableEntities = executed.length;
+  // Negative-only entities have no positive target, so they cannot be all-found.
+  const exactAllFoundTrials = executed.filter(
+    (r) => r.expectedTargets > 0
+  ).length;
   const totalCostUsd = pricedCalls > 0 ? Number(sumUsd.toFixed(6)) : null;
   const costPerCorrectProfileUsd =
     totalCostUsd !== null && unpricedCalls === 0 && matchedTargets > 0
@@ -217,8 +221,8 @@ export function summarizeSlice(
     unverifiedExtras,
     exactAllFoundEntities,
     exactAllFoundRate:
-      applicableEntities > 0
-        ? wilson(exactAllFoundEntities, applicableEntities)
+      exactAllFoundTrials > 0
+        ? wilson(exactAllFoundEntities, exactAllFoundTrials)
         : null,
     depthMatchedEntities: depthScores.length,
     meanDepthScore,
