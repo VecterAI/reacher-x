@@ -5,7 +5,10 @@ import { join } from "node:path";
 import test from "node:test";
 import { summarizeCrossPlatform } from "../../cross-platform/analysis/metrics";
 import { freezeCrossPlatformDataset } from "../../cross-platform/setup/freeze";
-import { evaluateCrossPlatformStep } from "../../cross-platform/steps/evaluate";
+import {
+  evaluateCrossPlatformStep,
+  resolveCheckpointState,
+} from "../../cross-platform/steps/evaluate";
 import { makeUnitId } from "../../cross-platform/steps/live";
 import { buildSyntheticCrossPlatformEntities } from "../../cross-platform/dryRun/synthetic";
 import type {
@@ -328,4 +331,35 @@ test("Exact All-Found excludes negative-only entities from its denominator", () 
   assert.equal(overall.exactAllFoundRate?.trials, 1);
   assert.equal(overall.absentTested, 1);
   assert.equal(overall.absentFabrications, 0);
+});
+
+test("resolveCheckpointState treats a unit stopped before its request as not sent", () => {
+  const base = {
+    unitId: "u",
+    step: "smoke" as const,
+    providerId: "exa" as const,
+    entityId: "e",
+    status: "failed" as const,
+    startedAt: "2026-12-15T00:00:00Z",
+    updatedAt: "2026-12-15T00:00:01Z",
+    outcome: null,
+  };
+  assert.equal(
+    resolveCheckpointState({
+      ...base,
+      reason: "Stopped before sending request.",
+    }).kind,
+    "not_sent"
+  );
+  assert.equal(
+    resolveCheckpointState({
+      ...base,
+      reason: "Interrupted before sending request.",
+    }).kind,
+    "not_sent"
+  );
+  assert.equal(
+    resolveCheckpointState({ ...base, reason: "Missing EXA_API_KEY." }).kind,
+    "failed"
+  );
 });

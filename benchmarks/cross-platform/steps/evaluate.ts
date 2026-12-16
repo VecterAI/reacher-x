@@ -35,7 +35,7 @@ type CheckpointState = Readonly<
 >;
 
 // The live runner writes this reason when Ctrl+C lands before any request left.
-const INTERRUPTED_BEFORE_SEND = /^Interrupted before sending/i;
+const INTERRUPTED_BEFORE_SEND = /^(Interrupted|Stopped) before sending/i;
 
 /**
  * Maps a saved checkpoint to how it is graded. not_sent is kept for units that
