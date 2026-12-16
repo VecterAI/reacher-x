@@ -208,6 +208,9 @@ export const monidAdapter: CrossPlatformAdapter = {
     const servedBySet = new Set<string>();
     let totalCostUsd = 0;
     let lastStatus: number | null = null;
+    // Endpoint calls that failed (transport or non-2xx), as opposed to a
+    // successful call that found nothing.
+    const failures: string[] = [];
 
     const runEndpoint = async (
       provider: string,
@@ -215,8 +218,13 @@ export const monidAdapter: CrossPlatformAdapter = {
       input: Record<string, unknown>,
       timeoutMs = 90_000
     ): Promise<unknown> => {
-      endpointsCalled.push(`${provider}${endpoint}`);
+      const label = `${provider}${endpoint}`;
+      endpointsCalled.push(label);
       servedBySet.add(provider);
+      const fail = (reason: string): null => {
+        failures.push(`${label} ${reason}`);
+        return null;
+      };
 
       let exchange;
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -233,7 +241,7 @@ export const monidAdapter: CrossPlatformAdapter = {
           });
         } catch (error) {
           if (isTimeoutTransportError(error)) throw error;
-          return null;
+          return fail(error instanceof Error ? error.message : "failed");
         }
         lastStatus = exchange.response.status;
         if (lastStatus === 429 && attempt === 0) {
@@ -254,14 +262,19 @@ export const monidAdapter: CrossPlatformAdapter = {
         throw new Error("Monid wallet balance insufficient.");
       }
 
+      const runHttp = exchange.response.status;
+      // An error response can carry fields shaped like a success payload.
+      if (runHttp < 200 || runHttp >= 300) return fail(`HTTP ${runHttp}`);
+
       let body = asRecord(exchange.response.body);
-      if (lastStatus === 202 && body) {
+      if (runHttp === 202 && body) {
         const runId = asString(body.runId);
-        if (!runId) return null;
+        if (!runId) return fail("HTTP 202 without runId");
         const pollUrl = `${MONID_RUNS_PREFIX}${encodeURIComponent(runId)}`;
         const deadline =
           startedAt +
           Math.max(timeoutMs, CONTENDER_CATALOG.monid.pollTimeoutMs);
+        let terminal = false;
         while (Date.now() < deadline) {
           await sleep(4_000, context.signal);
           let pollExchange;
@@ -275,7 +288,7 @@ export const monidAdapter: CrossPlatformAdapter = {
             });
           } catch (error) {
             if (isTimeoutTransportError(error)) throw error;
-            return null;
+            return fail(error instanceof Error ? error.message : "poll failed");
           }
           lastStatus = pollExchange.response.status;
           if (lastStatus === 429 || lastStatus === 502 || lastStatus === 503) {
@@ -285,12 +298,25 @@ export const monidAdapter: CrossPlatformAdapter = {
             );
             continue;
           }
+          const pollHttp = pollExchange.response.status;
+          if (pollHttp < 200 || pollHttp >= 300) {
+            return fail(`poll HTTP ${pollHttp}`);
+          }
           const pollBody = asRecord(pollExchange.response.body);
-          if (!pollBody) return null;
+          if (!pollBody) return fail("poll returned no body");
           const runStatus = asString(pollBody.status)?.toUpperCase() ?? "";
           if (!TERMINAL_RUN_STATUSES.has(runStatus)) continue;
           body = pollBody;
+          terminal = true;
           break;
+        }
+        if (!terminal) {
+          // Never reached a terminal status: a timeout, not an empty result.
+          // The outer handler keeps the cost of earlier endpoints.
+          throw Object.assign(
+            new Error(`Monid run ${runId} timed out before finishing.`),
+            { name: "TimeoutError" }
+          );
         }
       }
 
@@ -717,6 +743,21 @@ export const monidAdapter: CrossPlatformAdapter = {
 
     const foundAny =
       countDiscoveredProfiles(finalMerged) > 0 || discoveredName !== null;
+
+    if (!foundAny && failures.length > 0) {
+      // Nothing found and some calls failed: not a clean miss.
+      return errorOutcome(
+        "error",
+        `Monid endpoints failed: ${failures.join("; ")}.`,
+        {
+          durationMs: Date.now() - startedAt,
+          costUsd: Number(totalCostUsd.toFixed(6)),
+          servedBy: [...servedBySet].join(", ") || null,
+          endpointsCalled,
+          httpStatus: lastStatus,
+        }
+      );
+    }
 
     return {
       status: foundAny ? "found" : "not_found",

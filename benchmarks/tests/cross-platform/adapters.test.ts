@@ -751,3 +751,78 @@ test("monid preflight failures become lookup outcomes and are not cached", async
   assert.equal(timeoutRes.status, "timeout");
   clearMonidPreflightCache();
 });
+
+async function withFakeClock<T>(
+  run: (sleep: (ms: number) => Promise<void>) => Promise<T>
+): Promise<T> {
+  const realNow = Date.now;
+  let now = realNow();
+  Date.now = () => now;
+  try {
+    return await run(async (ms) => {
+      now += ms;
+    });
+  } finally {
+    Date.now = realNow;
+  }
+}
+
+test("monid checks HTTP status and reports unfinished runs as timeouts", async () => {
+  clearMonidPreflightCache();
+  const preflightOk = (req: HttpRequest) =>
+    req.url.endsWith("/discover") || req.url.endsWith("/inspect");
+
+  // An HTTP error is not a payload, even when it carries `output`.
+  const errors = buildQueuedContext((req) =>
+    preflightOk(req)
+      ? { status: 200, body: {} }
+      : {
+          status: 503,
+          body: { output: { name: "Synthetic Alice" } },
+        }
+  );
+  const errored = await monidAdapter.lookup(PERSON_X_SEED, errors.context);
+  assert.equal(errored.status, "error");
+  assert.match(errored.errorMessage ?? "", /HTTP 503/);
+  assert.equal(errored.discoveredName, null);
+
+  // A poll 404 stops at once instead of polling to the deadline.
+  const poll404 = buildQueuedContext((req) => {
+    if (preflightOk(req)) return { status: 200, body: {} };
+    if (req.url.includes("/runs/")) return { status: 404, body: {} };
+    return { status: 202, body: { runId: "r-404", status: "READY" } };
+  });
+  const lost = await monidAdapter.lookup(PERSON_X_SEED, poll404.context);
+  assert.equal(lost.status, "error");
+  assert.equal(
+    poll404.requests.filter((r) => r.url.includes("/runs/")).length,
+    3,
+    "one poll per endpoint"
+  );
+
+  // A run that never finishes is a timeout that keeps the cost already spent.
+  const stuck = await withFakeClock((sleep) => {
+    const ctx = buildQueuedContext((req) => {
+      if (preflightOk(req)) return { status: 200, body: {} };
+      if (req.url.includes("/runs/")) {
+        return { status: 200, body: { status: "RUNNING" } };
+      }
+      const b = req.body as { provider: string };
+      if (b.provider === "orbit") {
+        return { status: 202, body: { runId: "r-stuck", status: "READY" } };
+      }
+      return {
+        status: 200,
+        body: {
+          status: "COMPLETED",
+          billing: { reportedCost: { value: 1000, unit: "MICRO_DOLLAR" } },
+          output: {},
+        },
+      };
+    });
+    return monidAdapter.lookup(PERSON_X_SEED, { ...ctx.context, sleep });
+  });
+  assert.equal(stuck.status, "timeout");
+  assert.equal(stuck.costUsd, 0.001);
+  clearMonidPreflightCache();
+});
