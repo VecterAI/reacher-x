@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -7,8 +7,15 @@ import type { Transport } from "../../core/calls/http";
 import { BudgetStop } from "../../core/execution/spend";
 import { buildSyntheticCrossPlatformEntities } from "../../cross-platform/dryRun/synthetic";
 import { readCrossPlatformConfig } from "../../cross-platform/providers/outcome";
-import { freezeCrossPlatformDataset } from "../../cross-platform/setup/freeze";
-import { runLiveCrossPlatformStep } from "../../cross-platform/steps/live";
+import {
+  freezeCrossPlatformDataset,
+  loadFrozenDataset,
+} from "../../cross-platform/setup/freeze";
+import {
+  AmbiguousCheckpointError,
+  makeUnitId,
+  runLiveCrossPlatformStep,
+} from "../../cross-platform/steps/live";
 
 // Synthetic keys and transports only; nothing here reaches a provider.
 const SYNTHETIC_SECRETS = {
@@ -41,6 +48,10 @@ async function frozenSmoke(t: TestContext): Promise<string> {
     sourcePath: srcPath,
   });
   return root;
+}
+
+async function firstEntityId(root: string): Promise<string> {
+  return (await loadFrozenDataset(root, "smoke")).entities[0].id;
 }
 
 function exaTransport(onCall: () => void): Transport {
@@ -123,6 +134,32 @@ test("the credit guard counts the next unit's credits, not only settled ones", a
         approval: { ...APPROVAL, maxCreditsByProvider: { firecrawl: 1 } },
       }),
     BudgetStop
+  );
+  assert.equal(calls, 0);
+});
+
+test("an empty checkpoint file blocks the run instead of resending the unit", async (t) => {
+  const root = await frozenSmoke(t);
+  const dir = join(root, "benchmarks/.local/cross-platform/checkpoints");
+  await mkdir(dir, { recursive: true });
+  const entityId = await firstEntityId(root);
+  await writeFile(
+    join(dir, `${makeUnitId("smoke", "exa", entityId)}.json`),
+    ""
+  );
+  let calls = 0;
+  await assert.rejects(
+    () =>
+      runLiveCrossPlatformStep(root, {
+        step: "smoke",
+        providers: ["exa"],
+        secrets: SYNTHETIC_SECRETS,
+        transport: exaTransport(() => {
+          calls += 1;
+        }),
+        approval: APPROVAL,
+      }),
+    AmbiguousCheckpointError
   );
   assert.equal(calls, 0);
 });

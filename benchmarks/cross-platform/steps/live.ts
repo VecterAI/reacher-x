@@ -134,8 +134,17 @@ export async function loadSavedCheckpoints(
         store,
         `benchmarks/.local/cross-platform/checkpoints/${unitId}.json`
       );
-      if (!raw) continue;
-      map.set(unitId, unitCheckpointSchema.parse(JSON.parse(raw)));
+      if (raw === null) continue;
+      // An empty or corrupt file is an unknown state, never a missing unit.
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        throw new AmbiguousCheckpointError(
+          `Checkpoint ${unitId} is empty or unreadable. Review it before resuming.`
+        );
+      }
+      map.set(unitId, unitCheckpointSchema.parse(parsed));
     }
   }
   return map;
