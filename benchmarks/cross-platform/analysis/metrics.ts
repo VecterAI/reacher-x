@@ -371,12 +371,23 @@ function summarizeTrack(
       const catIds = new Set(
         PROVIDER_IDS.filter((id) => CONTENDER_CATALOG[id].category === category)
       );
+      const catRows = trackRows.filter((r) =>
+        catIds.has(r.contenderId as ProviderId)
+      );
+      const metrics = summarizeSlice(catRows);
+      // Each provider bills in its own credit unit, so credits never sum across providers.
+      const creditedProviders = new Set(
+        catRows
+          .filter((r) => !r.notSent && r.credits !== null)
+          .map((r) => r.contenderId)
+      );
       return {
         category,
         kind,
-        metrics: summarizeSlice(
-          trackRows.filter((r) => catIds.has(r.contenderId as ProviderId))
-        ),
+        metrics:
+          creditedProviders.size > 1
+            ? { ...metrics, totalCredits: null, creditsPerCorrectProfile: null }
+            : metrics,
       };
     }
   );

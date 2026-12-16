@@ -271,3 +271,33 @@ test("credits per hit stays null while any executed call has unknown credits", (
     2
   );
 });
+
+test("category rollups do not add credits from different providers", () => {
+  const person = syntheticEntity("syn-person-x-1");
+  const hit = (contenderId: string, credits: number) =>
+    gradeEntityOutcome(
+      person,
+      contenderId,
+      foundOutcome(
+        { linkedin: person.groundTruth.linkedin },
+        { credits, costUsd: null }
+      )
+    );
+  const summary = summarizeCrossPlatform([
+    hit("happenstance", 1),
+    hit("context", 10),
+  ]);
+  const purposeBuilt = summary.person.categories.find(
+    (c) => c.category === "purpose_built"
+  )!.metrics;
+  assert.equal(purposeBuilt.matchedTargets, 2);
+  assert.equal(purposeBuilt.totalCredits, null);
+  assert.equal(purposeBuilt.creditsPerCorrectProfile, null);
+
+  const single = summarizeCrossPlatform([hit("context", 10)]);
+  assert.equal(
+    single.person.categories.find((c) => c.category === "purpose_built")!
+      .metrics.totalCredits,
+    10
+  );
+});
