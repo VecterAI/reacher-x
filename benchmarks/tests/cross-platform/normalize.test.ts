@@ -171,3 +171,50 @@ test("classifies untyped profile URLs and evaluates exact equivalence cleanly", 
   );
   assert.equal(normalizeEmail("not an email"), null);
 });
+
+test("keeps non-default ports on website and blog URLs, including the root fallback", () => {
+  assert.equal(
+    normalizeProfileUrl("website", "https://portfolio.invalid:8443/me/")?.url,
+    "https://portfolio.invalid:8443/me"
+  );
+  assert.equal(
+    normalizeProfileUrl("website", "https://portfolio.invalid:443/me")?.url,
+    "https://portfolio.invalid/me"
+  );
+  assert.equal(
+    urlsMatchForPlatform(
+      "website",
+      "https://portfolio.invalid:9443/me",
+      ["https://portfolio.invalid:8443/me"],
+      "person"
+    ),
+    false
+  );
+  assert.equal(
+    urlsMatchForPlatform(
+      "website",
+      "https://portfolio.invalid:9443/",
+      ["https://portfolio.invalid:8443"],
+      "person"
+    ),
+    false
+  );
+  assert.equal(
+    urlsMatchForPlatform(
+      "website",
+      "https://portfolio.invalid:8443/en",
+      ["https://portfolio.invalid:8443"],
+      "person"
+    ),
+    true
+  );
+  assert.equal(
+    urlsMatchForPlatform(
+      "blog",
+      "https://blog.portfolio.invalid:8080/posts",
+      ["https://blog.portfolio.invalid/posts"],
+      "person"
+    ),
+    false
+  );
+});

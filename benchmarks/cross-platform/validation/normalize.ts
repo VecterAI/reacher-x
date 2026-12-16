@@ -476,6 +476,13 @@ export function normalizeBlueskyUrl(raw: string): NormalizedPlatformUrl | null {
   };
 }
 
+/** Keeps a non-default port; 80 and 443 collapse because output is always https. */
+function portSuffix(parsed: URL): string {
+  return parsed.port && parsed.port !== "80" && parsed.port !== "443"
+    ? `:${parsed.port}`
+    : "";
+}
+
 export function normalizeWebOrBlogUrl(
   raw: string,
   platform: "website" | "blog"
@@ -488,11 +495,12 @@ export function normalizeWebOrBlogUrl(
   }
   const normalizedPath = parsed.pathname.replace(/\/+$/, "");
   const query = stripTrackingParams(parsed);
-  const url = `https://${host}${normalizedPath}${query}`;
+  const authority = `${host}${portSuffix(parsed)}`;
+  const url = `https://${authority}${normalizedPath}${query}`;
   return {
     platform,
     url,
-    handle: `${host}${normalizedPath}`,
+    handle: `${authority}${normalizedPath}`,
     kindMismatch: false,
   };
 }
@@ -614,6 +622,7 @@ export function urlsMatchForPlatform(
       const ePath = eUrl.pathname.replace(/\/+$/, "");
       if (
         cleanHost(cUrl.hostname) === cleanHost(eUrl.hostname) &&
+        cUrl.port === eUrl.port &&
         ePath === "" &&
         (cPath === "" || cPath === "/en" || cPath === "/index.html")
       ) {
