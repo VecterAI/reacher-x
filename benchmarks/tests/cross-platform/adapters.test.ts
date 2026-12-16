@@ -16,7 +16,10 @@ import {
 import { contextAdapter } from "../../cross-platform/providers/direct/context";
 import { exaAdapter } from "../../cross-platform/providers/direct/exa";
 import { firecrawlAdapter } from "../../cross-platform/providers/direct/firecrawl";
-import { happenstanceAdapter } from "../../cross-platform/providers/direct/happenstance";
+import {
+  clearHappenstanceKeyState,
+  happenstanceAdapter,
+} from "../../cross-platform/providers/direct/happenstance";
 import { parallelAdapter } from "../../cross-platform/providers/direct/parallel";
 import {
   clearMonidPreflightCache,
@@ -1193,4 +1196,53 @@ test("monid reads crawl4ai X profiles from output.rows", async () => {
   const outcome = await monidAdapter.lookup(companyXSeed, context);
   assert.equal(outcome.profiles.website, "https://synacme.example.invalid");
   clearMonidPreflightCache();
+});
+
+test("happenstance spreads lookups over several keys by balance and skips a key on 402", async () => {
+  clearHappenstanceKeyState();
+  const balances: Record<string, number> = {
+    "hs-a": 1,
+    "hs-b": 0,
+    "hs-c": 5,
+    "hs-d": 5,
+  };
+  const startsByKey: Record<string, number> = {};
+  const { context } = buildQueuedContext((req) => {
+    const key = (req.secretHeaders?.authorization ?? "").replace("Bearer ", "");
+    if (req.url === "https://api.happenstance.ai/v1/usage") {
+      return { status: 200, body: { balance_credits: balances[key] } };
+    }
+    if (req.url === "https://api.happenstance.ai/v1/research") {
+      startsByKey[key] = (startsByKey[key] ?? 0) + 1;
+      // hs-c reports credit but its account refuses the run.
+      if (key === "hs-c") return { status: 402, body: {} };
+      return { status: 200, body: { id: `res-${key}` } };
+    }
+    if (req.url.startsWith("https://api.happenstance.ai/v1/research/")) {
+      return {
+        status: 200,
+        body: {
+          status: "COMPLETED",
+          profile: { person_metadata: { full_name: "Synthetic Alice" } },
+        },
+      };
+    }
+    return { status: 404, body: null };
+  });
+  const pooled = {
+    ...context,
+    secrets: {
+      HAPPENSTANCE_API_KEY: "hs-a",
+      HAPPENSTANCE_API_KEY_2: "hs-b",
+      HAPPENSTANCE_API_KEY_3: "hs-c",
+      HAPPENSTANCE_API_KEY_4: "hs-d",
+    },
+  };
+
+  await happenstanceAdapter.lookup(PERSON_X_SEED, pooled);
+  await happenstanceAdapter.lookup(PERSON_X_SEED, pooled);
+  await happenstanceAdapter.lookup(PERSON_X_SEED, pooled);
+  // hs-a has 1 credit, hs-b none, hs-c refuses once, hs-d takes the rest.
+  assert.deepEqual(startsByKey, { "hs-a": 1, "hs-c": 1, "hs-d": 2 });
+  clearHappenstanceKeyState();
 });

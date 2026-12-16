@@ -137,6 +137,24 @@ export function requireSecret(
   return value;
 }
 
+/**
+ * All keys configured for one provider, in order: the base variable, then
+ * numbered extras (`<NAME>_2` to `<NAME>_9`). Duplicates are dropped.
+ */
+export function secretPool(
+  secrets: Readonly<Record<string, string | undefined>>,
+  envVar: string
+): string[] {
+  const names = [
+    envVar,
+    ...Array.from({ length: 8 }, (_, i) => `${envVar}_${i + 2}`),
+  ];
+  const keys = names
+    .map((name) => secrets[name]?.trim())
+    .filter((value): value is string => Boolean(value));
+  return [...new Set(keys)];
+}
+
 export function asRecord(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   return value as Record<string, unknown>;
