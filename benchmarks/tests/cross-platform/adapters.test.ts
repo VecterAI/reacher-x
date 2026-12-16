@@ -1246,3 +1246,40 @@ test("happenstance spreads lookups over several keys by balance and skips a key 
   assert.deepEqual(startsByKey, { "hs-a": 1, "hs-c": 1, "hs-d": 2 });
   clearHappenstanceKeyState();
 });
+
+test("sixtyfour retries a 5xx poll instead of failing the paid lookup", async () => {
+  let polls = 0;
+  const { context } = buildQueuedContext((req) => {
+    if (req.url.endsWith("sixtyfour.people.intelligence.start")) {
+      return {
+        status: 200,
+        headers: {
+          "x-treg-call-id": "call-520",
+          "x-treg-cost-micro": "300000",
+        },
+        body: { task_id: "job-520", status: "RUNNING" },
+      };
+    }
+    if (req.url === "https://treg.to/tasks/call-520") {
+      polls += 1;
+      if (polls === 1) return { status: 520, body: {} };
+      return {
+        status: 200,
+        body: {
+          status: "completed",
+          result: {
+            structured_data: {
+              full_name: "Synthetic Alice",
+              linkedin_url: "https://www.linkedin.com/in/syn-alice",
+            },
+          },
+        },
+      };
+    }
+    return { status: 404, body: null };
+  });
+  const outcome = await sixtyfourAdapter.lookup(PERSON_X_SEED, context);
+  assert.equal(outcome.status, "found");
+  assert.equal(polls, 2);
+  assert.equal(outcome.costUsd, 0.3);
+});
