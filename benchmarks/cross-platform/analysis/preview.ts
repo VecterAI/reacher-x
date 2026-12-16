@@ -30,6 +30,14 @@ export type VendorPreviewRow = Readonly<{
   errorMessage: string | null;
 }>;
 
+export type VendorPreviewEntry = Readonly<{
+  contenderId: ProviderId;
+  entity: CrossPlatformEntity;
+  outcome: LookupOutcome | null;
+  grade: GradedEntityResult;
+  reason?: string | null;
+}>;
+
 export type VendorPreviewFile = Readonly<{
   contenderId: ProviderId;
   runId: string;
@@ -45,14 +53,7 @@ export type VendorPreviewFile = Readonly<{
 export async function writeCrossPlatformVendorPreviews(
   repositoryRoot: string,
   runId: string,
-  entries: ReadonlyArray<
-    Readonly<{
-      contenderId: ProviderId;
-      entity: CrossPlatformEntity;
-      outcome: LookupOutcome | null;
-      grade: GradedEntityResult;
-    }>
-  >,
+  entries: readonly VendorPreviewEntry[],
   generatedAt: string = new Date().toISOString()
 ): Promise<readonly string[]> {
   const store = new FileCheckpointStore(repositoryRoot, "cross-platform");
@@ -81,7 +82,7 @@ export async function writeCrossPlatformVendorPreviews(
       credits: item.grade.credits,
       costUsd: item.grade.costUsd,
       platformChecks: item.grade.platformChecks,
-      errorMessage: item.outcome?.errorMessage ?? null,
+      errorMessage: item.outcome?.errorMessage ?? item.reason ?? null,
     });
     grouped.set(item.contenderId, list);
   }

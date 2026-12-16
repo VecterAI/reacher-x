@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
+import { freezeCrossPlatformDataset } from "../../cross-platform/setup/freeze";
+import { evaluateCrossPlatformStep } from "../../cross-platform/steps/evaluate";
+import { makeUnitId } from "../../cross-platform/steps/live";
 import { buildSyntheticCrossPlatformEntities } from "../../cross-platform/dryRun/synthetic";
 import type {
   CrossPlatformEntity,
@@ -69,4 +75,116 @@ test("gradeEntityOutcome uses the first alternate when a platform has no primary
   );
   assert.equal(missed.expectedTargets, 2);
   assert.equal(missed.missedTargets, 1);
+});
+
+async function frozenSmokeRoot(
+  t: test.TestContext
+): Promise<{ root: string; entities: readonly CrossPlatformEntity[] }> {
+  const root = await mkdtemp(join(tmpdir(), "reacherx-xp-eval-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const srcPath = join(root, "source.json");
+  await writeFile(
+    srcPath,
+    JSON.stringify(buildSyntheticCrossPlatformEntities())
+  );
+  const frozen = await freezeCrossPlatformDataset(root, {
+    step: "smoke",
+    seed: 172,
+    sourcePath: srcPath,
+  });
+  await mkdir(join(root, "benchmarks/.local/cross-platform/checkpoints"), {
+    recursive: true,
+  });
+  return { root, entities: frozen.entities };
+}
+
+async function writeCheckpoint(
+  root: string,
+  providerId: "exa",
+  entityId: string,
+  fields: Readonly<{
+    status: "started" | "completed" | "not_sent" | "failed";
+    reason?: string;
+    outcome?: LookupOutcome | null;
+  }>
+): Promise<void> {
+  const unitId = makeUnitId("smoke", providerId, entityId);
+  await writeFile(
+    join(root, `benchmarks/.local/cross-platform/checkpoints/${unitId}.json`),
+    JSON.stringify({
+      unitId,
+      step: "smoke",
+      providerId,
+      entityId,
+      startedAt: "2026-12-15T00:00:00Z",
+      updatedAt: "2026-12-15T00:00:01Z",
+      outcome: null,
+      ...fields,
+    })
+  );
+}
+
+test("gradeEntityOutcome refuses a null outcome without an explicit state", () => {
+  const entity = syntheticEntity("syn-person-x-1");
+  assert.throws(
+    () => gradeEntityOutcome(entity, "exa", null),
+    /without an outcome/
+  );
+  const negLi = syntheticEntity("syn-person-x-neg-li");
+  const failed = gradeEntityOutcome(negLi, "exa", null, {
+    unresolved: "failed",
+  });
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.notSent, false);
+  assert.equal(failed.absentTested, 0, "a failure cannot confirm absence");
+  assert.equal(failed.matchedTargets, 0);
+  assert.equal(failed.missedTargets, failed.expectedTargets);
+});
+
+test("evaluate keeps failed and ambiguous checkpoints apart from not_sent", async (t) => {
+  const { root, entities } = await frozenSmokeRoot(t);
+  const people = entities.filter((e) => e.kind === "person");
+  const [completed, failed, started, interrupted] = people;
+
+  await writeCheckpoint(root, "exa", completed.id, {
+    status: "completed",
+    outcome: foundOutcome({ linkedin: completed.groundTruth.linkedin }),
+  });
+  await writeCheckpoint(root, "exa", failed.id, {
+    status: "failed",
+    reason: "Missing EXA_API_KEY.",
+  });
+  await writeCheckpoint(root, "exa", started.id, { status: "started" });
+  await writeCheckpoint(root, "exa", interrupted.id, {
+    status: "failed",
+    reason: "Interrupted before sending request.",
+  });
+
+  const evaluated = await evaluateCrossPlatformStep(root, {
+    step: "smoke",
+    providers: ["exa"],
+    evaluatedAt: "2026-12-15T00:00:02Z",
+  });
+  const byEntity = new Map(evaluated.gradedResults.map((r) => [r.entityId, r]));
+  assert.equal(byEntity.get(completed.id)?.status, "found");
+  assert.equal(byEntity.get(failed.id)?.status, "failed");
+  assert.equal(byEntity.get(started.id)?.status, "ambiguous");
+  assert.equal(byEntity.get(interrupted.id)?.status, "not_sent");
+
+  const exaPeople = evaluated.summary.person.contenders.find(
+    (c) => c.contenderId === "exa"
+  )!.overall;
+  assert.equal(exaPeople.executedCalls, 3);
+  assert.equal(exaPeople.errorCount, 1);
+  assert.equal(exaPeople.ambiguousCount, 1);
+  assert.equal(exaPeople.notSentCount, people.length - 3);
+  assert.equal(exaPeople.unpricedCalls, 2);
+
+  const preview = JSON.parse(
+    await readFile(join(root, evaluated.vendorPreviewPaths[0]), "utf8")
+  ) as { rows: Array<{ entityId: string; errorMessage: string | null }> };
+  assert.equal(
+    preview.rows.find((r) => r.entityId === failed.id)?.errorMessage,
+    "Missing EXA_API_KEY."
+  );
 });

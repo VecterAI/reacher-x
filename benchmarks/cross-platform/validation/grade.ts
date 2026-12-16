@@ -12,6 +12,16 @@ import {
   type TargetPlatform,
 } from "./normalize";
 
+/**
+ * failed: the unit threw and no outcome was saved.
+ * ambiguous: the unit started but never finished, so dispatch and spend are unknown.
+ */
+export type UnresolvedState = "failed" | "ambiguous";
+export type GradedStatus =
+  | LookupOutcome["status"]
+  | "not_sent"
+  | UnresolvedState;
+
 export type PlatformVerdict =
   | "matched"
   | "missed"
@@ -36,7 +46,7 @@ export type GradedEntityResult = Readonly<{
   seedPlatform: CrossPlatformEntity["seedPlatform"];
   contenderId: string;
   notSent: boolean;
-  status: LookupOutcome["status"] | "not_sent";
+  status: GradedStatus;
   durationMs: number | null;
   credits: number | null;
   costUsd: number | null;
@@ -125,9 +135,16 @@ export function gradeEntityOutcome(
   entity: CrossPlatformEntity,
   contenderId: string,
   outcome: LookupOutcome | null,
-  options?: Readonly<{ notSent?: boolean }>
+  options?: Readonly<{ notSent?: boolean; unresolved?: UnresolvedState }>
 ): GradedEntityResult {
-  const notSent = Boolean(options?.notSent) || outcome === null;
+  const notSent = Boolean(options?.notSent);
+  const unresolved = notSent ? null : (options?.unresolved ?? null);
+  if (outcome === null && !notSent && !unresolved) {
+    throw new Error(
+      `Cannot grade ${contenderId} on ${entity.id} without an outcome: mark it not_sent, failed or ambiguous.`
+    );
+  }
+  const scored = notSent || unresolved ? null : outcome;
   const checks: PlatformCheck[] = [];
   let expectedTargets = 0;
   let matchedTargets = 0;
@@ -148,11 +165,11 @@ export function gradeEntityOutcome(
     const acceptedUrls = expectedUrl
       ? [...new Set([expectedUrl, ...alternates])]
       : [];
-    const candidateRaw =
-      !notSent && outcome ? (outcome.profiles[platform] ?? null) : null;
+    const candidateRaw = scored ? (scored.profiles[platform] ?? null) : null;
 
     if (expectedUrl) expectedTargets += 1;
-    if (isAbsent) absentTested += 1;
+    // A unit with no response cannot confirm that a platform is absent.
+    if (isAbsent && !unresolved) absentTested += 1;
 
     if (!candidateRaw) {
       if (expectedUrl) {
@@ -163,7 +180,7 @@ export function gradeEntityOutcome(
           candidateUrl: null,
           expectedUrl,
         });
-      } else if (isAbsent) {
+      } else if (isAbsent && !unresolved) {
         checks.push({
           platform,
           verdict: "absent_confirmed",
@@ -239,17 +256,16 @@ export function gradeEntityOutcome(
 
   const scoredPredictions = matchedTargets + wrongEntities;
   const exactAllFound =
-    !notSent &&
-    outcome !== null &&
+    scored !== null &&
     expectedTargets > 0 &&
     matchedTargets === expectedTargets &&
     wrongEntities === 0;
 
   // Score metadata richness only when at least one non-seed profile matched accurately.
-  const depthMatched = !notSent && matchedTargets > 0;
+  const depthMatched = scored !== null && matchedTargets > 0;
   const depthResult =
-    depthMatched && outcome
-      ? scoreProfileDepth(entity.kind, outcome.depth)
+    depthMatched && scored
+      ? scoreProfileDepth(entity.kind, scored.depth)
       : null;
 
   return {
@@ -260,11 +276,11 @@ export function gradeEntityOutcome(
     seedPlatform: entity.seedPlatform,
     contenderId,
     notSent,
-    status: notSent ? "not_sent" : outcome.status,
-    durationMs: outcome?.durationMs ?? null,
-    credits: outcome?.credits ?? null,
-    costUsd: outcome?.costUsd ?? null,
-    servedBy: outcome?.servedBy ?? null,
+    status: notSent ? "not_sent" : (unresolved ?? scored?.status ?? "error"),
+    durationMs: scored?.durationMs ?? null,
+    credits: scored?.credits ?? null,
+    costUsd: scored?.costUsd ?? null,
+    servedBy: scored?.servedBy ?? null,
     expectedTargets,
     matchedTargets,
     missedTargets,

@@ -49,6 +49,7 @@ const sliceMetricsSchema = z.strictObject({
   notSentCount: z.number().int().nonnegative(),
   errorCount: z.number().int().nonnegative(),
   timeoutCount: z.number().int().nonnegative(),
+  ambiguousCount: z.number().int().nonnegative(),
   expectedTargets: z.number().int().nonnegative(),
   matchedTargets: z.number().int().nonnegative(),
   recall: proportionSchema.nullable(),
@@ -276,7 +277,7 @@ function renderNegativesAndLatencyTable(track: TrackSummary): string[] {
   const lines: string[] = [
     `### ${track.kind === "person" ? "People" : "Companies"}: Negatives, Errors, and Latency`,
     "",
-    "| Contender | Category | Exact All-Found | Absent-Platform Fabrications | Unverified Extras | Errors / Timeouts | Latency p50 / p95 | Total USD | Total Credits |",
+    "| Contender | Category | Exact All-Found | Absent-Platform Fabrications | Unverified Extras | Errors / Timeouts / Ambiguous | Latency p50 / p95 | Total USD | Total Credits |",
     "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
   ];
   for (const contender of track.contenders) {
@@ -301,7 +302,7 @@ function renderNegativesAndLatencyTable(track: TrackSummary): string[] {
         : "n/a";
     const crText = s.totalCredits !== null ? String(s.totalCredits) : "n/a";
     lines.push(
-      `| ${contender.contenderId} | ${CATEGORY_LABELS[contender.category]} | ${exactText} | ${absentText} | ${s.unverifiedExtras} | ${s.errorCount} / ${s.timeoutCount} | ${formatMs(s.latencyP50Ms)} / ${formatMs(s.latencyP95Ms)} | ${usdText} | ${crText} |`
+      `| ${contender.contenderId} | ${CATEGORY_LABELS[contender.category]} | ${exactText} | ${absentText} | ${s.unverifiedExtras} | ${s.errorCount} / ${s.timeoutCount} / ${s.ambiguousCount} | ${formatMs(s.latencyP50Ms)} / ${formatMs(s.latencyP95Ms)} | ${usdText} | ${crText} |`
     );
   }
   lines.push("");

@@ -24,6 +24,7 @@ export type SliceMetrics = Readonly<{
   notSentCount: number;
   errorCount: number;
   timeoutCount: number;
+  ambiguousCount: number;
   expectedTargets: number;
   matchedTargets: number;
   recall: ProportionEstimate | null;
@@ -102,6 +103,11 @@ export function percentile(
   return sorted[lo] * (1 - weight) + sorted[hi] * weight;
 }
 
+/** A provider error outcome, or a unit that threw without saving one. */
+function isErrorRow(row: GradedEntityResult): boolean {
+  return row.status === "error" || row.status === "failed";
+}
+
 export function summarizeSlice(
   rows: readonly GradedEntityResult[]
 ): SliceMetrics {
@@ -110,8 +116,11 @@ export function summarizeSlice(
   const completedCalls = executed.filter(
     (r) => r.status === "found" || r.status === "not_found"
   ).length;
-  const errorCount = executed.filter((r) => r.status === "error").length;
+  const errorCount = executed.filter(isErrorRow).length;
   const timeoutCount = executed.filter((r) => r.status === "timeout").length;
+  const ambiguousCount = executed.filter(
+    (r) => r.status === "ambiguous"
+  ).length;
 
   let expectedTargets = 0;
   let matchedTargets = 0;
@@ -187,6 +196,7 @@ export function summarizeSlice(
     notSentCount,
     errorCount,
     timeoutCount,
+    ambiguousCount,
     expectedTargets,
     matchedTargets,
     recall:
@@ -266,8 +276,9 @@ function summarizePlatformSlice(
       (r) => r.status === "found" || r.status === "not_found"
     ).length,
     notSentCount: rows.length - executed.length,
-    errorCount: executed.filter((r) => r.status === "error").length,
+    errorCount: executed.filter(isErrorRow).length,
     timeoutCount: executed.filter((r) => r.status === "timeout").length,
+    ambiguousCount: executed.filter((r) => r.status === "ambiguous").length,
     expectedTargets,
     matchedTargets,
     recall:
