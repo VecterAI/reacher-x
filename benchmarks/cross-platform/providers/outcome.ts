@@ -202,6 +202,16 @@ export function parseRetryAfterMs(
   return 2_000;
 }
 
+/** Time left before a polling deadline (epoch ms), never negative. */
+export function remainingMs(deadline: number): number {
+  return Math.max(0, deadline - Date.now());
+}
+
+/** A request timeout that cannot run past the polling deadline. */
+export function timeoutWithin(deadline: number, capMs: number): number {
+  return Math.max(1, Math.min(capMs, deadline - Date.now()));
+}
+
 export function isTimeoutTransportError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   const msg = error.message.toLowerCase();

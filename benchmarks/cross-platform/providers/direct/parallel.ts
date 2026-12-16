@@ -11,8 +11,10 @@ import {
   firstNonEmptyText,
   isTimeoutTransportError,
   parseRetryAfterMs,
+  remainingMs,
   requireSecret,
   sleepWithSignal,
+  timeoutWithin,
   throwIfStopped,
   type CrossPlatformAdapter,
   type LookupContext,
@@ -53,7 +55,9 @@ export const parallelAdapter: CrossPlatformAdapter = {
     const sleep = context.sleep ?? sleepWithSignal;
     const processor = context.config.parallelProcessor;
     const runCostUsd = processor === "base" ? 0.01 : 0.025;
-    const timeoutMs = CONTENDER_CATALOG.parallel.pollTimeoutMs;
+    // One deadline: waits, status polls and the result fetch are bounded by
+    // the time left.
+    const deadline = Date.now() + CONTENDER_CATALOG.parallel.pollTimeoutMs;
     const startedAt = Date.now();
     const endpointsCalled = [`POST /v1/tasks/runs (${processor})`];
 
@@ -149,8 +153,9 @@ export const parallelAdapter: CrossPlatformAdapter = {
     const resultUrl = `${statusUrl}/result`;
     endpointsCalled.push("GET /v1/tasks/runs/{id}");
 
-    while (Date.now() - startedAt < timeoutMs) {
-      await sleep(3_000, context.signal);
+    while (Date.now() < deadline) {
+      await sleep(Math.min(3_000, remainingMs(deadline)), context.signal);
+      if (Date.now() >= deadline) break;
       let exchange;
       try {
         exchange = await context.transport({
@@ -158,7 +163,7 @@ export const parallelAdapter: CrossPlatformAdapter = {
           method: "GET",
           url: statusUrl,
           secretHeaders: { "x-api-key": apiKey },
-          timeoutMs: 30_000,
+          timeoutMs: timeoutWithin(deadline, 30_000),
         });
       } catch (error) {
         if (isTimeoutTransportError(error)) {
@@ -219,7 +224,7 @@ export const parallelAdapter: CrossPlatformAdapter = {
           method: "GET",
           url: resultUrl,
           secretHeaders: { "x-api-key": apiKey },
-          timeoutMs: 30_000,
+          timeoutMs: timeoutWithin(deadline, 30_000),
         });
       } catch (error) {
         if (isTimeoutTransportError(error)) {

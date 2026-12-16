@@ -15,8 +15,10 @@ import {
   LookupStop,
   mergePlatformUrls,
   parseRetryAfterMs,
+  remainingMs,
   requireSecret,
   sleepWithSignal,
+  timeoutWithin,
   throwIfStopped,
   type CrossPlatformAdapter,
   type LookupContext,
@@ -271,7 +273,8 @@ export const monidAdapter: CrossPlatformAdapter = {
           Math.max(timeoutMs, CONTENDER_CATALOG.monid.pollTimeoutMs);
         let terminal = false;
         while (Date.now() < deadline) {
-          await sleep(4_000, context.signal);
+          await sleep(Math.min(4_000, remainingMs(deadline)), context.signal);
+          if (Date.now() >= deadline) break;
           let pollExchange;
           try {
             pollExchange = await context.transport({
@@ -279,7 +282,7 @@ export const monidAdapter: CrossPlatformAdapter = {
               method: "GET",
               url: pollUrl,
               secretHeaders: { authorization: `Bearer ${apiKey}` },
-              timeoutMs: 30_000,
+              timeoutMs: timeoutWithin(deadline, 30_000),
             });
           } catch (error) {
             if (isTimeoutTransportError(error)) throw error;

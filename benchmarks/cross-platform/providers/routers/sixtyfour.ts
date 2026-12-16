@@ -11,8 +11,10 @@ import {
   firstNonEmptyText,
   isTimeoutTransportError,
   parseRetryAfterMs,
+  remainingMs,
   requireSecret,
   sleepWithSignal,
+  timeoutWithin,
   throwIfStopped,
   type CrossPlatformAdapter,
   type LookupContext,
@@ -232,11 +234,14 @@ export const sixtyfourAdapter: CrossPlatformAdapter = {
 
       endpointsCalled.push("GET sixtyfour.jobs.get");
       const pollUrl = `${JOB_STATUS_PREFIX}${encodeURIComponent(taskId)}`;
-      const timeoutMs = CONTENDER_CATALOG.sixtyfour.pollTimeoutMs;
+      // One deadline from the start request: waits and each poll are bounded
+      // by the time left.
+      const deadline = startedAt + CONTENDER_CATALOG.sixtyfour.pollTimeoutMs;
       let resolved = false;
 
-      while (Date.now() - startedAt < timeoutMs) {
-        await sleep(5_000, context.signal);
+      while (Date.now() < deadline) {
+        await sleep(Math.min(5_000, remainingMs(deadline)), context.signal);
+        if (Date.now() >= deadline) break;
         let pollExchange;
         try {
           pollExchange = await context.transport({
@@ -244,7 +249,7 @@ export const sixtyfourAdapter: CrossPlatformAdapter = {
             method: "GET",
             url: pollUrl,
             secretHeaders: { "x-treg-token": tregToken },
-            timeoutMs: 30_000,
+            timeoutMs: timeoutWithin(deadline, 30_000),
           });
         } catch (error) {
           if (isTimeoutTransportError(error)) {

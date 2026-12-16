@@ -1040,3 +1040,33 @@ test("happenstance keeps an ended job in the career summary, not as current role
   assert.equal(depth?.currentRole, null);
   assert.match(depth?.careerOrEducation ?? "", /Engineer at OldCo/);
 });
+
+test("polling stays inside one deadline across waits and requests", async () => {
+  const late: string[] = [];
+  const realNow = Date.now;
+  let now = realNow();
+  Date.now = () => now;
+  try {
+    const deadline = now + 180_000; // Firecrawl's pollTimeoutMs
+    const { context } = buildQueuedContext((req) => {
+      if (req.method === "POST") {
+        return { status: 200, body: { success: true, id: "fc-slow" } };
+      }
+      if (now + (req.timeoutMs ?? 0) > deadline) {
+        late.push(`poll at ${deadline - now}ms left, timeout ${req.timeoutMs}`);
+      }
+      now += 7_000; // simulated request latency
+      return { status: 200, body: { status: "processing" } };
+    });
+    const outcome = await firecrawlAdapter.lookup(COMPANY_LI_SEED, {
+      ...context,
+      sleep: async (ms) => {
+        now += ms;
+      },
+    });
+    assert.equal(outcome.status, "timeout");
+  } finally {
+    Date.now = realNow;
+  }
+  assert.deepEqual(late, [], "no poll may start or run past the deadline");
+});

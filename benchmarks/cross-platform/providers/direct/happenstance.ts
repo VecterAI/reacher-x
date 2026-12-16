@@ -12,8 +12,10 @@ import {
   isTimeoutTransportError,
   LookupStop,
   parseRetryAfterMs,
+  remainingMs,
   requireSecret,
   sleepWithSignal,
+  timeoutWithin,
   throwIfStopped,
   type CrossPlatformAdapter,
   type LookupContext,
@@ -91,7 +93,8 @@ export const happenstanceAdapter: CrossPlatformAdapter = {
       CONTENDER_CATALOG.happenstance.displayName
     );
     const sleep = context.sleep ?? sleepWithSignal;
-    const timeoutMs = CONTENDER_CATALOG.happenstance.pollTimeoutMs;
+    // One deadline: waits and each poll are bounded by the time left.
+    const deadline = Date.now() + CONTENDER_CATALOG.happenstance.pollTimeoutMs;
     const startedAt = Date.now();
     const endpointsCalled = ["POST /v1/research"];
 
@@ -179,8 +182,9 @@ export const happenstanceAdapter: CrossPlatformAdapter = {
     const pollUrl = `${BASE_URL}/${encodeURIComponent(researchId)}`;
     endpointsCalled.push("GET /v1/research/{id}");
 
-    while (Date.now() - startedAt < timeoutMs) {
-      await sleep(3_000, context.signal);
+    while (Date.now() < deadline) {
+      await sleep(Math.min(3_000, remainingMs(deadline)), context.signal);
+      if (Date.now() >= deadline) break;
       let exchange;
       try {
         exchange = await context.transport({
@@ -188,7 +192,7 @@ export const happenstanceAdapter: CrossPlatformAdapter = {
           method: "GET",
           url: pollUrl,
           secretHeaders: { authorization: `Bearer ${apiKey}` },
-          timeoutMs: 30_000,
+          timeoutMs: timeoutWithin(deadline, 30_000),
         });
       } catch (error) {
         if (isTimeoutTransportError(error)) {

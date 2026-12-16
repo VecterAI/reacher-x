@@ -12,8 +12,10 @@ import {
   firstNonEmptyText,
   isTimeoutTransportError,
   parseRetryAfterMs,
+  remainingMs,
   requireSecret,
   sleepWithSignal,
+  timeoutWithin,
   throwIfStopped,
   type CrossPlatformAdapter,
   type LookupContext,
@@ -221,10 +223,12 @@ export const firecrawlAdapter: CrossPlatformAdapter = {
 
     const pollUrl = `${AGENT_URL}/${encodeURIComponent(jobId)}`;
     endpointsCalled.push("GET /v2/agent/{id}");
-    const timeoutMs = CONTENDER_CATALOG.firecrawl.pollTimeoutMs;
+    // One deadline: waits and each request are bounded by the time left.
+    const deadline = startedAt + CONTENDER_CATALOG.firecrawl.pollTimeoutMs;
 
-    while (Date.now() - startedAt < timeoutMs) {
-      await sleep(3_000, context.signal);
+    while (Date.now() < deadline) {
+      await sleep(Math.min(3_000, remainingMs(deadline)), context.signal);
+      if (Date.now() >= deadline) break;
       let exchange;
       try {
         exchange = await context.transport({
@@ -232,7 +236,7 @@ export const firecrawlAdapter: CrossPlatformAdapter = {
           method: "GET",
           url: pollUrl,
           secretHeaders: { authorization: `Bearer ${apiKey}` },
-          timeoutMs: 30_000,
+          timeoutMs: timeoutWithin(deadline, 30_000),
         });
       } catch (error) {
         if (isTimeoutTransportError(error)) {
