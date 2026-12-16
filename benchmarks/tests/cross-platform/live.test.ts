@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -7,7 +7,6 @@ import type { Transport } from "../../core/calls/http";
 import { BudgetStop } from "../../core/execution/spend";
 import { buildSyntheticCrossPlatformEntities } from "../../cross-platform/dryRun/synthetic";
 import { readCrossPlatformConfig } from "../../cross-platform/providers/outcome";
-import { readFile } from "node:fs/promises";
 import {
   freezeCrossPlatformDataset,
   loadFrozenDataset,
@@ -298,6 +297,72 @@ test("a stop during the started checkpoint write sends nothing and resumes clean
     providers: ["exa"],
     secrets: SYNTHETIC_SECRETS,
     transport,
+    signal: new AbortController().signal,
+    approval: APPROVAL,
+  });
+  assert.equal(resumed.executedCount, 10);
+  assert.equal(calls, 10);
+});
+
+test("a request that fails after dispatch stays ambiguous instead of retryable", async (t) => {
+  const root = await frozenSmoke(t);
+  let calls = 0;
+  // The request reaches the provider but reading the response body fails,
+  // so no exchange is recorded.
+  const bodyFails: Transport = async () => {
+    calls += 1;
+    throw new Error("response body read failed");
+  };
+  await assert.rejects(
+    () =>
+      runLiveCrossPlatformStep(root, {
+        step: "smoke",
+        providers: ["exa"],
+        secrets: SYNTHETIC_SECRETS,
+        transport: bodyFails,
+        signal: new AbortController().signal,
+        approval: APPROVAL,
+      }),
+    /response body read failed/
+  );
+  const sentBefore = calls;
+  assert.ok(sentBefore >= 1);
+  await assert.rejects(
+    () =>
+      runLiveCrossPlatformStep(root, {
+        step: "smoke",
+        providers: ["exa"],
+        secrets: SYNTHETIC_SECRETS,
+        transport: bodyFails,
+        signal: new AbortController().signal,
+        approval: APPROVAL,
+      }),
+    AmbiguousCheckpointError
+  );
+  assert.equal(calls, sentBefore);
+});
+
+test("a failure before dispatch, such as a missing key, stays retryable", async (t) => {
+  const root = await frozenSmoke(t);
+  const { EXA_API_KEY: _omitted, ...secrets } = SYNTHETIC_SECRETS;
+  await assert.rejects(() =>
+    runLiveCrossPlatformStep(root, {
+      step: "smoke",
+      providers: ["exa"],
+      secrets,
+      transport: exaTransport(() => {}),
+      signal: new AbortController().signal,
+      approval: APPROVAL,
+    })
+  );
+  let calls = 0;
+  const resumed = await runLiveCrossPlatformStep(root, {
+    step: "smoke",
+    providers: ["exa"],
+    secrets: SYNTHETIC_SECRETS,
+    transport: exaTransport(() => {
+      calls += 1;
+    }),
     signal: new AbortController().signal,
     approval: APPROVAL,
   });

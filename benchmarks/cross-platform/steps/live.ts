@@ -425,10 +425,21 @@ export async function runLiveCrossPlatformStep(
             return;
           }
 
+          // Dispatch is tracked apart from recorded exchanges: a request can
+          // reach the provider and still fail before its exchange is recorded
+          // (for example a body read error), so only an undispatched failure
+          // is safe to retry.
+          let dispatched = false;
           const recordedExchanges: Exchange[] = [];
-          const transport = recordingTransport(baseTransport, (ex) => {
-            recordedExchanges.push(ex);
-          });
+          const transport = recordingTransport(
+            (request) => {
+              dispatched = true;
+              return baseTransport(request);
+            },
+            (ex) => {
+              recordedExchanges.push(ex);
+            }
+          );
 
           const context: LookupContext = {
             transport,
@@ -495,9 +506,16 @@ export async function runLiveCrossPlatformStep(
             });
           } catch (error) {
             releaseReservation(providerId, reservedEst);
+            // A dispatched unit keeps its started checkpoint, so the next run
+            // asks for review instead of sending it again.
+            if (recordedExchanges.length > 0) {
+              await serializedWritePrivate(
+                `benchmarks/.local/cross-platform/exchanges/${unitId}.json`,
+                JSON.stringify(recordedExchanges, null, 2)
+              );
+            }
             if (error instanceof LookupStop && signal?.aborted) {
-              // Interrupted mid-flight: leave started or mark failed cleanly? Keep 'started' if requests already left.
-              if (recordedExchanges.length === 0) {
+              if (!dispatched) {
                 await serializedCheckpointWrite(unitId, {
                   unitId,
                   step: options.step,
@@ -513,7 +531,7 @@ export async function runLiveCrossPlatformStep(
               return;
             }
             failedCount += 1;
-            if (recordedExchanges.length === 0) {
+            if (!dispatched) {
               await serializedCheckpointWrite(unitId, {
                 unitId,
                 step: options.step,
@@ -528,11 +546,6 @@ export async function runLiveCrossPlatformStep(
                     : "Lookup threw error.",
                 outcome: null,
               });
-            } else {
-              await serializedWritePrivate(
-                `benchmarks/.local/cross-platform/exchanges/${unitId}.json`,
-                JSON.stringify(recordedExchanges, null, 2)
-              );
             }
             throw error;
           }
