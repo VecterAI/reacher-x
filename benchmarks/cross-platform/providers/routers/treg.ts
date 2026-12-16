@@ -268,6 +268,8 @@ export const tregAdapter: CrossPlatformAdapter = {
             asString(out.bio),
             asString(out.description),
             asString(out.summary),
+            // treg.linkedin.user.profile puts the biography in `about`.
+            asString(out.about),
             asString(out.headline)
           );
         const expArr = Array.isArray(out.experience) ? out.experience : [];
@@ -313,6 +315,8 @@ export const tregAdapter: CrossPlatformAdapter = {
         careerOrSize =
           careerOrSize ??
           firstNonEmptyText(
+            // treg.companies.enrich: a headcount or range such as "11-50".
+            asString(out.employees),
             asString(out.employee_range),
             asFiniteNumber(out.employee_count)?.toString() ?? null,
             asString(out.funding_stage)

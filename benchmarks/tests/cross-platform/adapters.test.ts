@@ -888,3 +888,45 @@ test("treg takes snippet links only from the seed's own profile, not a handle pr
     "another person's LinkedIn must not drive enrichment"
   );
 });
+
+test("treg reads catalog employees and LinkedIn about fields for depth", async () => {
+  const company = buildQueuedContext((req) =>
+    req.url.endsWith("treg.companies.enrich")
+      ? {
+          status: 200,
+          body: { output: { name: "Syn Acme", employees: "11-50" } },
+        }
+      : { status: 200, body: { output: {} } }
+  );
+  const companyRes = await tregAdapter.lookup(COMPANY_LI_SEED, company.context);
+  assert.equal(
+    (companyRes.depth as { sizeOrStage?: string | null })?.sizeOrStage,
+    "11-50"
+  );
+
+  const personLi: CrossPlatformSeed = {
+    ...PERSON_X_SEED,
+    seedType: "linkedin",
+    seedPlatform: "linkedin",
+    seedValue: "https://www.linkedin.com/in/syn-alice",
+  };
+  const person = buildQueuedContext((req) =>
+    req.url.endsWith("treg.linkedin.user.profile")
+      ? {
+          status: 200,
+          body: {
+            output: {
+              full_name: "Synthetic Alice",
+              about: "Builds streaming data systems for small teams.",
+              headline: "Founder",
+            },
+          },
+        }
+      : { status: 200, body: { output: {} } }
+  );
+  const personRes = await tregAdapter.lookup(personLi, person.context);
+  assert.equal(
+    (personRes.depth as { bio?: string | null })?.bio,
+    "Builds streaming data systems for small teams."
+  );
+});
