@@ -180,11 +180,35 @@ test("evaluate keeps failed and ambiguous checkpoints apart from not_sent", asyn
   assert.equal(exaPeople.notSentCount, people.length - 3);
   assert.equal(exaPeople.unpricedCalls, 2);
 
-  const preview = JSON.parse(
-    await readFile(join(root, evaluated.vendorPreviewPaths[0]), "utf8")
-  ) as { rows: Array<{ entityId: string; errorMessage: string | null }> };
-  assert.equal(
-    preview.rows.find((r) => r.entityId === failed.id)?.errorMessage,
-    "Missing EXA_API_KEY."
+  const previewText = await readFile(
+    join(root, evaluated.vendorPreviewPaths[0]),
+    "utf8"
   );
+  const preview = JSON.parse(previewText) as {
+    rows: Array<{
+      entityId: string;
+      seedValue: string | null;
+      errorMessage: string | null;
+      platformChecks: unknown[];
+    }>;
+  };
+  // Only units the provider may have received appear in its preview.
+  assert.deepEqual(
+    preview.rows.map((r) => r.entityId).sort(),
+    [completed.id, failed.id, started.id].sort()
+  );
+  const failedRow = preview.rows.find((r) => r.entityId === failed.id)!;
+  assert.equal(failedRow.errorMessage, "Missing EXA_API_KEY.");
+  assert.equal(failedRow.seedValue, null);
+  assert.deepEqual(failedRow.platformChecks, []);
+  assert.equal(
+    preview.rows.find((r) => r.entityId === completed.id)?.seedValue,
+    completed.seedValue
+  );
+  for (const unsent of [interrupted, ...people.slice(4)]) {
+    assert.ok(!previewText.includes(unsent.seedValue));
+    for (const url of Object.values(unsent.groundTruth)) {
+      assert.ok(!previewText.includes(url), `leaked truth ${url}`);
+    }
+  }
 });

@@ -12,7 +12,8 @@ export type VendorPreviewRow = Readonly<{
   kind: CrossPlatformEntity["kind"];
   tier: CrossPlatformEntity["tier"];
   seedType: CrossPlatformEntity["seedType"];
-  seedValue: string;
+  /** Null when the provider may never have received this seed. */
+  seedValue: string | null;
   status: GradedEntityResult["status"];
   endpointsCalled: readonly string[];
   servedBy: string | null;
@@ -49,6 +50,8 @@ export type VendorPreviewFile = Readonly<{
 /**
  * Writes isolated per-contender diagnostics exclusively to git-ignored
  * benchmarks/.local/cross-platform/vendor-preview/ so each provider sees only its own calls.
+ * Unsent units are left out. Failed or ambiguous units keep their status and
+ * reason but drop the seed and ground truth, since dispatch is not confirmed.
  */
 export async function writeCrossPlatformVendorPreviews(
   repositoryRoot: string,
@@ -60,6 +63,8 @@ export async function writeCrossPlatformVendorPreviews(
   const grouped = new Map<ProviderId, VendorPreviewRow[]>();
 
   for (const item of entries) {
+    if (item.grade.notSent) continue;
+    const dispatched = item.outcome !== null;
     const seed = toSeedInput(item.entity);
     const list = grouped.get(item.contenderId) ?? [];
     list.push({
@@ -67,7 +72,7 @@ export async function writeCrossPlatformVendorPreviews(
       kind: item.entity.kind,
       tier: item.entity.tier,
       seedType: item.entity.seedType,
-      seedValue: seed.seedValue,
+      seedValue: dispatched ? seed.seedValue : null,
       status: item.grade.status,
       endpointsCalled: item.outcome?.endpointsCalled ?? [],
       servedBy: item.outcome?.servedBy ?? null,
@@ -81,7 +86,7 @@ export async function writeCrossPlatformVendorPreviews(
       durationMs: item.grade.durationMs,
       credits: item.grade.credits,
       costUsd: item.grade.costUsd,
-      platformChecks: item.grade.platformChecks,
+      platformChecks: dispatched ? item.grade.platformChecks : [],
       errorMessage: item.outcome?.errorMessage ?? item.reason ?? null,
     });
     grouped.set(item.contenderId, list);
