@@ -346,11 +346,13 @@ export const monidAdapter: CrossPlatformAdapter = {
       rawOutput: unknown,
       extraUrls: readonly string[] = []
     ) => {
-      // Unwrap common array wrappers like Orbit results[0] or data.profile.
+      // Unwrap common array wrappers like Orbit results[0], crawl4ai rows[0] or
+      // data.profile.
       let rec = asRecord(rawOutput);
       if (rec) {
         const list =
           (Array.isArray(rec.results) ? rec.results : null) ??
+          (Array.isArray(rec.rows) ? rec.rows : null) ??
           (Array.isArray(rec.profiles) ? rec.profiles : null) ??
           (Array.isArray(rec.candidates) ? rec.candidates : null);
         if (list && list.length > 0) {

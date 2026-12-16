@@ -1157,3 +1157,40 @@ test("follow-up requests never send a rejected profile claim as their subject", 
   assert.equal(enrichBodies.length, 1);
   assert.deepEqual(enrichBodies[0], { email: emailSeed.seedValue });
 });
+
+test("monid reads crawl4ai X profiles from output.rows", async () => {
+  clearMonidPreflightCache();
+  const { context } = buildQueuedContext((req) => {
+    if (req.url.endsWith("/discover") || req.url.endsWith("/inspect")) {
+      return { status: 200, body: {} };
+    }
+    const b = req.body as { provider: string };
+    return {
+      status: 200,
+      body: {
+        status: "COMPLETED",
+        billing: { reportedCost: { value: 1000, unit: "MICRO_DOLLAR" } },
+        output:
+          b.provider === "crawl4ai"
+            ? {
+                rows: [
+                  {
+                    name: "Syn Acme",
+                    website: "https://synacme.example.invalid",
+                  },
+                ],
+              }
+            : {},
+      },
+    };
+  });
+  const companyXSeed: CrossPlatformSeed = {
+    ...COMPANY_LI_SEED,
+    seedType: "x",
+    seedPlatform: "x",
+    seedValue: "https://x.com/synacme",
+  };
+  const outcome = await monidAdapter.lookup(companyXSeed, context);
+  assert.equal(outcome.profiles.website, "https://synacme.example.invalid");
+  clearMonidPreflightCache();
+});
