@@ -223,8 +223,10 @@ export const parallelAdapter: CrossPlatformAdapter = {
         });
       } catch (error) {
         if (isTimeoutTransportError(error)) {
+          // The run already completed, so its cost is incurred.
           return errorOutcome("timeout", "Parallel result fetch timed out.", {
             durationMs: Date.now() - startedAt,
+            costUsd: runCostUsd,
             endpointsCalled,
           });
         }

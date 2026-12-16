@@ -989,3 +989,23 @@ test("sixtyfour keeps reported Treg charges, including zero and on timeouts", as
   assert.equal(deadlineRes.status, "timeout");
   assert.equal(deadlineRes.costUsd, 0.3);
 });
+
+test("parallel keeps the completed run's cost when the result fetch times out", async () => {
+  const { context } = buildQueuedContext(
+    (req) => {
+      if (req.url.endsWith("/runs")) {
+        return { status: 200, body: { run_id: "pr-late" } };
+      }
+      if (req.url.endsWith("/result")) {
+        throw Object.assign(new Error("The operation timed out."), {
+          name: "TimeoutError",
+        });
+      }
+      return { status: 200, body: { status: "completed", is_active: false } };
+    },
+    { CROSS_PARALLEL_PROCESSOR: "base" }
+  );
+  const outcome = await parallelAdapter.lookup(PERSON_X_SEED, context);
+  assert.equal(outcome.status, "timeout");
+  assert.equal(outcome.costUsd, 0.01);
+});
