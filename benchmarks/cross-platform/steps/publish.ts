@@ -62,6 +62,12 @@ export async function publishCrossPlatformResults(
       evaluatedAt: options.generatedAt,
     }));
 
+  if (evaluation.step !== options.step) {
+    throw new Error(
+      `Evaluation is for step=${evaluation.step}, cannot publish step=${options.step}.`
+    );
+  }
+
   const runId = options.runId ?? evaluation.runId;
   const outputRel = options.outputDir ?? DEFAULT_PUBLIC_RESULTS_REL;
   const targetDir = assertSafePublicDir(repositoryRoot, outputRel);

@@ -10,6 +10,7 @@ import {
   type PublicCrossPlatformReport,
 } from "../../cross-platform/analysis/report";
 import { runCrossPlatformDryRun } from "../../cross-platform/dryRun/dryRun";
+import { publishCrossPlatformResults } from "../../cross-platform/steps/publish";
 
 test("dryRun completes offline end-to-end and outputs track-separated PII-safe report", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "reacherx-xp-dryrun-"));
@@ -93,4 +94,48 @@ test("overview chart shows executed/eligible units and marks partial rows", asyn
     .split("\n")
     .find((line) => /^\s+treg\s/.test(line) && line.includes("/hit"));
   assert.ok(treg?.includes("7/7") && !treg.includes("partial"), treg);
+});
+
+test("report metadata must agree on step, runId, and synthetic flag", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "reacherx-xp-meta-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const { report } = await runCrossPlatformDryRun(root, "2026-12-15T00:00:00Z");
+  const live: PublicCrossPlatformReport = {
+    ...report,
+    runId: "run-smoke",
+    isSynthetic: false,
+  };
+  assert.doesNotThrow(() => assertCrossPlatformReportSafe(live));
+  assert.throws(
+    () => assertCrossPlatformReportSafe({ ...live, step: "main" }),
+    /does not match step=main/
+  );
+  assert.throws(
+    () => assertCrossPlatformReportSafe({ ...live, isSynthetic: true }),
+    /cannot be marked synthetic/
+  );
+  assert.throws(
+    () => assertCrossPlatformReportSafe({ ...report, isSynthetic: false }),
+    /must be marked synthetic/
+  );
+
+  const evaluation = {
+    step: "smoke" as const,
+    runId: "run-smoke",
+    datasetDigest: report.datasetDigest,
+    evaluatedAt: report.generatedAt,
+    gradedResults: [],
+    summary: { person: report.peopleTrack, company: report.companyTrack },
+    vendorPreviewPaths: [],
+  };
+  await assert.rejects(
+    () => publishCrossPlatformResults(root, { step: "main", evaluation }),
+    /cannot publish step=main/
+  );
+  const published = await publishCrossPlatformResults(root, {
+    step: "smoke",
+    evaluation,
+  });
+  assert.equal(published.report.runId, "run-smoke");
 });

@@ -139,11 +139,32 @@ const APPROVED_DISPLAY_SET = new Set<string>(
   PROVIDER_IDS.map((id) => CONTENDER_CATALOG[id].displayName)
 );
 
+/** A live report is run-<step> and never synthetic; dry-run is always synthetic. */
+function assertReportIdentityConsistent(
+  report: PublicCrossPlatformReport
+): void {
+  if (report.runId === "dry-run") {
+    if (!report.isSynthetic) {
+      throw new Error("Report runId=dry-run must be marked synthetic.");
+    }
+    return;
+  }
+  if (report.isSynthetic) {
+    throw new Error(`Live report ${report.runId} cannot be marked synthetic.`);
+  }
+  if (report.runId !== `run-${report.step}`) {
+    throw new Error(
+      `Report runId=${report.runId} does not match step=${report.step}.`
+    );
+  }
+}
+
 /** Ensures the aggregate report holds strictly aggregate numbers and approved labels only. */
 export function assertCrossPlatformReportSafe(
   report: PublicCrossPlatformReport
 ): void {
   publicCrossPlatformReportSchema.parse(report);
+  assertReportIdentityConsistent(report);
   const findings = personalDataFindings(report);
   const textViolations: string[] = [];
 
