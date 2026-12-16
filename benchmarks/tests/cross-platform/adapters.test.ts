@@ -930,3 +930,14 @@ test("treg reads catalog employees and LinkedIn about fields for depth", async (
     "Builds streaming data systems for small teams."
   );
 });
+
+test("sixtyfour rejects a failed start even when its body looks pending", async () => {
+  const { context, requests } = buildQueuedContext(() => ({
+    status: 503,
+    body: { status: "pending", task_id: "job-err" },
+  }));
+  const outcome = await sixtyfourAdapter.lookup(PERSON_X_SEED, context);
+  assert.equal(outcome.status, "error");
+  assert.equal(outcome.httpStatus, 503);
+  assert.ok(!requests.some((r) => r.url.includes("job-status")));
+});

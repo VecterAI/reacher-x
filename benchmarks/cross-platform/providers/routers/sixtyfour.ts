@@ -181,6 +181,22 @@ export const sixtyfourAdapter: CrossPlatformAdapter = {
       });
     }
 
+    // An error response can carry fields shaped like a pending job; reject it
+    // before deciding to poll.
+    if (startStatus < 200 || startStatus >= 300 || !startBody) {
+      return errorOutcome(
+        "error",
+        asString(startBody?.error ?? startBody?.message) ??
+          `Sixtyfour returned HTTP ${startStatus}.`,
+        {
+          durationMs: Date.now() - startedAt,
+          costUsd: totalCostMicro > 0 ? totalCostMicro / 1_000_000 : null,
+          endpointsCalled,
+          httpStatus: startStatus,
+        }
+      );
+    }
+
     let finalBody: Record<string, unknown> | null = startBody;
     let finalHttpStatus = startStatus;
     const tregMeta = asRecord(startBody?._treg);
@@ -191,7 +207,7 @@ export const sixtyfourAdapter: CrossPlatformAdapter = {
       asString(startBody?.status) === "queued" ||
       asString(startBody?.status) === "running";
 
-    if (isPending && startBody) {
+    if (isPending) {
       const taskId = asString(startBody.task_id ?? startBody.job_id);
       if (!taskId) {
         return errorOutcome(
@@ -297,18 +313,6 @@ export const sixtyfourAdapter: CrossPlatformAdapter = {
           endpointsCalled,
         });
       }
-    } else if (startStatus < 200 || startStatus >= 300 || !startBody) {
-      return errorOutcome(
-        "error",
-        asString(startBody?.error ?? startBody?.message) ??
-          `Sixtyfour returned HTTP ${startStatus}.`,
-        {
-          durationMs: Date.now() - startedAt,
-          costUsd: totalCostMicro > 0 ? totalCostMicro / 1_000_000 : null,
-          endpointsCalled,
-          httpStatus: startStatus,
-        }
-      );
     }
 
     if (!finalBody) {
