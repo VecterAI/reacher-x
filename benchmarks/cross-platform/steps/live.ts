@@ -343,6 +343,10 @@ export async function runLiveCrossPlatformStep(
     };
 
     let budgetStopError: BudgetStop | null = null;
+    // The first unexpected failure stops every queue; units already sent drain.
+    let fatalFailure: { error: unknown } | null = null;
+    const stopRequested = () =>
+      Boolean(signal?.aborted || budgetStopError || fatalFailure);
 
     const runProviderQueue = async (providerId: ProviderId) => {
       const concurrency = CONTENDER_CATALOG[providerId].maxConcurrency;
@@ -353,9 +357,9 @@ export async function runLiveCrossPlatformStep(
       });
 
       let cursor = 0;
-      const worker = async () => {
+      const workUnits = async () => {
         while (cursor < entities.length) {
-          if (signal?.aborted || budgetStopError) return;
+          if (stopRequested()) return;
           const entity = entities[cursor];
           cursor += 1;
           const unitId = makeUnitId(options.step, providerId, entity.id);
@@ -514,6 +518,13 @@ export async function runLiveCrossPlatformStep(
           }
         }
       };
+      const worker = async () => {
+        try {
+          await workUnits();
+        } catch (error) {
+          fatalFailure ??= { error };
+        }
+      };
 
       await Promise.all(
         Array.from(
@@ -524,6 +535,7 @@ export async function runLiveCrossPlatformStep(
     };
 
     await Promise.all(selectedProviders.map((id) => runProviderQueue(id)));
+    if (fatalFailure) throw (fatalFailure as { error: unknown }).error;
     if (budgetStopError) throw budgetStopError;
 
     return {

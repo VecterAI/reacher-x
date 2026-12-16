@@ -220,3 +220,30 @@ test("unsupported units are classified before the spend guard runs", async (t) =
   assert.equal(summary.reusedCount, people.length);
   assert.equal(summary.notSentCount, companies.length);
 });
+
+test("a fatal failure in one queue stops sibling queues before the run returns", async (t) => {
+  const root = await frozenSmoke(t);
+  const { HAPPENSTANCE_API_KEY: _omitted, ...secrets } = SYNTHETIC_SECRETS;
+  let calls = 0;
+  const slowExa = exaTransport(() => {
+    calls += 1;
+  });
+  await assert.rejects(
+    () =>
+      runLiveCrossPlatformStep(root, {
+        step: "smoke",
+        providers: ["happenstance", "exa"],
+        secrets,
+        transport: async (req) => {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          return slowExa(req);
+        },
+        approval: APPROVAL,
+      }),
+    /HAPPENSTANCE_API_KEY|Happenstance/
+  );
+  const atReturn = calls;
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(calls, atReturn, "no request may start after the run returns");
+  assert.ok(calls < 10, `exa kept sending after the failure (${calls})`);
+});
