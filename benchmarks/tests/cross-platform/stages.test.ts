@@ -182,7 +182,15 @@ test("buildCrossPlatformPlan checks free balances and surfaces shortfall warning
         latencyMs: 1,
       };
     }
-    if (req.url.includes("treg.to/balance")) {
+    if (req.url === "https://treg.to/orgs") {
+      return {
+        step: req.step,
+        request: { method: "GET", url: req.url },
+        response: { status: 200, body: [{ org_id: 41 }], headers: {} },
+        latencyMs: 1,
+      };
+    }
+    if (req.url === "https://treg.to/orgs/41/balance") {
       return {
         step: req.step,
         request: { method: "GET", url: req.url },
@@ -248,6 +256,12 @@ test("buildCrossPlatformPlan checks free balances and surfaces shortfall warning
   const hsLine = plan.contenders.find((c) => c.contenderId === "happenstance")!;
   assert.equal(hsLine.sufficient, false);
   assert.ok(plan.warnings.some((w) => w.includes("Insufficient Happenstance")));
+  const balance = (key: string) =>
+    plan.balances.find((b) => b.accountKey === key)!;
+  assert.equal(balance("treg").status, "ok");
+  assert.equal(balance("treg").available, 400);
+  assert.equal(balance("monid").status, "ok");
+  assert.equal(balance("monid").available, 801);
 });
 
 test("live runner enforces spend approval, checkpoints, budget cap, evaluate, and public publish guard", async (t) => {
