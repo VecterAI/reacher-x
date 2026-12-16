@@ -1,10 +1,15 @@
 import { resolveBenchmarkRoot } from "../core/setup/env";
 import { runCrossPlatformDryRun } from "./dryRun/dryRun";
+import { readCrossPlatformConfig } from "./providers/outcome";
 import { freezeCrossPlatformDataset, type FreezeStep } from "./setup/freeze";
 import { PROVIDER_IDS, type ProviderId } from "./setup/schema";
 import { evaluateCrossPlatformStep } from "./steps/evaluate";
 import { runLiveCrossPlatformStep } from "./steps/live";
-import { buildCrossPlatformPlan, formatCrossPlatformPlan } from "./steps/plan";
+import {
+  buildCrossPlatformPlan,
+  formatCrossPlatformPlan,
+  unitCostBound,
+} from "./steps/plan";
 import { publishCrossPlatformResults } from "./steps/publish";
 
 type ParsedArgs = Readonly<{
@@ -156,6 +161,15 @@ async function main(): Promise<void> {
   if (flags.has("live")) {
     const step = parseStepValue(values.get("live"), "smoke");
     const approvalFilePath = values.get("approve");
+    const config = readCrossPlatformConfig(process.env);
+    const estimated = (providers ?? PROVIDER_IDS).filter(
+      (id) => unitCostBound(id, config, "person").basis === "estimate"
+    );
+    if (estimated.length > 0) {
+      console.log(
+        `Note: spend caps for ${estimated.join(", ")} are checked against per-unit estimates, not provider-enforced limits, so a unit can cost more than it reserved.`
+      );
+    }
     const summary = await runLiveCrossPlatformStep(root, {
       step,
       approvalFilePath,
