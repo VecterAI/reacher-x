@@ -61,8 +61,10 @@ export async function writeCrossPlatformVendorPreviews(
 ): Promise<readonly string[]> {
   const store = new FileCheckpointStore(repositoryRoot, "cross-platform");
   const grouped = new Map<ProviderId, VendorPreviewRow[]>();
+  const evaluated = new Set<ProviderId>();
 
   for (const item of entries) {
+    evaluated.add(item.contenderId);
     if (item.grade.notSent) continue;
     const dispatched = item.outcome !== null;
     const seed = toSeedInput(item.entity);
@@ -94,7 +96,14 @@ export async function writeCrossPlatformVendorPreviews(
 
   const paths: string[] = [];
   await store.withLock(async () => {
-    for (const [contenderId, rows] of grouped.entries()) {
+    for (const contenderId of evaluated) {
+      const rows = grouped.get(contenderId) ?? [];
+      const relPath = `benchmarks/.local/cross-platform/vendor-preview/${runId}-${contenderId}.json`;
+      // A contender with nothing sent gets no preview. An older file at the
+      // same path is emptied so it cannot be shared by mistake.
+      if (rows.length === 0 && (await store.readPrivate(relPath)) === null) {
+        continue;
+      }
       const preview: VendorPreviewFile = {
         contenderId,
         runId,
@@ -102,9 +111,8 @@ export async function writeCrossPlatformVendorPreviews(
         expiresAfterDays: 3,
         rows,
       };
-      const relPath = `benchmarks/.local/cross-platform/vendor-preview/${runId}-${contenderId}.json`;
       await store.writePrivate(relPath, JSON.stringify(preview, null, 2));
-      paths.push(relPath);
+      if (rows.length > 0) paths.push(relPath);
     }
   });
   return paths;

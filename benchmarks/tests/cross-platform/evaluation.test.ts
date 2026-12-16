@@ -16,6 +16,7 @@ import type {
   LookupOutcome,
 } from "../../cross-platform/setup/schema";
 import { gradeEntityOutcome } from "../../cross-platform/validation/grade";
+import { writeCrossPlatformVendorPreviews } from "../../cross-platform/analysis/preview";
 
 function syntheticEntity(id: string): CrossPlatformEntity {
   const entity = buildSyntheticCrossPlatformEntities().find((e) => e.id === id);
@@ -385,4 +386,36 @@ test("resolveCheckpointState treats a unit stopped before its request as not sen
     resolveCheckpointState({ ...base, reason: "Missing EXA_API_KEY." }).kind,
     "failed"
   );
+});
+
+test("a contender with nothing sent leaves no readable old preview behind", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "reacherx-xp-preview-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const entity = syntheticEntity("syn-person-x-1");
+  const relPath =
+    "benchmarks/.local/cross-platform/vendor-preview/run-smoke-exa.json";
+
+  const sentOutcome = foundOutcome({ linkedin: entity.groundTruth.linkedin });
+  const sent = await writeCrossPlatformVendorPreviews(root, "run-smoke", [
+    {
+      contenderId: "exa",
+      entity,
+      outcome: sentOutcome,
+      grade: gradeEntityOutcome(entity, "exa", sentOutcome),
+    },
+  ]);
+  assert.deepEqual(sent, [relPath]);
+
+  const unsent = await writeCrossPlatformVendorPreviews(root, "run-smoke", [
+    {
+      contenderId: "exa",
+      entity,
+      outcome: null,
+      grade: gradeEntityOutcome(entity, "exa", null, { notSent: true }),
+    },
+  ]);
+  assert.deepEqual(unsent, []);
+  const saved = JSON.parse(await readFile(join(root, relPath), "utf8"));
+  assert.deepEqual(saved.rows, []);
+  assert.equal(JSON.stringify(saved).includes(entity.seedValue), false);
 });
