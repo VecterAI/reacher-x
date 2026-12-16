@@ -7,6 +7,7 @@ import type { Transport } from "../../core/calls/http";
 import { BudgetStop } from "../../core/execution/spend";
 import { buildSyntheticCrossPlatformEntities } from "../../cross-platform/dryRun/synthetic";
 import { readCrossPlatformConfig } from "../../cross-platform/providers/outcome";
+import { readFile } from "node:fs/promises";
 import {
   freezeCrossPlatformDataset,
   loadFrozenDataset,
@@ -246,4 +247,60 @@ test("a fatal failure in one queue stops sibling queues before the run returns",
   await new Promise((resolve) => setTimeout(resolve, 200));
   assert.equal(calls, atReturn, "no request may start after the run returns");
   assert.ok(calls < 10, `exa kept sending after the failure (${calls})`);
+});
+
+test("a stop during the started checkpoint write sends nothing and resumes cleanly", async (t) => {
+  const root = await frozenSmoke(t);
+  // Reports a stop from the second read on: the first worker passes its loop
+  // check, the others stop at theirs, and the first sees the stop only after
+  // writing its started checkpoint.
+  let reads = 0;
+  const controller = new AbortController();
+  const signal = new Proxy(controller.signal, {
+    get(target, prop) {
+      if (prop === "aborted") {
+        reads += 1;
+        return reads > 1;
+      }
+      const value = Reflect.get(target, prop, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  let calls = 0;
+  const transport = exaTransport(() => {
+    calls += 1;
+  });
+  const stopped = await runLiveCrossPlatformStep(root, {
+    step: "smoke",
+    providers: ["exa"],
+    secrets: SYNTHETIC_SECRETS,
+    transport,
+    signal,
+    approval: APPROVAL,
+  });
+  assert.equal(calls, 0);
+  assert.equal(stopped.interrupted, true);
+  const entityId = await firstEntityId(root);
+  const saved = JSON.parse(
+    await readFile(
+      join(
+        root,
+        `benchmarks/.local/cross-platform/checkpoints/${makeUnitId("smoke", "exa", entityId)}.json`
+      ),
+      "utf8"
+    )
+  );
+  assert.equal(saved.status, "failed");
+
+  // An ordinary resume (no ambiguity override) sends every unit once.
+  const resumed = await runLiveCrossPlatformStep(root, {
+    step: "smoke",
+    providers: ["exa"],
+    secrets: SYNTHETIC_SECRETS,
+    transport,
+    signal: new AbortController().signal,
+    approval: APPROVAL,
+  });
+  assert.equal(resumed.executedCount, 10);
+  assert.equal(calls, 10);
 });

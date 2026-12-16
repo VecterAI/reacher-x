@@ -405,6 +405,26 @@ export async function runLiveCrossPlatformStep(
             outcome: null,
           });
 
+          // A stop can arrive while the started checkpoint is being written.
+          // Nothing has been sent yet, so free the reservation and leave a
+          // state an ordinary resume retries. A budget stop only ends
+          // admission; this unit was already admitted within budget.
+          if (signal?.aborted || fatalFailure) {
+            releaseReservation(providerId, reservedEst);
+            await serializedCheckpointWrite(unitId, {
+              unitId,
+              step: options.step,
+              providerId,
+              entityId: entity.id,
+              status: "failed",
+              startedAt,
+              updatedAt: new Date().toISOString(),
+              reason: "Stopped before sending request.",
+              outcome: null,
+            });
+            return;
+          }
+
           const recordedExchanges: Exchange[] = [];
           const transport = recordingTransport(baseTransport, (ex) => {
             recordedExchanges.push(ex);
