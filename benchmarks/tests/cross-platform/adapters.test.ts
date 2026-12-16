@@ -180,26 +180,28 @@ test("happenstance polls to COMPLETED, rejects company track, and handles FAILED
   assert.equal(ambigRes.credits, 0);
 });
 
-test("sixtyfour polls async 202 jobs via sixtyfour/job-status and sums treg cost", async () => {
+test("sixtyfour polls Treg tasks by call id, including a 200 RUNNING start, and sums treg cost", async () => {
   let polls = 0;
   const { context, requests, recorded } = buildQueuedContext((req) => {
     if (req.url.endsWith("sixtyfour.people.intelligence.start")) {
+      // Treg answers the start with 200, the job in capitals, and the call
+      // id it polls by in a header.
       return {
-        status: 202,
-        body: {
-          task_id: "job-sf-1",
-          _treg: { outcome: "pending" },
+        status: 200,
+        headers: {
+          "x-treg-call-id": "call-sf-1",
+          "x-treg-cost-micro": "300000",
         },
+        body: { task_id: "job-sf-1", status: "RUNNING" },
       };
     }
-    if (req.url.includes("sixtyfour/job-status/job-sf-1")) {
+    if (req.url === "https://treg.to/tasks/call-sf-1") {
       polls += 1;
       if (polls === 1) {
-        return { status: 200, body: { status: "running" } };
+        return { status: 200, body: { status: "RUNNING" } };
       }
       return {
         status: 200,
-        headers: { "x-treg-cost-micro": "300000" },
         body: {
           status: "completed",
           charge_credits: 1,
@@ -229,9 +231,7 @@ test("sixtyfour polls async 202 jobs via sixtyfour/job-status and sums treg cost
     "https://www.linkedin.com/in/syn-alice"
   );
   assert.equal(outcome.profiles.website, "https://synalice.example.invalid");
-  assert.ok(
-    requests.some((r) => r.url.includes("sixtyfour/job-status/job-sf-1"))
-  );
+  assert.ok(requests.some((r) => r.url === "https://treg.to/tasks/call-sf-1"));
   assertNoSecretsLeaked(recorded);
 });
 

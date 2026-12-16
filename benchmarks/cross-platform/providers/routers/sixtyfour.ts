@@ -26,7 +26,20 @@ const PEOPLE_START_URL =
   "https://treg.to/call/sixtyfour.people.intelligence.start";
 const COMPANIES_START_URL =
   "https://treg.to/call/sixtyfour.companies.intelligence.start";
+// Treg polls an async call by its call id (GET /tasks/{call_id}, free on
+// treg's key). The job-status route is kept only for a start with no call id.
+const TASK_POLL_PREFIX = "https://treg.to/tasks/";
 const JOB_STATUS_PREFIX = "https://treg.to/call/sixtyfour/job-status/";
+// Job states that mean "still working", matched case-insensitively; Sixtyfour
+// reports them in capitals (e.g. RUNNING) through Treg.
+const PENDING_JOB_STATES = new Set([
+  "pending",
+  "queued",
+  "running",
+  "processing",
+  "in_progress",
+  "continued_as_new",
+]);
 
 function readTregCostMicro(
   headers: Readonly<Record<string, string>>,
@@ -212,14 +225,15 @@ export const sixtyfourAdapter: CrossPlatformAdapter = {
     const tregMeta = asRecord(startBody?._treg);
     const isPending =
       startStatus === 202 ||
-      asString(tregMeta?.outcome) === "pending" ||
-      asString(startBody?.status) === "pending" ||
-      asString(startBody?.status) === "queued" ||
-      asString(startBody?.status) === "running";
+      asString(tregMeta?.outcome)?.toLowerCase() === "pending" ||
+      PENDING_JOB_STATES.has(asString(startBody?.status)?.toLowerCase() ?? "");
 
     if (isPending) {
+      const callId =
+        asString(startExchange.response.headers["x-treg-call-id"]) ??
+        asString(startBody.call_id);
       const taskId = asString(startBody.task_id ?? startBody.job_id);
-      if (!taskId) {
+      if (!callId && !taskId) {
         return errorOutcome(
           "error",
           "Sixtyfour returned pending status without task_id.",
@@ -233,7 +247,9 @@ export const sixtyfourAdapter: CrossPlatformAdapter = {
       }
 
       endpointsCalled.push("GET sixtyfour.jobs.get");
-      const pollUrl = `${JOB_STATUS_PREFIX}${encodeURIComponent(taskId)}`;
+      const pollUrl = callId
+        ? `${TASK_POLL_PREFIX}${encodeURIComponent(callId)}`
+        : `${JOB_STATUS_PREFIX}${encodeURIComponent(taskId ?? "")}`;
       // One deadline from the start request: waits and each poll are bounded
       // by the time left.
       const deadline = startedAt + CONTENDER_CATALOG.sixtyfour.pollTimeoutMs;
@@ -294,16 +310,7 @@ export const sixtyfourAdapter: CrossPlatformAdapter = {
         }
 
         const jobStatus = asString(pollBody.status)?.toLowerCase() ?? "";
-        if (
-          jobStatus === "pending" ||
-          jobStatus === "queued" ||
-          jobStatus === "running" ||
-          jobStatus === "processing" ||
-          jobStatus === "in_progress" ||
-          jobStatus === "continued_as_new"
-        ) {
-          continue;
-        }
+        if (PENDING_JOB_STATES.has(jobStatus)) continue;
 
         finalBody = pollBody;
         finalHttpStatus = pollStatus;
