@@ -295,12 +295,15 @@ test("context uses social_urls on people/enrich and falls back to web/answers js
     () => ({ status: 500, body: { error: "MISS" } }),
     { CROSS_CONTEXT_STRATEGY: "answers" }
   );
-  const miss500 = await contextAdapter.lookup(
+  const failed500 = await contextAdapter.lookup(
     COMPANY_LI_SEED,
     answers500.context
   );
-  assert.equal(miss500.status, "not_found");
-  assert.equal(miss500.costUsd, 0);
+  assert.equal(failed500.status, "error");
+  assert.equal(failed500.httpStatus, 500);
+  assert.equal(failed500.credits, 0);
+  assert.equal(failed500.costUsd, 0);
+  assert.match(failed500.errorMessage ?? "", /HTTP 500: MISS/);
 });
 
 test("exa deep search enforces 10-property outputSchema and records costDollars", async () => {

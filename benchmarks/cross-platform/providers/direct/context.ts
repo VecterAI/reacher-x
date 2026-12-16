@@ -315,25 +315,25 @@ export const contextAdapter: CrossPlatformAdapter = {
           }
         );
       }
+      const body = asRecord(exchange.response.body);
       if (status === 500) {
-        // Context.dev documents HTTP 500 on web/answers as an unbilled miss.
-        return {
-          status: "not_found",
-          discoveredName: null,
-          profiles: {},
-          rawUrlsFound: [],
-          depth: null,
-          durationMs: Date.now() - startedAt,
-          credits: 0,
-          costUsd: 0,
-          servedBy: null,
-          endpointsCalled,
-          httpStatus: status,
-          errorMessage: null,
-        };
+        // Context.dev documents 500 INTERNAL_ERROR for upstream failures, so
+        // an outage must not read as a run of completed misses. It is not
+        // billed.
+        const detail = asString(body?.message) ?? asString(body?.error);
+        return errorOutcome(
+          "error",
+          `Context.dev answers returned HTTP 500${detail ? `: ${detail}` : "."}`,
+          {
+            durationMs: Date.now() - startedAt,
+            credits: 0,
+            costUsd: 0,
+            endpointsCalled,
+            httpStatus: status,
+          }
+        );
       }
 
-      const body = asRecord(exchange.response.body);
       if (status < 200 || status >= 300 || !body) {
         return errorOutcome(
           "error",
