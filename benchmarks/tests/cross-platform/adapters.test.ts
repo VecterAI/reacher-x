@@ -712,3 +712,42 @@ test("cancellation stops follow-up paid requests and reaches the runner as Looku
     "no further Monid runs after cancellation"
   );
 });
+
+test("monid preflight failures become lookup outcomes and are not cached", async () => {
+  clearMonidPreflightCache();
+  let discoverCalls = 0;
+  let discoverStatus = 503;
+  const flaky = buildQueuedContext((req) => {
+    if (req.url.endsWith("/discover")) {
+      discoverCalls += 1;
+      return { status: discoverStatus, body: { error: "unavailable" } };
+    }
+    if (req.url.endsWith("/inspect")) return { status: 200, body: {} };
+    return {
+      status: 200,
+      body: { status: "COMPLETED", output: { name: "Synthetic Alice" } },
+    };
+  });
+  const failed = await monidAdapter.lookup(PERSON_X_SEED, flaky.context);
+  assert.equal(failed.status, "error");
+  assert.match(failed.errorMessage ?? "", /monid\.discover returned HTTP 503/);
+  assert.equal(
+    flaky.requests.filter((r) => r.url.endsWith("/v1/run")).length,
+    0
+  );
+
+  discoverStatus = 200;
+  const recovered = await monidAdapter.lookup(PERSON_X_SEED, flaky.context);
+  assert.equal(recovered.status, "found");
+  assert.equal(discoverCalls, 2, "a failed preflight must be retried");
+
+  clearMonidPreflightCache();
+  const timedOut = buildQueuedContext(() => {
+    throw Object.assign(new Error("The operation timed out."), {
+      name: "TimeoutError",
+    });
+  });
+  const timeoutRes = await monidAdapter.lookup(PERSON_X_SEED, timedOut.context);
+  assert.equal(timeoutRes.status, "timeout");
+  clearMonidPreflightCache();
+});

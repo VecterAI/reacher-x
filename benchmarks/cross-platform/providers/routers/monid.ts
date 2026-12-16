@@ -51,6 +51,29 @@ export function clearMonidPreflightCache(): void {
   preflightPromises.clear();
 }
 
+const PREFLIGHT_REQUESTS = [
+  {
+    step: "monid.discover",
+    url: MONID_DISCOVER_URL,
+    body: { query: "people and company profile enrichment", limit: 10 },
+  },
+  {
+    step: "monid.inspect.orbit",
+    url: MONID_INSPECT_URL,
+    body: { provider: "orbit", endpoint: "/v3/search" },
+  },
+  {
+    step: "monid.inspect.datalegion",
+    url: MONID_INSPECT_URL,
+    body: { provider: "datalegion", endpoint: "/company/enrich/base" },
+  },
+] as const;
+
+/**
+ * Discover and Inspect once per key. The result is cached only when all three
+ * requests return 2xx; a failure rejects and evicts the entry, so the next
+ * lookup retries.
+ */
 async function ensureMonidPreflight(
   apiKey: string,
   context: LookupContext
@@ -58,33 +81,22 @@ async function ensureMonidPreflight(
   let pending = preflightPromises.get(apiKey);
   if (!pending) {
     pending = (async () => {
-      await context.transport({
-        step: "monid.discover",
-        method: "POST",
-        url: MONID_DISCOVER_URL,
-        headers: { "content-type": "application/json" },
-        secretHeaders: { authorization: `Bearer ${apiKey}` },
-        body: { query: "people and company profile enrichment", limit: 10 },
-        timeoutMs: 20_000,
-      });
-      await context.transport({
-        step: "monid.inspect.orbit",
-        method: "POST",
-        url: MONID_INSPECT_URL,
-        headers: { "content-type": "application/json" },
-        secretHeaders: { authorization: `Bearer ${apiKey}` },
-        body: { provider: "orbit", endpoint: "/v3/search" },
-        timeoutMs: 20_000,
-      });
-      await context.transport({
-        step: "monid.inspect.datalegion",
-        method: "POST",
-        url: MONID_INSPECT_URL,
-        headers: { "content-type": "application/json" },
-        secretHeaders: { authorization: `Bearer ${apiKey}` },
-        body: { provider: "datalegion", endpoint: "/company/enrich/base" },
-        timeoutMs: 20_000,
-      });
+      for (const request of PREFLIGHT_REQUESTS) {
+        throwIfStopped(context.signal);
+        const exchange = await context.transport({
+          step: request.step,
+          method: "POST",
+          url: request.url,
+          headers: { "content-type": "application/json" },
+          secretHeaders: { authorization: `Bearer ${apiKey}` },
+          body: request.body,
+          timeoutMs: 20_000,
+        });
+        const status = exchange.response.status;
+        if (status < 200 || status >= 300) {
+          throw new Error(`Monid ${request.step} returned HTTP ${status}.`);
+        }
+      }
     })().catch((err) => {
       preflightPromises.delete(apiKey);
       throw err;
@@ -196,8 +208,6 @@ export const monidAdapter: CrossPlatformAdapter = {
     const servedBySet = new Set<string>();
     let totalCostUsd = 0;
     let lastStatus: number | null = null;
-
-    await ensureMonidPreflight(apiKey, context);
 
     const runEndpoint = async (
       provider: string,
@@ -449,6 +459,9 @@ export const monidAdapter: CrossPlatformAdapter = {
     };
 
     try {
+      // Inside the try, so a preflight timeout or failure becomes this
+      // lookup's outcome instead of rejecting the live stage.
+      await ensureMonidPreflight(apiKey, context);
       if (seed.kind === "person") {
         if (seed.seedType === "x") {
           const handle = normalizeXHandle(seed.seedValue);
