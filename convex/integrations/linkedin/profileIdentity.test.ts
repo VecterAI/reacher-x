@@ -1,7 +1,9 @@
 import { describe, expect, test } from "vitest";
 import {
   buildLinkedInProfileQueryUrnCandidates,
+  isLinkedInMemberIdOnly,
   normalizeLinkedInProfileQueryUrn,
+  pickLinkedInProfileQueryUrn,
   requireLinkedInProfileQueryUrn,
   resolveLinkedInProspectProfileIdentifiers,
 } from "./profileIdentity";
@@ -55,5 +57,41 @@ describe("LinkedIn profile query URNs", () => {
         undefined,
       ])
     ).toEqual(["ACoAA-live", "ACoAA-stored"]);
+  });
+
+  test("treats a bare numeric member id as unusable for profile queries", () => {
+    expect(isLinkedInMemberIdOnly("546552")).toBe(true);
+    expect(isLinkedInMemberIdOnly("urn:li:fsd_profile:546552")).toBe(true);
+    expect(
+      isLinkedInMemberIdOnly("ACoAAAAIVvgB94tzZbcJ6ypTnYXWXZnO1eOTAq8")
+    ).toBe(false);
+    expect(isLinkedInMemberIdOnly("sales-processes")).toBe(false);
+  });
+
+  test("prefers a real profile id over a bare member id", () => {
+    expect(
+      pickLinkedInProfileQueryUrn([
+        "546552",
+        "ACoAAAAIVvgB94tzZbcJ6ypTnYXWXZnO1eOTAq8",
+      ])
+    ).toBe("ACoAAAAIVvgB94tzZbcJ6ypTnYXWXZnO1eOTAq8");
+    expect(pickLinkedInProfileQueryUrn(["546552", undefined])).toBe("546552");
+  });
+
+  test("resolves the profile urn from author data when only a member id is stored", () => {
+    expect(
+      resolveLinkedInProspectProfileIdentifiers({
+        linkedinUserUrn: "546552",
+        data: {
+          author: { id: "ACoAAAAIVvgB94tzZbcJ6ypTnYXWXZnO1eOTAq8" },
+        },
+        socialProfiles: {
+          linkedin: { urn: "546552", username: "sales-processes" },
+        },
+      })
+    ).toEqual({
+      username: "sales-processes",
+      profileUrn: "ACoAAAAIVvgB94tzZbcJ6ypTnYXWXZnO1eOTAq8",
+    });
   });
 });
