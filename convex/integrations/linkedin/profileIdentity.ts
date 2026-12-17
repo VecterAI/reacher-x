@@ -101,3 +101,23 @@ export function resolveLinkedInProspectProfileIdentifiers(
     profileUrn,
   };
 }
+
+/**
+ * Carries the identifier we looked a profile up with into the normalized
+ * profile when the provider payload came back without a URN.
+ *
+ * Some treg providers echo no id, so `urn` normalizes to "" and callers that
+ * page a profile's posts treat the profile as having no posts at all. The
+ * identifier the caller already supplied is the truthful fallback.
+ */
+export function withLinkedInProfileUrnFallback<T extends { urn: string }>(
+  profile: T,
+  requestedIdentifier?: string | null
+): T {
+  if (asString(profile?.urn)) {
+    return profile;
+  }
+
+  const fallback = normalizeLinkedInProfileQueryUrn(requestedIdentifier);
+  return fallback ? { ...profile, urn: fallback } : profile;
+}
