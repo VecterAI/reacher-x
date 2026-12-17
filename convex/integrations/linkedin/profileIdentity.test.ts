@@ -4,6 +4,7 @@ import {
   normalizeLinkedInProfileQueryUrn,
   requireLinkedInProfileQueryUrn,
   resolveLinkedInProspectProfileIdentifiers,
+  withLinkedInProfileUrnFallback,
 } from "./profileIdentity";
 
 describe("LinkedIn profile query URNs", () => {
@@ -55,5 +56,44 @@ describe("LinkedIn profile query URNs", () => {
         undefined,
       ])
     ).toEqual(["ACoAA-live", "ACoAA-stored"]);
+  });
+});
+
+describe("LinkedIn profile URN fallback", () => {
+  // Fixture shape: a treg profile payload that came back without any id, so the
+  // normalizer left `urn` empty while the prospect still knew the identifier.
+  const profileWithoutUrn = {
+    id: 0,
+    urn: "",
+    username: "louie-example",
+    firstName: "Louie",
+    lastName: "Example",
+  };
+
+  test("fills an empty URN from the identifier we looked the profile up with", () => {
+    expect(
+      withLinkedInProfileUrnFallback(
+        profileWithoutUrn,
+        "urn:li:fsd_profile:ACoAAAAIVvgBExample"
+      ).urn
+    ).toBe("ACoAAAAIVvgBExample");
+  });
+
+  test("fills an empty URN from a bare vendor id", () => {
+    expect(withLinkedInProfileUrnFallback(profileWithoutUrn, "546552").urn).toBe(
+      "546552"
+    );
+  });
+
+  test("keeps the payload URN and never mutates the input", () => {
+    const profile = { ...profileWithoutUrn, urn: "ACoAA-from-payload" };
+    const result = withLinkedInProfileUrnFallback(profile, "546552");
+    expect(result.urn).toBe("ACoAA-from-payload");
+    expect(profileWithoutUrn.urn).toBe("");
+  });
+
+  test("returns the profile untouched when there is nothing to fall back to", () => {
+    expect(withLinkedInProfileUrnFallback(profileWithoutUrn).urn).toBe("");
+    expect(withLinkedInProfileUrnFallback(profileWithoutUrn, "  ").urn).toBe("");
   });
 });
