@@ -80,9 +80,9 @@ describe("LinkedIn profile URN fallback", () => {
   });
 
   test("fills an empty URN from a bare vendor id", () => {
-    expect(withLinkedInProfileUrnFallback(profileWithoutUrn, "546552").urn).toBe(
-      "546552"
-    );
+    expect(
+      withLinkedInProfileUrnFallback(profileWithoutUrn, "546552").urn
+    ).toBe("546552");
   });
 
   test("keeps the payload URN and never mutates the input", () => {
@@ -94,6 +94,8 @@ describe("LinkedIn profile URN fallback", () => {
 
   test("returns the profile untouched when there is nothing to fall back to", () => {
     expect(withLinkedInProfileUrnFallback(profileWithoutUrn).urn).toBe("");
-    expect(withLinkedInProfileUrnFallback(profileWithoutUrn, "  ").urn).toBe("");
+    expect(withLinkedInProfileUrnFallback(profileWithoutUrn, "  ").urn).toBe(
+      ""
+    );
   });
 });
