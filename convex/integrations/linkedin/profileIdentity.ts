@@ -56,6 +56,35 @@ export function requireLinkedInProfileQueryUrn(value?: string | null): string {
   return profileUrn;
 }
 
+const LINKEDIN_MEMBER_ID_PATTERN = /^\d+$/;
+
+/**
+ * A bare numeric value (e.g. "546552") is a LinkedIn member id, not a profile
+ * urn or vanity id. The profile and posts queries reject it, so callers should
+ * prefer any other identifier when one is available.
+ */
+export function isLinkedInMemberIdOnly(value?: string | null): boolean {
+  const normalized = normalizeLinkedInProfileQueryUrn(value);
+  return normalized ? LINKEDIN_MEMBER_ID_PATTERN.test(normalized) : false;
+}
+
+/**
+ * Picks the most usable profile urn from an ordered candidate list: the first
+ * value that is not a bare member id, falling back to the first usable value.
+ */
+export function pickLinkedInProfileQueryUrn(
+  values: ReadonlyArray<string | null | undefined>
+): string | undefined {
+  const normalized = values
+    .map((value) => normalizeLinkedInProfileQueryUrn(value))
+    .filter((value): value is string => Boolean(value));
+
+  return (
+    normalized.find((value) => !LINKEDIN_MEMBER_ID_PATTERN.test(value)) ??
+    normalized[0]
+  );
+}
+
 export function buildLinkedInProfileQueryUrnCandidates(
   values: ReadonlyArray<string | null | undefined>
 ): string[] {
@@ -88,13 +117,14 @@ export function resolveLinkedInProspectProfileIdentifiers(
     asString(linkedInProfile?.username) ??
     asString(data?.username) ??
     (profileUrl ? extractLinkedInUsername(profileUrl) : undefined);
-  const profileUrn =
-    normalizeLinkedInProfileQueryUrn(asString(prospect.linkedinUserUrn)) ??
-    normalizeLinkedInProfileQueryUrn(asString(linkedInProfile?.urn)) ??
-    normalizeLinkedInProfileQueryUrn(asString(author?.urn)) ??
-    normalizeLinkedInProfileQueryUrn(asString(author?.id)) ??
-    normalizeLinkedInProfileQueryUrn(asString(data?.profileUrn)) ??
-    normalizeLinkedInProfileQueryUrn(asString(data?.urn));
+  const profileUrn = pickLinkedInProfileQueryUrn([
+    asString(prospect.linkedinUserUrn),
+    asString(linkedInProfile?.urn),
+    asString(author?.urn),
+    asString(author?.id),
+    asString(data?.profileUrn),
+    asString(data?.urn),
+  ]);
 
   return {
     username,
