@@ -1,4 +1,5 @@
 import { getLinkedInActivityTimestamp } from "../../../shared/lib/linkedin/post";
+import { longestText } from "../../../shared/lib/utils/text/longestText";
 import { extractLinkedInUsername } from "../../../shared/lib/utils/url/socialProfiles";
 import { getCurrentUTCTimestamp } from "../../../shared/lib/utils/time/timeUtils";
 import type {
@@ -755,11 +756,8 @@ export function normalizeTregUserProfile(raw: unknown): {
       asString(root.profilePicture) ??
       asString(root.photo) ??
       "",
-    summary:
-      asString(root.description) ??
-      asString(root.about) ??
-      asString(root.summary) ??
-      "",
+    // `description` can be a short tagline while `about` has the full bio.
+    summary: longestText(root.description, root.about, root.summary) ?? "",
     headline: asString(root.title) ?? asString(root.headline) ?? "",
     geo: {
       country: geoCountry,

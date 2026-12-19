@@ -351,6 +351,29 @@ describe("tregNormalizers", () => {
     });
   });
 
+  test("keeps the full bio when a profile has several bio fields", () => {
+    const tagline = "Helping small teams past their biggest obstacle to";
+    const fullBio = `${tagline} growth.\n\nI spent 10 years running a bakery before I started writing about it.`;
+
+    expect(
+      normalizeTregUserProfile({ description: tagline, about: fullBio }).profile
+        .summary
+    ).toBe(fullBio);
+    expect(
+      normalizeTregUserProfile({ description: tagline, summary: fullBio })
+        .profile.summary
+    ).toBe(fullBio);
+    expect(
+      normalizeTregUserProfile({ description: fullBio, about: tagline }).profile
+        .summary
+    ).toBe(fullBio);
+    expect(
+      normalizeTregUserProfile({ description: "  ", about: tagline }).profile
+        .summary
+    ).toBe(tagline);
+    expect(normalizeTregUserProfile({}).profile.summary).toBe("");
+  });
+
   test("normalizes fetchinio.linkedin.user.posts and post comments", () => {
     const postsPage = normalizeTregProfilePostsPage(
       {
