@@ -30,7 +30,7 @@ import { resolveWorkspaceUseCaseKey } from "../../shared/lib/workspaceUseCases";
 import { getWorkflowEvidencePostText } from "../lib/workflowSafeProspect";
 import { isValidatedSetupPreviewProspect } from "../lib/setupSessionCore";
 import type { Doc, Id } from "../_generated/dataModel";
-import type { ActionCtx } from "../_generated/server";
+import type { ActionCtx, MutationCtx } from "../_generated/server";
 import { getCurrentUTCTimestamp } from "../../shared/lib/utils/time/timeUtils";
 import {
   parseQualificationModelFailure,
@@ -49,6 +49,8 @@ import { isWorkspaceAutomationActive } from "../lib/workspaceSystem";
 import {
   backgroundWorkBlockReasonValidator,
   formatBlockedWorkMessage,
+  getProviderCircuitRetryAt,
+  getProviderForPlatform,
   type BackgroundWorkBlockReason,
 } from "../lib/backgroundWorkGuards";
 const qualificationWorkflowLogger = logger.withScope("QualificationWorkflow");
@@ -838,6 +840,13 @@ export const runQualificationWorkflow = internalAction({
         );
       }
       if (!gate.allowed) {
+        if (gate.reasons.includes("provider_circuit_open")) {
+          await ctx.runMutation(
+            internal.workflows.qualification
+              .retryQualificationAfterCircuitInternal,
+            { prospectId: args.prospectId }
+          );
+        }
         return { workflowId: "", blockedReasons: gate.reasons };
       }
     }
@@ -846,6 +855,71 @@ export const runQualificationWorkflow = internalAction({
       internal.workflows.qualification.startQualificationWorkflowAtomically,
       args
     );
+  },
+});
+
+/**
+ * Record a provider outage on a blocked prospect and schedule its retry. The
+ * qualification never ran, so this does not use up a workflow attempt.
+ */
+async function retryQualificationAfterCircuit(
+  ctx: MutationCtx,
+  prospectId: Id<"prospects">
+): Promise<void> {
+  const prospect = await ctx.db.get(prospectId);
+  if (
+    !prospect ||
+    prospect.status === "archived" ||
+    // Setup previews are retried by their own setup session.
+    prospect.origin === "setup_preview" ||
+    (prospect.qualificationStatus !== undefined &&
+      prospect.qualificationStatus !== "pending") ||
+    prospect.qualificationWorkflowId
+  ) {
+    return;
+  }
+  const workflowAttemptCount =
+    prospect.qualificationLastFailure?.workflowAttemptCount ?? 0;
+  if (hasReachedQualificationRetryCap(workflowAttemptCount)) {
+    return;
+  }
+
+  const now = getCurrentUTCTimestamp();
+  const nextRetryAt = await getProviderCircuitRetryAt(
+    ctx,
+    prospect.platform,
+    now
+  );
+  await ctx.db.patch(prospect._id, {
+    qualificationStatus: "pending",
+    qualificationLastFailure: {
+      stage: "workflow",
+      provider: getProviderForPlatform(prospect.platform),
+      code: "provider_circuit_open",
+      message: formatBlockedWorkMessage(["provider_circuit_open"]),
+      workflowAttemptCount,
+      nextRetryAt,
+      failedAt: now,
+    },
+    updatedAt: now,
+  });
+  await ctx.scheduler.runAt(
+    nextRetryAt,
+    internal.workflows.qualification.startQualification,
+    {
+      prospectId: prospect._id,
+      workspaceId: prospect.workspaceId,
+      expectedFailureAt: now,
+    }
+  );
+}
+
+export const retryQualificationAfterCircuitInternal = internalMutation({
+  args: { prospectId: v.id("prospects") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await retryQualificationAfterCircuit(ctx, args.prospectId);
+    return null;
   },
 });
 
@@ -918,6 +992,9 @@ export const handleQualificationComplete = internalMutation({
       const { blockedReasons } = (args.result.returnValue ?? {}) as {
         blockedReasons?: BackgroundWorkBlockReason[];
       };
+      if (blockedReasons?.includes("provider_circuit_open")) {
+        await retryQualificationAfterCircuit(ctx, prospectId);
+      }
       if (tenantJobId) {
         await completeTenantJob(ctx, {
           jobId: tenantJobId,
@@ -1189,6 +1266,13 @@ export const startQualification = internalAction({
       );
     }
     if (!gate.allowed) {
+      if (gate.reasons.includes("provider_circuit_open")) {
+        await ctx.runMutation(
+          internal.workflows.qualification
+            .retryQualificationAfterCircuitInternal,
+          { prospectId: args.prospectId }
+        );
+      }
       return { workId: "" };
     }
 

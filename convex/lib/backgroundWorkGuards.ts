@@ -39,28 +39,55 @@ export type BackgroundWorkBlockReason = Infer<
   typeof backgroundWorkBlockReasonValidator
 >;
 
+const CIRCUIT_RETRY_MIN_DELAY_MS = 5 * 60 * 1000;
+const CIRCUIT_RETRY_MAX_DELAY_MS = 30 * 60 * 1000;
+
 export function formatBlockedWorkMessage(
   reasons: BackgroundWorkBlockReason[]
 ): string {
   return `Blocked by the background work gate: ${reasons.join(", ")}`;
 }
 
-function getProviderForPlatform(
+export function getProviderForPlatform(
   platform: "twitter" | "linkedin"
 ): "socialapi" | "linkdapi" {
   return platform === "twitter" ? "socialapi" : "linkdapi";
 }
 
-async function isProviderCircuitUsable(
+async function getPlatformCircuitState(
   ctx: QueryCtx,
   platform: "twitter" | "linkedin"
-): Promise<boolean> {
+) {
   const provider = getProviderForPlatform(platform);
-  const state = await ctx.db
+  return await ctx.db
     .query("providerCircuitStates")
     .withIndex("by_provider", (q) => q.eq("provider", provider))
     .first();
-  return isProviderCircuitStateUsable(state, getCurrentUTCTimestamp());
+}
+
+/**
+ * When to retry work blocked by an open provider circuit. The wait grows with
+ * how long the circuit has been open, so a long outage is not polled. The
+ * random spread stops a blocked burst from returning at once and tripping the
+ * circuit again.
+ */
+export async function getProviderCircuitRetryAt(
+  ctx: QueryCtx,
+  platform: "twitter" | "linkedin",
+  now: number
+): Promise<number> {
+  const state = await getPlatformCircuitState(ctx, platform);
+  const openForMs = now - (state?.openedAt ?? now);
+  const delayMs = Math.min(
+    CIRCUIT_RETRY_MAX_DELAY_MS,
+    Math.max(CIRCUIT_RETRY_MIN_DELAY_MS, openForMs)
+  );
+  const earliestRetryAt = Math.max(
+    now + delayMs,
+    state?.retryAfterAt ?? 0,
+    state?.probeLeaseUntil ?? 0
+  );
+  return earliestRetryAt + Math.floor(Math.random() * delayMs);
 }
 
 /**
@@ -106,8 +133,8 @@ export const checkBackgroundWorkAllowedInternal = internalQuery({
     if (args.prospectId) {
       const prospect = await ctx.db.get(args.prospectId);
       if (prospect && reasons.length === 0) {
-        const usable = await isProviderCircuitUsable(ctx, prospect.platform);
-        if (!usable) {
+        const circuit = await getPlatformCircuitState(ctx, prospect.platform);
+        if (!isProviderCircuitStateUsable(circuit, getCurrentUTCTimestamp())) {
           reasons.push("provider_circuit_open");
         }
       }
