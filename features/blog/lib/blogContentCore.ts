@@ -134,6 +134,34 @@ export function blogBodyMarkdown(content: string): string {
           ];
         }
         const children = clean(node.children as Node[]);
+        if (node.name === "ContactHitRateChart") {
+          return [
+            {
+              type: "paragraph",
+              children: [
+                {
+                  type: "text",
+                  value:
+                    "Interactive chart comparing verified email and mobile phone hit rates across six providers and four groups of people.",
+                },
+              ],
+            },
+          ];
+        }
+        if (node.name === "ContactWaterfallChart") {
+          return [
+            {
+              type: "paragraph",
+              children: [
+                {
+                  type: "text",
+                  value:
+                    "Interactive chart comparing coverage and cash cost per verified contact across one-step, two-step, and three-step waterfalls.",
+                },
+              ],
+            },
+          ];
+        }
         if (node.name === "BlogAppDemo") {
           const scenario = attribute("scenario");
           return [

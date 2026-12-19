@@ -13,6 +13,8 @@ import {
   CodeBlockTitle,
 } from "@/shared/ui/components/CodeBlock";
 import { getCodeBlockMeta } from "@/shared/ui/lib/codeBlockMeta";
+import { markdownTableClasses } from "@/shared/ui/lib/markdownTableClasses";
+import { cn } from "@/shared/lib/utils";
 import { neutralShikiThemes } from "@/shared/ui/components/shikiNeutralTheme";
 
 export async function BlogPre({ children }: { children?: ReactNode }) {
@@ -163,15 +165,18 @@ export function BlogInlineCode(props: ComponentProps<"code">) {
   return <InlineCode variant="markdown" {...props} />;
 }
 
-export function BlogTable(props: ComponentProps<"table">) {
+export function BlogTable({ className, ...props }: ComponentProps<"table">) {
   return (
     <div
       role="region"
       aria-label="Scrollable table"
       tabIndex={0}
-      className="border-border focus-visible:outline-ring my-8 overflow-x-auto overscroll-x-contain rounded-lg border focus-visible:outline-2 focus-visible:outline-offset-2"
+      className={cn(
+        markdownTableClasses.frame,
+        "focus-visible:outline-ring my-8 overscroll-x-contain focus-visible:outline-2 focus-visible:outline-offset-2"
+      )}
     >
-      <table {...props} />
+      <table className={cn(markdownTableClasses.table, className)} {...props} />
     </div>
   );
 }

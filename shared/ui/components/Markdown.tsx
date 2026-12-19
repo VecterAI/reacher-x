@@ -1,6 +1,7 @@
 "use client";
 
 import { cn } from "@/shared/lib/utils";
+import { markdownTableClasses } from "@/shared/ui/lib/markdownTableClasses";
 import React, { memo } from "react";
 import ReactMarkdown, { Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -228,11 +229,13 @@ const INITIAL_COMPONENTS: Partial<Components> = {
   },
   table: function TableComponent({ children, ...props }) {
     return (
-      <div className="border-border/80 max-w-full scrollbar-none overflow-x-auto [overflow-y:clip] rounded-xl border [&::-webkit-scrollbar]:hidden">
-        <table
-          className="m-0 w-max min-w-full border-separate border-spacing-0 text-sm"
-          {...props}
-        >
+      <div
+        className={cn(
+          markdownTableClasses.frame,
+          "scrollbar-none [&::-webkit-scrollbar]:hidden"
+        )}
+      >
+        <table className={markdownTableClasses.table} {...props}>
           {children}
         </table>
       </div>
@@ -240,7 +243,7 @@ const INITIAL_COMPONENTS: Partial<Components> = {
   },
   thead: function TheadComponent({ children, ...props }) {
     return (
-      <thead className="bg-muted/30 border-border/80 border-b" {...props}>
+      <thead className={markdownTableClasses.thead} {...props}>
         {children}
       </thead>
     );
@@ -250,27 +253,21 @@ const INITIAL_COMPONENTS: Partial<Components> = {
   },
   tr: function TrComponent({ children, ...props }) {
     return (
-      <tr className="border-border/80 border-b last:border-b-0" {...props}>
+      <tr className={markdownTableClasses.tr} {...props}>
         {children}
       </tr>
     );
   },
   th: function ThComponent({ children, ...props }) {
     return (
-      <th
-        className="border-border/80 text-foreground min-w-36 border-r border-b px-3 py-2 text-left align-top font-semibold whitespace-nowrap last:border-r-0"
-        {...props}
-      >
+      <th className={markdownTableClasses.th} {...props}>
         {renderMentionStyledChildren(children)}
       </th>
     );
   },
   td: function TdComponent({ children, ...props }) {
     return (
-      <td
-        className="border-border/80 min-w-36 border-r border-b px-3 py-2 align-top break-words whitespace-normal last:border-r-0 [tr:last-child_&]:border-b-0"
-        {...props}
-      >
+      <td className={markdownTableClasses.td} {...props}>
         {renderMentionStyledChildren(children)}
       </td>
     );

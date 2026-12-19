@@ -58,6 +58,7 @@ test("anonymous blog index and all category pages return readable HTML", async (
     "/blog/category/engineering",
     "/blog/category/use-cases",
     "/blog/category/comparisons",
+    "/blog/category/benchmarks",
   ]) {
     const response = await request(path);
     assert.equal(response.status, 200, path);

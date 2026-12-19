@@ -62,6 +62,7 @@ const resourceColumns: NavigationLink[][] = [
   [
     { href: "/blog/getting-started-with-reacherx", label: "Getting started" },
     { href: "/blog/category/comparisons", label: "Compare tools" },
+    { href: "/blog/category/benchmarks", label: "Benchmarks" },
     { href: "/blog/category/announcements", label: "What's new" },
     { href: "/blog/run-reacherx-yourself", label: "Self-hosting" },
   ],
