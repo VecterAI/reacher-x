@@ -9,14 +9,31 @@ function parseUrl(url: string): URL | null {
   }
 }
 
-export function isLinkedInCdnImageUrl(url: string): boolean {
+function parseLinkedInCdnUrl(url: string): URL | null {
   const parsed = parseUrl(url);
   if (!parsed || parsed.protocol !== "https:") {
-    return false;
+    return null;
   }
 
   const hostname = parsed.hostname.toLowerCase();
-  if (hostname !== "licdn.com" && !hostname.endsWith(".licdn.com")) {
+  return hostname === "licdn.com" || hostname.endsWith(".licdn.com")
+    ? parsed
+    : null;
+}
+
+/** True for a streaming playlist, which must not be labelled as an MP4. */
+export function isHlsPlaylistUrl(url: string): boolean {
+  const pathname = parseUrl(url)?.pathname ?? "";
+  return (
+    /\.m3u8$/i.test(pathname) ||
+    /\/hls(?:[-_/]|$)/i.test(pathname) ||
+    pathname.startsWith("/playlist/vid/dynamic/")
+  );
+}
+
+export function isLinkedInCdnImageUrl(url: string): boolean {
+  const parsed = parseLinkedInCdnUrl(url);
+  if (!parsed) {
     return false;
   }
 

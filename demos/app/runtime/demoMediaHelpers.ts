@@ -2,7 +2,10 @@ import {
   normalizeLinkedInMediaType as normalizeProviderMediaType,
   isRenderableLinkedInImageUrl as isProviderImageUrl,
 } from "../../../shared/lib/linkedin/media";
-export { isLinkedInCdnImageUrl } from "../../../shared/lib/linkedin/media";
+export {
+  isHlsPlaylistUrl,
+  isLinkedInCdnImageUrl,
+} from "../../../shared/lib/linkedin/media";
 import { isDemoUploadedImageUrl } from "./uploadHelpers";
 
 /** Demo-only allowlist; never relax the production provider policy. */

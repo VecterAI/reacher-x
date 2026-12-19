@@ -9,13 +9,13 @@ import type {
   UnavailableUnifiedMedia,
 } from "@/shared/lib/platforms/types";
 import Image from "next/image";
-import VideoPlayer from "@/features/landing/ui/components/VideoPlayer";
 import { OpenGraphPreview } from "@/features/composer/ui/components/OpenGraphPreview";
 import {
   isRenderableLinkedInImageUrl,
   normalizeLinkedInMediaType,
 } from "@/shared/lib/linkedin/media";
 import LinkedInGalleryViewer from "./LinkedInGalleryViewer";
+import { LinkedInVideoPlayer } from "./LinkedInVideoPlayer";
 import { MediaUnavailablePlaceholder } from "@/shared/ui/components/MediaUnavailablePlaceholder";
 import { MediaRetryButton } from "@/shared/ui/components/MediaRetryButton";
 import { getMediaAspectRatio } from "@/shared/lib/platforms/mediaPresentation";
@@ -420,9 +420,9 @@ export const LinkedInMediaGrid: React.FC<LinkedInMediaGridProps> = ({
               onClick={(e) => e.stopPropagation()}
               onWheel={(e) => e.stopPropagation()}
             >
-              <VideoPlayer
-                mp4Url={m.url}
-                ariaLabel="LinkedIn video"
+              <LinkedInVideoPlayer
+                url={m.url}
+                posterUrl={m.posterUrl !== m.url ? m.posterUrl : undefined}
                 onError={() => markUnavailable(m)}
               />
             </div>
