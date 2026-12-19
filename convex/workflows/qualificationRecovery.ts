@@ -58,6 +58,7 @@ async function recoverStalePendingQualifications(
 
   const outcomes = await Promise.all(
     candidates.map(async (candidate) => {
+      let owned: "active" | "status_error" | undefined;
       if (candidate.qualificationWorkflowId) {
         try {
           const status = await workflow.status(
@@ -65,7 +66,7 @@ async function recoverStalePendingQualifications(
             candidate.qualificationWorkflowId as WorkflowId
           );
           if (status.type === "inProgress") {
-            return "active" as const;
+            owned = "active";
           }
         } catch (error) {
           const errorMessage =
@@ -85,9 +86,20 @@ async function recoverStalePendingQualifications(
             }
           );
           if (!shouldRecover) {
-            return "status_error" as const;
+            owned = "status_error";
           }
         }
+      }
+      if (owned) {
+        await ctx.runMutation(
+          internal.prospects.markQualificationRecoveryCheckedInternal,
+          {
+            prospectId: candidate.prospectId,
+            expectedUpdatedAt: candidate.updatedAt,
+            now,
+          }
+        );
+        return owned;
       }
 
       const claim = await ctx.runMutation(
