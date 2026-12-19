@@ -33,6 +33,7 @@ import {
 } from "../validators";
 import { getNestedRecord, getStringProperty } from "../lib/typeGuards";
 import { isWorkspaceAutomationActive } from "../lib/workspaceSystem";
+import type { BackgroundWorkBlockReason } from "../lib/backgroundWorkGuards";
 import {
   sanitizeLinkedInCompanyDataForWorkflow,
   sanitizeLinkedInContactInfoForWorkflow,
@@ -1136,7 +1137,13 @@ export const runEnrichmentWorkflow = internalAction({
     force: v.optional(v.boolean()),
     tenantJobId: v.optional(v.id("tenantJobs")),
   },
-  handler: async (ctx, args): Promise<{ workflowId: string }> => {
+  handler: async (
+    ctx,
+    args
+  ): Promise<{
+    workflowId: string;
+    blockedReasons?: BackgroundWorkBlockReason[];
+  }> => {
     const releaseClaim = async () => {
       if (!args.claimToken) {
         return;
@@ -1180,7 +1187,7 @@ export const runEnrichmentWorkflow = internalAction({
     );
     if (!gate.allowed) {
       await releaseClaim();
-      return { workflowId: "" };
+      return { workflowId: "", blockedReasons: gate.reasons };
     }
 
     let wfId = "";

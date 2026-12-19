@@ -46,6 +46,11 @@ import { completeTenantJob } from "../lib/tenantSchedulerHelpers";
 import { areAutonomousJobsPaused } from "../lib/autonomousJobHelpers";
 import { buildLegacyWorkspaceTargetingSpec } from "../lib/targetingSpecCore";
 import { isWorkspaceAutomationActive } from "../lib/workspaceSystem";
+import {
+  backgroundWorkBlockReasonValidator,
+  formatBlockedWorkMessage,
+  type BackgroundWorkBlockReason,
+} from "../lib/backgroundWorkGuards";
 const qualificationWorkflowLogger = logger.withScope("QualificationWorkflow");
 
 async function hasValidatedSetupPreviewContext(
@@ -230,6 +235,7 @@ export const qualificationWorkflow = workflow.define({
     qualified: v.optional(v.boolean()),
     score: v.optional(v.number()),
     skipped: v.optional(v.boolean()),
+    blockedReasons: v.optional(v.array(backgroundWorkBlockReasonValidator)),
     error: v.optional(v.string()),
   }),
   handler: async (
@@ -240,6 +246,7 @@ export const qualificationWorkflow = workflow.define({
     qualified?: boolean;
     score?: number;
     skipped?: boolean;
+    blockedReasons?: BackgroundWorkBlockReason[];
     error?: string;
   }> => {
     // Step 1: Get prospect data
@@ -394,6 +401,7 @@ export const qualificationWorkflow = workflow.define({
         skipped: true,
         qualified: false,
         score: prospect.qualificationScore,
+        blockedReasons: gate.reasons,
       };
     }
     // Build keywords from ICPs
@@ -503,6 +511,7 @@ export const qualificationWorkflow = workflow.define({
         skipped: true,
         qualified: false,
         score: prospect.qualificationScore,
+        blockedReasons: preEvaluationGate.reasons,
       };
     }
 
@@ -556,6 +565,7 @@ export const qualificationWorkflow = workflow.define({
         skipped: true,
         qualified: false,
         score: prospect.qualificationScore,
+        blockedReasons: ["benchmark_match_limit_reached"],
       };
     }
 
@@ -783,7 +793,13 @@ export const runQualificationWorkflow = internalAction({
     workspaceId: v.id("workspaces"),
     tenantJobId: v.optional(v.id("tenantJobs")),
   },
-  handler: async (ctx, args): Promise<{ workflowId: string }> => {
+  handler: async (
+    ctx,
+    args
+  ): Promise<{
+    workflowId: string;
+    blockedReasons?: BackgroundWorkBlockReason[];
+  }> => {
     const prospect = await ctx.runQuery(
       internal.prospects.getProspectInternal,
       {
@@ -822,7 +838,7 @@ export const runQualificationWorkflow = internalAction({
         );
       }
       if (!gate.allowed) {
-        return { workflowId: "" };
+        return { workflowId: "", blockedReasons: gate.reasons };
       }
     }
 
@@ -894,24 +910,26 @@ export const handleQualificationComplete = internalMutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const tenantJobId = (
-      args.context as {
-        prospectId: Id<"prospects">;
-        tenantJobId?: Id<"tenantJobs">;
-      }
-    ).tenantJobId;
+    const { prospectId, tenantJobId } = args.context as {
+      prospectId: Id<"prospects">;
+      tenantJobId?: Id<"tenantJobs">;
+    };
     if (args.result.kind === "success") {
+      const { blockedReasons } = (args.result.returnValue ?? {}) as {
+        blockedReasons?: BackgroundWorkBlockReason[];
+      };
       if (tenantJobId) {
         await completeTenantJob(ctx, {
           jobId: tenantJobId,
-          status: "succeeded",
+          status: blockedReasons ? "cancelled" : "succeeded",
+          errorMessage: blockedReasons
+            ? formatBlockedWorkMessage(blockedReasons)
+            : undefined,
         });
       }
       return null;
     }
 
-    const prospectId = (args.context as { prospectId: Id<"prospects"> })
-      .prospectId;
     const prospect = await ctx.db.get(prospectId);
     if (!prospect) {
       if (tenantJobId) {

@@ -17,7 +17,7 @@
 //     production; see benchmarkMatchLimit.ts)
 //   - provider circuit health for the prospect's platform
 
-import { v } from "convex/values";
+import { v, type Infer } from "convex/values";
 import { internalQuery } from "./functionBuilders";
 import type { QueryCtx } from "../_generated/server";
 import { isWorkspaceAutomationActive } from "./workspaceSystem";
@@ -34,6 +34,16 @@ export const backgroundWorkBlockReasonValidator = v.union(
   v.literal("benchmark_match_limit_reached"),
   v.literal("provider_circuit_open")
 );
+
+export type BackgroundWorkBlockReason = Infer<
+  typeof backgroundWorkBlockReasonValidator
+>;
+
+export function formatBlockedWorkMessage(
+  reasons: BackgroundWorkBlockReason[]
+): string {
+  return `Blocked by the background work gate: ${reasons.join(", ")}`;
+}
 
 function getProviderForPlatform(
   platform: "twitter" | "linkedin"
@@ -67,12 +77,7 @@ export const checkBackgroundWorkAllowedInternal = internalQuery({
     reasons: v.array(backgroundWorkBlockReasonValidator),
   }),
   handler: async (ctx, args) => {
-    const reasons: Array<
-      | "workspace_inactive"
-      | "prospect_limit_reached"
-      | "benchmark_match_limit_reached"
-      | "provider_circuit_open"
-    > = [];
+    const reasons: BackgroundWorkBlockReason[] = [];
 
     const workspace = await ctx.db.get(args.workspaceId);
     if (!workspace || !isWorkspaceAutomationActive(workspace)) {
