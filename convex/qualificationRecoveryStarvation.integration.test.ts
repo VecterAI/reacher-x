@@ -209,6 +209,30 @@ describe("qualification recovery queue", () => {
     });
   });
 
+  test("recently edited prospects do not use up the slots of held back ones", async () => {
+    const t = setup();
+    const workspace = await seedWorkspace(t, "edited");
+    const edited = await seedPending(t, workspace, { count: 5, ageMs: 0 });
+    const [heldBack] = await seedPending(t, workspace, {
+      count: 1,
+      ageMs: HOUR,
+    });
+    await seedPending(t, workspace, { count: BATCH_SIZE, ageMs: 2 * HOUR });
+    await t.run(async (ctx) => {
+      for (const id of edited) {
+        await ctx.db.patch(id, { qualificationRecoveryCheckedAt: 1 });
+      }
+      await ctx.db.patch(heldBack, { qualificationRecoveryCheckedAt: 2 });
+    });
+
+    const candidates = await t.query(
+      internal.prospects.listStalePendingQualificationCandidatesInternal,
+      { cutoff: now - QUALIFICATION_STALE_PENDING_MS, limit: BATCH_SIZE }
+    );
+    expect(candidates).toHaveLength(BATCH_SIZE);
+    expect(candidates.map((row) => row.prospectId)).toContain(heldBack);
+  });
+
   test("a held back prospect still gets a turn while new ones keep filling the batch", async () => {
     const t = setup();
     const resumed = await seedWorkspace(t, "resumed", { paused: true });

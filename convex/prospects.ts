@@ -3608,13 +3608,14 @@ export const listStalePendingQualificationCandidatesInternal = internalQuery({
                       .lte("updatedAt", args.cutoff);
               })
               .order("asc")
+              // Skips recently edited prospects without spending a slot on them.
+              .filter((q) => q.lte(q.field("updatedAt"), args.cutoff))
               .take(count)
           )
         )
       );
       return pages
         .flat()
-        .filter((prospect) => prospect.updatedAt <= args.cutoff)
         .sort(
           (left, right) =>
             (left.qualificationRecoveryCheckedAt ?? left.updatedAt) -
