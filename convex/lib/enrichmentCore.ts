@@ -14,6 +14,7 @@ import {
 } from "./ai";
 import { logger } from "../../shared/lib/logger";
 import { formatLargeNumber } from "../../shared/lib/utils/encoding/format";
+import { longestText } from "../../shared/lib/utils/text/longestText";
 import { extractLinkedInUsername } from "../../shared/lib/utils/url/socialProfiles";
 import { getCurrentUTCTimestamp } from "../../shared/lib/utils/time/timeUtils";
 import {
@@ -507,7 +508,11 @@ export async function enrichTwitterProfile(params: {
       prospectType: extracted.prospectType,
       displayName: (profileWithResolvedLinks.name as string) || undefined,
       title: extracted.title,
-      briefIntro: (profileWithResolvedLinks.description as string) || undefined,
+      // Some X accounts have a longer bio next to the short profile one.
+      briefIntro: longestText(
+        profileWithResolvedLinks.description,
+        extendedBio
+      ),
       company: extracted.company,
       websiteUrl: hydratedLinks.websiteHref || extractedWebsiteHref,
       websiteHref: hydratedLinks.websiteHref || extractedWebsiteHref,
