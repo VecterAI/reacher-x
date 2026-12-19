@@ -46,6 +46,13 @@ describe("LinkedIn post video", () => {
     expect(html).not.toContain('type="video/mp4"');
   });
 
+  it.each([video(MP4, LIVE), PLAYLIST])(
+    "loads no video data before play for %s",
+    (url) => {
+      expect(render({ type: "video", url })).toContain('preload="none"');
+    }
+  );
+
   it.each<[string, UnifiedMedia]>([
     [
       "an expired link",

@@ -57,6 +57,7 @@ export function LinkedInVideoPlayer({
     <VideoPlayer
       {...(isPlaylist ? { hlsUrl } : { mp4Url: url })}
       poster={posterUrl}
+      preload="none"
       ariaLabel="LinkedIn video"
       onError={onError}
     />
