@@ -358,4 +358,18 @@ describe("enrichment blocked by an open provider circuit", () => {
     );
     expect(retries[0].args[0]).toMatchObject({ prospectId, workspaceId });
   });
+
+  test("leaves the claim of a newer run alone", async () => {
+    const { t, prospectId, getProspect, getScheduled } = await fixture({
+      qualificationStatus: "qualified",
+      enrichmentStatus: "pending",
+      enrichmentWorkflowId: "workflow-2",
+    });
+    await t.mutation(
+      internal.workflows.enrichment.retryEnrichmentAfterCircuitInternal,
+      { prospectId, claimToken: "pending:claim" }
+    );
+    expect((await getProspect()).enrichmentWorkflowId).toBe("workflow-2");
+    expect(await getScheduled("startEnrichment")).toHaveLength(0);
+  });
 });

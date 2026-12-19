@@ -1190,12 +1190,17 @@ export const runEnrichmentWorkflow = internalAction({
       { workspaceId: args.workspaceId, prospectId: args.prospectId }
     );
     if (!gate.allowed) {
-      await releaseClaim();
       if (gate.reasons.includes("provider_circuit_open")) {
         await ctx.runMutation(
           internal.workflows.enrichment.retryEnrichmentAfterCircuitInternal,
-          { prospectId: args.prospectId, force: args.force }
+          {
+            prospectId: args.prospectId,
+            claimToken: args.claimToken,
+            force: args.force,
+          }
         );
+      } else {
+        await releaseClaim();
       }
       return { workflowId: "", blockedReasons: gate.reasons };
     }
@@ -1240,19 +1245,29 @@ export const runEnrichmentWorkflow = internalAction({
 });
 
 /**
- * Schedule enrichment again once the provider should be back. Unlike
- * qualification, no recovery job picks up enrichment that was blocked.
+ * Release the claim and schedule enrichment again once the provider should be
+ * back. Both happen in one transaction, because no recovery job picks up
+ * enrichment that was released without a new start.
  */
 export const retryEnrichmentAfterCircuitInternal = internalMutation({
   args: {
     prospectId: v.id("prospects"),
+    claimToken: v.optional(v.string()),
     force: v.optional(v.boolean()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
     const prospect = await ctx.db.get(args.prospectId);
-    // A claim here means another enrichment run already took over.
-    if (!prospect || prospect.enrichmentWorkflowId) return null;
+    // Any other claim means another enrichment run already took over.
+    if (!prospect || prospect.enrichmentWorkflowId !== args.claimToken) {
+      return null;
+    }
+    if (args.claimToken) {
+      await ctx.db.patch(args.prospectId, {
+        enrichmentWorkflowId: undefined,
+        updatedAt: getCurrentUTCTimestamp(),
+      });
+    }
 
     await ctx.scheduler.runAt(
       await getProviderCircuitRetryAt(
