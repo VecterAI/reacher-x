@@ -330,8 +330,8 @@ export async function searchTregLinkedInUserPosts(
 }
 
 /**
- * Fetch LinkedIn contact info ONLY via `treg.people.enrich` without fetching
- * the full profile. Used for lazy on-demand contact hydration and caching.
+ * Look up a person's email and phone by LinkedIn URL, without fetching the full
+ * profile. Costs at most $0.02: $0.01 per lookup, and nothing when not found.
  */
 export async function fetchTregLinkedInContactInfo(
   ctx: ActionCtx,
@@ -350,20 +350,43 @@ export async function fetchTregLinkedInContactInfo(
   }
 
   const resolvedUrl = toLinkedInProfileUrl(identifier);
-  const enriched = await requestTregWithFallback(ctx, {
-    consumer: `linkedin.getProfileContactInfo:${args.username?.trim() || identifier}`,
-    attempts: [
-      {
-        toolId: "treg.people.enrich",
-        method: "POST",
-        body: { linkedin_url: resolvedUrl },
-        headers: { "X-Treg-Route-Max-Cost": "0.01" },
-        parse: normalizeTregContactEnrichment,
-      },
-    ],
-  });
+  const lookUp = async (toolId: string) => {
+    const { data } = await requestTregWithFallback(ctx, {
+      consumer: `linkedin.getProfileContactInfo:${args.username?.trim() || identifier}`,
+      attempts: [
+        {
+          toolId,
+          method: "POST",
+          body: { linkedin_url: resolvedUrl },
+          headers: { "X-Treg-Route-Max-Cost": "0.01" },
+          // Treg asks several vendors in turn, so 1 in 20 email lookups takes
+          // about 50 seconds.
+          timeoutMs: 60_000,
+          parse: normalizeTregContactEnrichment,
+        },
+      ],
+    });
+    return data;
+  };
 
-  return enriched.data;
+  const [email, phone] = await Promise.allSettled([
+    lookUp("treg.people.email.find:flash"),
+    lookUp("treg.people.phone.find:flash"),
+  ]);
+  const contactInfo: LinkedInContactInfo = {
+    emailAddress:
+      email.status === "fulfilled" ? email.value.emailAddress : null,
+    phoneNumber: phone.status === "fulfilled" ? phone.value.phoneNumber : null,
+    websites: [],
+    incomplete: email.status === "rejected" || phone.status === "rejected",
+  };
+
+  // "Nothing found" is only true when both lookups answered.
+  if (!contactInfo.emailAddress && !contactInfo.phoneNumber) {
+    if (email.status === "rejected") throw email.reason;
+    if (phone.status === "rejected") throw phone.reason;
+  }
+  return contactInfo;
 }
 
 /**

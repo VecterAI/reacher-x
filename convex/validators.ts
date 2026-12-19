@@ -319,6 +319,7 @@ export const twitterUrlEntityValidator = v.object({
 
 export const prospectContactSourceTypeValidator = v.union(
   v.literal("linkedin_contact_info"),
+  v.literal("contact_lookup"),
   v.literal("profile_bio"),
   v.literal("profile_post"),
   v.literal("website"),

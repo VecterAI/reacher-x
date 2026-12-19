@@ -8,7 +8,9 @@ import { v } from "convex/values";
 import { logger } from "../../../shared/lib/logger";
 import { extractLinkedInUsername } from "../../../shared/lib/utils/url/socialProfiles";
 import { requestLinkdApiData } from "./linkdapiClient";
+import { ProviderCircuitOpenError } from "../../lib/providerReliability";
 import { isTregLinkedInProvider } from "./providerConfig";
+import { TregRequestError } from "./tregClient";
 import {
   fetchTregLinkedInContactInfo,
   fetchTregLinkedInProfile,
@@ -73,6 +75,8 @@ export interface LinkedInContactInfo {
     url: string;
     category: string;
   }>;
+  /** 1 of the lookups failed, so a missing email or phone may still exist. */
+  incomplete?: boolean;
 }
 
 /** Combined profile result */
@@ -184,9 +188,27 @@ export const getProfile = internalAction({
   },
 });
 
+/** Says in plain words why a contact lookup failed, for the profile panel. */
+export function getContactLookupErrorMessage(error: unknown): string {
+  const status = error instanceof TregRequestError ? error.status : undefined;
+  if (error instanceof ProviderCircuitOpenError || status === 429) {
+    return "Contact lookup is busy right now. Try again in a few minutes.";
+  }
+  if (status === 401 || status === 402 || status === 403) {
+    return "Contact lookup is paused on our side. Please contact support.";
+  }
+  if (status === 400 || status === 404 || status === 422) {
+    return "This LinkedIn profile couldn't be looked up.";
+  }
+  if (error instanceof Error && error.name === "TimeoutError") {
+    return "Contact lookup took too long. Try again.";
+  }
+  return "Contact lookup isn't responding right now. Try again in a few minutes.";
+}
+
 /**
  * Fetch ONLY LinkedIn contact info without re-fetching `/profile/full`.
- * Supports both `treg.to` (`treg.people.enrich`) and LinkdAPI
+ * Supports both `treg.to` (email and phone lookups) and LinkdAPI
  * (`/api/v1/profile/contact-info`).
  */
 export const getContactInfo = internalAction({
@@ -241,8 +263,6 @@ export const getContactInfo = internalAction({
         contactInfo,
       };
     } catch (error) {
-      const errorMessage =
-        error instanceof Error ? error.message : "Unknown error";
       linkedInProfileLogger.warn(
         "Standalone contact info fetch failed",
         {
@@ -253,7 +273,7 @@ export const getContactInfo = internalAction({
       );
       return {
         success: false,
-        error: errorMessage,
+        error: getContactLookupErrorMessage(error),
       };
     }
   },

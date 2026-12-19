@@ -2422,7 +2422,7 @@ export const saveProspectContactInfoInternal = internalMutation({
     phone: v.optional(v.string()),
     phoneSource: v.optional(prospectContactSourceValidator),
     websiteUrl: v.optional(v.string()),
-    fetchedAt: v.number(),
+    fetchedAt: v.optional(v.number()),
   },
   returns: v.object({
     updated: v.boolean(),

@@ -1,5 +1,7 @@
 export type ProspectContactSourceType =
   | "linkedin_contact_info"
+  /** A contact data vendor, not the person's own LinkedIn page. */
+  | "contact_lookup"
   | "profile_bio"
   | "profile_post"
   | "website"
