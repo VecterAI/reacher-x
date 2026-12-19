@@ -1,0 +1,293 @@
+import { describe, expect, it } from "vitest";
+import {
+  normalizeTregCompany,
+  normalizeTregUserProfile,
+} from "./tregNormalizers";
+
+const PHOTO =
+  "https://media.licdn.com/dms/image/v2/TEST/profile-displayphoto-shrink_800_800/0/1";
+const BANNER =
+  "https://media.licdn.com/dms/image/v2/TEST/profile-displaybackgroundimage/0/1";
+const URL = "https://www.linkedin.com/in/test-person";
+
+/** Harvestapi's profile shape, with a made-up person. */
+const HARVEST = {
+  element: {
+    id: "ACoAATEST",
+    publicIdentifier: "test-person",
+    linkedinUrl: URL,
+    firstName: "Test",
+    lastName: "Person",
+    headline: "Building made-up things",
+    about: "A made-up bio.",
+    followerCount: 120,
+    connectionsCount: 80,
+    photo: PHOTO,
+    profilePicture: { url: PHOTO, sizes: [] },
+    coverPicture: { url: BANNER, sizes: [] },
+    experience: [
+      {
+        position: "Founder",
+        companyName: "Test Company",
+        companyLogo: { url: PHOTO, sizes: [] },
+      },
+    ],
+  },
+  status: 200,
+};
+
+/** Treg's routed answer: a few fields, and the vendor's answer in `raw`. */
+function routed(raw: unknown, output: object = {}) {
+  return {
+    output: {
+      full_name: "Test Person",
+      first_name: "Test",
+      last_name: "Person",
+      headline: "Building made-up things",
+      title: "Founder",
+      company: "Test Company",
+      linkedin_url: URL,
+      followers: 120,
+      connections: 80,
+      ...output,
+    },
+    raw,
+    _treg: { served_by: "test" },
+  };
+}
+
+const COMPLETE = {
+  profile: {
+    username: "test-person",
+    urn: "urn:li:fsd_profile:ACoAATEST",
+    firstName: "Test",
+    lastName: "Person",
+    headline: "Building made-up things",
+    profilePicture: PHOTO,
+    position: [
+      { title: "Founder", companyName: "Test Company", companyLogo: PHOTO },
+    ],
+  },
+  supplemental: {
+    backgroundImageUrl: BANNER,
+    followerCount: 120,
+    connectionsCount: 80,
+  },
+};
+
+describe("LinkedIn profile fields from treg", () => {
+  it.each([
+    ["harvestapi", HARVEST],
+    ["a routed answer", routed(HARVEST)],
+  ])("reads photo, banner, name and headline from %s", (_name, raw) => {
+    expect(normalizeTregUserProfile(raw)).toMatchObject(COMPLETE);
+  });
+
+  it("reads anyapi, which has a photo but no banner", () => {
+    const { profile, supplemental } = normalizeTregUserProfile(
+      routed({
+        output: {
+          found: true,
+          data: {
+            name: "Test Person",
+            avatarUrl: PHOTO,
+            experience: [{ company: "Test Company" }],
+          },
+        },
+      })
+    );
+    expect(profile).toMatchObject({
+      username: "test-person",
+      firstName: "Test",
+      headline: "Building made-up things",
+      profilePicture: PHOTO,
+      position: [{ companyName: "Test Company" }],
+    });
+    expect(supplemental.backgroundImageUrl).toBeUndefined();
+  });
+
+  it("reads brightdata, which answers with a list", () => {
+    const { profile, supplemental } = normalizeTregUserProfile(
+      routed([
+        { name: "Test Person", avatar: PHOTO, banner_image: BANNER, url: URL },
+      ])
+    );
+    expect(profile.profilePicture).toBe(PHOTO);
+    expect(supplemental.backgroundImageUrl).toBe(BANNER);
+  });
+
+  it("reads headline, job and school from brightdata", () => {
+    const { profile } = normalizeTregUserProfile([
+      {
+        name: "Test Person",
+        position: "Building made-up things",
+        experience: [
+          {
+            title: "Founder",
+            company: "Test Company",
+            company_logo_url: PHOTO,
+            start_date: "Feb 2014",
+            end_date: "Present",
+          },
+        ],
+        education: [
+          {
+            title: "Test School",
+            start_year: "1994",
+            end_year: "1996",
+            institute_logo_url: PHOTO,
+          },
+        ],
+      },
+    ]);
+    expect(profile).toMatchObject({
+      headline: "Building made-up things",
+      position: [
+        {
+          title: "Founder",
+          companyLogo: PHOTO,
+          start: { year: 2014, month: 2 },
+        },
+      ],
+      educations: [
+        {
+          schoolName: "Test School",
+          schoolLogo: PHOTO,
+          start: { year: 1994 },
+          end: { year: 1996 },
+        },
+      ],
+    });
+  });
+
+  it("reads fiber-ai, which uses snake_case names", () => {
+    const { profile, supplemental } = normalizeTregUserProfile({
+      output: {
+        profile: {
+          first_name: "Test",
+          last_name: "Person",
+          profile_pic: PHOTO,
+          entity_urn: "ACoAATEST",
+          url: URL,
+          locality: "Test City, Testland",
+          follower_count: 120,
+          connection_count: 80,
+          experiences: [{ title: "Founder", company_name: "Test Company" }],
+        },
+      },
+    });
+    expect(profile).toMatchObject({
+      urn: "urn:li:fsd_profile:ACoAATEST",
+      username: "test-person",
+      firstName: "Test",
+      profilePicture: PHOTO,
+      geo: { full: "Test City, Testland" },
+      position: [{ companyName: "Test Company" }],
+    });
+    expect(supplemental).toMatchObject({
+      followerCount: 120,
+      connectionsCount: 80,
+    });
+  });
+
+  it("uses the widest size when an image has no direct link", () => {
+    const { supplemental } = normalizeTregUserProfile({
+      element: {
+        ...HARVEST.element,
+        coverPicture: {
+          url: null,
+          sizes: [
+            { url: PHOTO, width: 400 },
+            { url: BANNER, width: 1600 },
+          ],
+        },
+      },
+    });
+    expect(supplemental.backgroundImageUrl).toBe(BANNER);
+  });
+
+  it("doesn't double the prefix of a full profile id", () => {
+    const entity_urn = "urn:li:fsd_profile:ACoAATEST";
+    expect(normalizeTregUserProfile({ entity_urn }).profile.urn).toBe(
+      entity_urn
+    );
+  });
+
+  it("keeps routed company fields the vendor's answer lacks", () => {
+    expect(
+      normalizeTregCompany({
+        output: { website: "https://example.com" },
+        raw: {
+          output: { company: { name: "Test Company", founded_year: 2005 } },
+        },
+        _treg: { served_by: "fiber-ai.linkedin.company.profile" },
+      })
+    ).toMatchObject({
+      name: "Test Company",
+      website: "https://example.com",
+      founded: { year: 2005 },
+    });
+  });
+
+  it("reads the photo from scrapecreators", () => {
+    expect(
+      normalizeTregUserProfile({ name: "Test Person", image: PHOTO }).profile
+        .profilePicture
+    ).toBe(PHOTO);
+  });
+
+  it("reads a company from harvestapi", () => {
+    expect(
+      normalizeTregCompany({
+        element: {
+          id: "1",
+          name: "Test Company",
+          logo: PHOTO,
+          backgroundCover: BANNER,
+          industries: [{ name: "Software" }],
+          locations: [{ city: "Test City", headquarter: true }],
+        },
+      })
+    ).toMatchObject({
+      name: "Test Company",
+      images: { logo: PHOTO, cover: BANNER },
+      industriesV2: ["Software"],
+      headquarter: { city: "Test City" },
+    });
+  });
+
+  it.each([
+    [
+      "fiber-ai",
+      {
+        output: {
+          company: {
+            name: "Test Company",
+            description: "Made up",
+            logo_url: PHOTO,
+            follower_count: 9,
+            employee_count: 4,
+          },
+        },
+      },
+    ],
+    [
+      "scrapecreators",
+      {
+        name: "Test Company",
+        description: "Made up",
+        logo: PHOTO,
+        followers: 9,
+        employeeCount: 4,
+      },
+    ],
+  ])("reads a company from %s", (_name, raw) => {
+    expect(normalizeTregCompany(raw)).toMatchObject({
+      name: "Test Company",
+      description: "Made up",
+      images: { logo: PHOTO },
+      followerCount: 9,
+      staffCount: 4,
+    });
+  });
+});
