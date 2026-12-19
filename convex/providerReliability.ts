@@ -105,6 +105,8 @@ export const recordProviderRequestResult = internalMutation({
     circuitReason: v.optional(providerCircuitReasonValidator),
     circuitRetryAfterMs: v.optional(v.number()),
     healthEvidence: v.optional(v.boolean()),
+    /** False records the request for cost and failures without judging the provider by it. */
+    affectsCircuit: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const circuitConfig = getSystemRuntimeConfig().providers.circuit;
@@ -126,6 +128,7 @@ export const recordProviderRequestResult = internalMutation({
       durationMs: args.durationMs,
       recordedAt: now,
     });
+    if (args.affectsCircuit === false) return null;
 
     const state = await ctx.db
       .query("providerCircuitStates")

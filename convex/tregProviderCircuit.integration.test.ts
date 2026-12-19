@@ -79,6 +79,31 @@ describe("treg has its own provider circuit", () => {
     ]);
   });
 
+  test("a rate limit on one attempt keeps the circuit closed for other reads", async () => {
+    const t = convexTest(schema, modules);
+    let circuitsDuringFailover: unknown;
+    const responses = [
+      async () => rateLimited(),
+      // Other LinkedIn work checks the circuit while this read fails over.
+      async () => {
+        circuitsDuringFailover = await readCircuits(t);
+        return ok();
+      },
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => responses.shift()!())
+    );
+
+    expect((await getProfile(t)).success).toBe(true);
+
+    expect(circuitsDuringFailover).toEqual({});
+    const events = await t.run((ctx) =>
+      ctx.db.query("providerRequestEvents").collect()
+    );
+    expect(events.map((event) => event.outcome)).toEqual(["error", "success"]);
+  });
+
   test("an open linkdapi circuit does not stop treg reads", async () => {
     const fetchMock = stubResponses(ok);
     const t = convexTest(schema, modules);
