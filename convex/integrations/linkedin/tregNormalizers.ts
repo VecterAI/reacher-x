@@ -443,7 +443,13 @@ function normalizeHarvestOrGenericPost(
     asString(record.commentary) ??
     "";
 
-  const authorRec = asRecord(record.author) ?? asRecord(record.profile) ?? {};
+  // Anyapi puts the author's fields on the post itself.
+  const authorRec = asRecord(record.author) ??
+    asRecord(record.profile) ?? {
+      name: record.authorName,
+      url: record.authorUrl,
+      image: record.avatarUrl,
+    };
   const avatarRec = asRecord(authorRec.avatar);
   const authorUrl =
     asString(authorRec.url) ?? asString(authorRec.linkedinUrl) ?? "";
@@ -466,6 +472,7 @@ function normalizeHarvestOrGenericPost(
     parseTimestampMs(record.datePublished) ??
     parseTimestampMs(record.date) ??
     parseTimestampMs(record.createdAt) ??
+    parseTimestampMs(record.createdUtc) ??
     getLinkedInActivityTimestamp(urn) ??
     getCurrentUTCTimestamp();
   const postedAtRec = asRecord(record.postedAt);
@@ -505,6 +512,12 @@ function normalizeHarvestOrGenericPost(
     mediaContent.push({ type: "video", url: videoUrl });
   }
 
+  // Scrapecreators lists a post's images as plain links.
+  for (const item of Array.isArray(record.images) ? record.images : []) {
+    const url = asString(item);
+    if (url) mediaContent.push({ type: "image", url });
+  }
+
   const resharedRec = getResharedRecord(record);
 
   return {
@@ -526,6 +539,7 @@ function normalizeHarvestOrGenericPost(
         asString(authorRec.profilePictureURL) ??
         asString(authorRec.profilePictureUrl) ??
         asString(avatarRec?.url) ??
+        asString(authorRec.image) ??
         "",
     },
     postedAt: {
@@ -538,6 +552,7 @@ function normalizeHarvestOrGenericPost(
         asNumber(engagementRec.totalReactions) ??
         asNumber(engagementRec.likes) ??
         asNumber(record.reactionCount) ??
+        asNumber(record.likeCount) ??
         0,
       commentsCount:
         asNumber(engagementRec.commentsCount) ??
@@ -567,7 +582,9 @@ export function normalizeTregSearchPostsPage(
   hasMore: boolean;
   nextPaginationToken: string | null;
 } {
-  const root = unwrapOutput(raw);
+  const output = unwrapOutput(raw);
+  // Anyapi answers with `output.data.posts`.
+  const root = asRecord(output.data) ?? output;
   const rows = asRecordArray(
     root.elements ??
       root.posts ??

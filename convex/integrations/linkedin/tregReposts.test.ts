@@ -113,3 +113,73 @@ describe("LinkedIn reposts from treg", () => {
     });
   });
 });
+
+describe("LinkedIn post search from the fallback vendors", () => {
+  const URN = "urn:li:activity:7400000000000000004";
+  const url = `https://www.linkedin.com/feed/update/${URN}`;
+  const EXPECTED = {
+    urn: URN,
+    text: "A made-up post",
+    author: {
+      name: "Test Person",
+      url: "https://www.linkedin.com/in/test-person",
+      profilePictureURL: IMAGE,
+    },
+    postedAt: { timestamp: 1_797_000_000_000 },
+    engagements: { totalReactions: 5, commentsCount: 2 },
+  };
+
+  it("reads anyapi, which nests the posts 1 level deeper", () => {
+    const { posts } = normalizeTregSearchPostsPage(
+      {
+        output: {
+          found: true,
+          data: {
+            nextCursor: null,
+            posts: [
+              {
+                id: "7400000000000000004",
+                url,
+                text: "A made-up post",
+                authorName: "Test Person",
+                authorUrl: EXPECTED.author.url,
+                avatarUrl: IMAGE,
+                createdUtc: 1_797_000_000,
+                reactionCount: 5,
+                commentCount: 2,
+              },
+            ],
+          },
+        },
+      },
+      { start: 0 }
+    );
+    expect(posts).toMatchObject([EXPECTED]);
+  });
+
+  it("reads images, likes and the author's photo from scrapecreators", () => {
+    const { posts } = normalizeTregSearchPostsPage(
+      {
+        posts: [
+          {
+            url,
+            description: "A made-up post",
+            datePublished: new Date(1_797_000_000_000).toISOString(),
+            images: [IMAGE],
+            author: {
+              name: "Test Person",
+              url: EXPECTED.author.url,
+              image: IMAGE,
+            },
+            likeCount: 5,
+            commentCount: 2,
+          },
+        ],
+      },
+      { start: 0 }
+    );
+    expect(posts).toMatchObject([
+      { ...EXPECTED, mediaContent: [{ type: "image", url: IMAGE }] },
+    ]);
+  });
+});
