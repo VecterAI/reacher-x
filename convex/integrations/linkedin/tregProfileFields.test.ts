@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ActionCtx } from "../../_generated/server";
+import type { Doc } from "../../_generated/dataModel";
+import { extractAvatarUrl } from "../../lib/prospectIdentityCore";
+import { collectQualificationDiscoveryEvidence } from "../../lib/qualificationDiscoveryEvidenceCore";
+import { sanitizeProspectDataForWorkflow } from "../../lib/workflowSafeProspect";
 import {
   normalizeTregCompany,
+  normalizeTregPeopleSearchPage,
   normalizeTregUserProfile,
 } from "./tregNormalizers";
 import { fetchTregLinkedInProfile } from "./tregOperations";
@@ -10,6 +15,7 @@ const PHOTO =
   "https://media.licdn.com/dms/image/v2/TEST/profile-displayphoto-shrink_800_800/0/1";
 const BANNER =
   "https://media.licdn.com/dms/image/v2/TEST/profile-displaybackgroundimage/0/1";
+const PLACEHOLDER = "https://static.licdn.com/aero-v1/sc/h/test";
 const URL = "https://www.linkedin.com/in/test-person";
 
 /** Harvestapi's profile shape, with a made-up person. */
@@ -294,6 +300,34 @@ describe("LinkedIn profile fields from treg", () => {
   });
 });
 
+describe("LinkedIn photos in lists and cards", () => {
+  it("keeps the photo people search found, but not the placeholder", () => {
+    const { people } = normalizeTregPeopleSearchPage(
+      {
+        output: {
+          people: [
+            { name: "Test Person", profile_url: URL },
+            { name: "No Photo", profile_url: `${URL}-2` },
+          ],
+        },
+        raw: {
+          results: [
+            { url: URL, image: PHOTO },
+            { url: `${URL}-2`, image: PLACEHOLDER },
+          ],
+        },
+        _treg: { served_by: "exa.people.search" },
+      },
+      { start: 0, count: 10 }
+    );
+    expect(
+      people.map((person) =>
+        extractAvatarUrl(sanitizeProspectDataForWorkflow(person, "linkedin"))
+      )
+    ).toEqual([PHOTO, undefined]);
+  });
+});
+
 describe("LinkedIn profile lookup", () => {
   afterEach(() => vi.unstubAllGlobals());
 
@@ -337,5 +371,33 @@ describe("LinkedIn profile lookup", () => {
     });
     expect(result).toMatchObject(COMPLETE);
     expect(asked).toHaveLength(3);
+  });
+});
+
+describe("LinkedIn qualification evidence", () => {
+  it("accepts a routed answer for the same person and keeps the photo", async () => {
+    const { profile } = normalizeTregUserProfile(routed(HARVEST));
+    const runMutation = vi.fn().mockResolvedValue(null);
+    const result = await collectQualificationDiscoveryEvidence(
+      {
+        runQuery: vi.fn().mockResolvedValue({ description: "x", icps: [] }),
+        runAction: vi
+          .fn()
+          .mockResolvedValueOnce({ success: true, profile })
+          .mockResolvedValueOnce({ posts: [] }),
+        runMutation,
+      } as unknown as ActionCtx,
+      {
+        _id: "prospect",
+        workspaceId: "workspace",
+        platform: "linkedin",
+        discoverySource: "search_people",
+        qualificationStatus: "pending",
+        linkedinUsername: "test-person",
+        data: { username: "test-person" },
+        evidencePosts: [],
+      } as unknown as Doc<"prospects">
+    );
+    expect(extractAvatarUrl(result?.profileData)).toBe(PHOTO);
   });
 });
