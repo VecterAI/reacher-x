@@ -21,6 +21,12 @@ function parseLinkedInCdnUrl(url: string): URL | null {
     : null;
 }
 
+/** LinkedIn signs its media links; `e` is when they stop working (seconds). */
+export function isExpiredLinkedInMediaUrl(url: string, now: number): boolean {
+  const expiresAt = Number(parseLinkedInCdnUrl(url)?.searchParams.get("e"));
+  return expiresAt > 0 && expiresAt * 1000 <= now;
+}
+
 /** True for a streaming playlist, which must not be labelled as an MP4. */
 export function isHlsPlaylistUrl(url: string): boolean {
   const pathname = parseUrl(url)?.pathname ?? "";
@@ -41,6 +47,7 @@ export function isLinkedInCdnImageUrl(url: string): boolean {
   return (
     LINKEDIN_IMAGE_EXTENSIONS.test(pathname) ||
     pathname.includes("/dms/image/") ||
+    /^\/playlist\/vid\/v2\/[^/]+\/[^/]*thumbnail/.test(pathname) ||
     pathname.includes("/profile-displayphoto") ||
     pathname.includes("/profile-displaybackgroundimage") ||
     pathname.includes("/company-logo_")

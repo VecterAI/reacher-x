@@ -11,11 +11,14 @@ import type {
 import Image from "next/image";
 import { OpenGraphPreview } from "@/features/composer/ui/components/OpenGraphPreview";
 import {
+  isExpiredLinkedInMediaUrl,
   isRenderableLinkedInImageUrl,
   normalizeLinkedInMediaType,
 } from "@/shared/lib/linkedin/media";
+import { getCurrentUTCTimestamp } from "@/shared/lib/utils/time/timeUtils";
 import LinkedInGalleryViewer from "./LinkedInGalleryViewer";
 import { LinkedInVideoPlayer } from "./LinkedInVideoPlayer";
+import { LinkedInVideoUnavailable } from "./LinkedInVideoUnavailable";
 import { MediaUnavailablePlaceholder } from "@/shared/ui/components/MediaUnavailablePlaceholder";
 import { MediaRetryButton } from "@/shared/ui/components/MediaRetryButton";
 import { getMediaAspectRatio } from "@/shared/lib/platforms/mediaPresentation";
@@ -27,6 +30,8 @@ import { useRetryableMediaFailures } from "@/shared/ui/hooks/use-retryable-media
 
 export interface LinkedInMediaGridProps {
   media?: UnifiedMedia[];
+  /** Where to watch a video that cannot play here. */
+  postUrl?: string;
   className?: string;
   eager?: boolean;
   layout?: "grid" | "conversation";
@@ -96,27 +101,24 @@ function LinkedInConversationImage({
   );
 }
 
-function LinkedInMediaUnavailable({
-  kind,
+function LinkedInImageUnavailable({
   aspectRatio,
   isRetrying,
   onRetry,
 }: {
-  kind: "image" | "video";
   aspectRatio: number;
   isRetrying?: boolean;
   onRetry: () => void;
 }) {
-  const label = kind === "video" ? "Video" : "Image";
   return (
     <MediaUnavailablePlaceholder
-      kind={kind}
-      title={`${label} unavailable`}
+      kind="image"
+      title="Image unavailable"
       aspectRatio={aspectRatio}
       className="min-h-0"
       action={
         <MediaRetryButton
-          label={label}
+          label="Image"
           isRetrying={isRetrying}
           onRetry={onRetry}
         />
@@ -127,21 +129,23 @@ function LinkedInMediaUnavailable({
 
 function LinkedInUnavailableAttachment({
   media,
+  postUrl,
 }: {
   media: UnavailableUnifiedMedia;
+  postUrl?: string;
 }) {
-  const kind =
-    media.type === "video"
-      ? "video"
-      : media.type === "image"
-        ? "image"
-        : "file";
-  const label =
-    media.type === "video"
-      ? "Video"
-      : media.type === "image"
-        ? "Image"
-        : "Attachment";
+  if (media.type === "video") {
+    return (
+      <LinkedInVideoUnavailable
+        aspectRatio={getMediaAspectRatio(media)}
+        posterUrl={media.posterUrl}
+        postUrl={postUrl}
+      />
+    );
+  }
+
+  const kind = media.type === "image" ? "image" : "file";
+  const label = media.type === "image" ? "Image" : "Attachment";
 
   return (
     <MediaUnavailablePlaceholder
@@ -235,8 +239,7 @@ function LinkedInImageGrid({
               className={cn("relative", isTallThree && "row-span-2")}
             >
               {failedMediaUrls.has(media.url) ? (
-                <LinkedInMediaUnavailable
-                  kind="image"
+                <LinkedInImageUnavailable
                   aspectRatio={getMediaAspectRatio(media)}
                   isRetrying={retryingMediaUrls.has(media.url)}
                   onRetry={() => onRetry(media)}
@@ -296,6 +299,7 @@ function LinkedInImageGrid({
 
 export const LinkedInMediaGrid: React.FC<LinkedInMediaGridProps> = ({
   media,
+  postUrl,
   className,
   eager = false,
   layout = "grid",
@@ -303,6 +307,7 @@ export const LinkedInMediaGrid: React.FC<LinkedInMediaGridProps> = ({
 }) => {
   const [viewerOpen, setViewerOpen] = React.useState(false);
   const [initialIndex, setInitialIndex] = React.useState(0);
+  const [retriedVideoUrl, setRetriedVideoUrl] = React.useState<string>();
   const {
     failedKeys: failedMediaUrls,
     markFailed: markMediaUnavailable,
@@ -335,6 +340,7 @@ export const LinkedInMediaGrid: React.FC<LinkedInMediaGridProps> = ({
           <LinkedInUnavailableAttachment
             key={getUnavailableMediaKey(item)}
             media={item}
+            postUrl={postUrl}
           />
         ))}
       </div>
@@ -370,6 +376,7 @@ export const LinkedInMediaGrid: React.FC<LinkedInMediaGridProps> = ({
           <LinkedInUnavailableAttachment
             key={getUnavailableMediaKey(item)}
             media={item}
+            postUrl={postUrl}
           />
         ))}
       </div>
@@ -399,16 +406,35 @@ export const LinkedInMediaGrid: React.FC<LinkedInMediaGridProps> = ({
 
   if (count === 1) {
     const m = items[0]!;
+    const posterUrl = m.posterUrl !== m.url ? m.posterUrl : undefined;
+    const isExpiredVideo =
+      m.type === "video" &&
+      isExpiredLinkedInMediaUrl(m.url, getCurrentUTCTimestamp());
+    // Loading the same link again helps once, after a network problem. Only
+    // `onRetry` can replace a link that expired or keeps failing.
+    const canRetryVideo =
+      Boolean(onRetry) || (!isExpiredVideo && retriedVideoUrl !== m.url);
+    const retryVideo = (item: AvailableUnifiedMedia) => {
+      setRetriedVideoUrl(item.url);
+      retryMedia(item);
+    };
     return (
       <>
         <div className={cn("overflow-hidden rounded-md", className)}>
-          {failedMediaUrls.has(m.url) &&
-          (m.type === "video" || m.type === "image") ? (
-            <LinkedInMediaUnavailable
-              kind={m.type}
+          {m.type === "image" && failedMediaUrls.has(m.url) ? (
+            <LinkedInImageUnavailable
               aspectRatio={getFailedAspectRatio(m)}
               isRetrying={retryingMediaUrls.has(m.url)}
               onRetry={() => retryMedia(m)}
+            />
+          ) : m.type === "video" &&
+            (isExpiredVideo || failedMediaUrls.has(m.url)) ? (
+            <LinkedInVideoUnavailable
+              aspectRatio={getFailedAspectRatio(m)}
+              posterUrl={posterUrl}
+              postUrl={postUrl}
+              isRetrying={retryingMediaUrls.has(m.url)}
+              onRetry={canRetryVideo ? () => retryVideo(m) : undefined}
             />
           ) : m.type === "video" ? (
             <div
@@ -422,7 +448,7 @@ export const LinkedInMediaGrid: React.FC<LinkedInMediaGridProps> = ({
             >
               <LinkedInVideoPlayer
                 url={m.url}
-                posterUrl={m.posterUrl !== m.url ? m.posterUrl : undefined}
+                posterUrl={posterUrl}
                 onError={() => markUnavailable(m)}
               />
             </div>
@@ -486,9 +512,8 @@ export const LinkedInMediaGrid: React.FC<LinkedInMediaGridProps> = ({
         <div className={cn("flex flex-col gap-1", className)}>
           {items.map((m, index) =>
             failedMediaUrls.has(m.url) ? (
-              <LinkedInMediaUnavailable
+              <LinkedInImageUnavailable
                 key={getAvailableMediaKey(m)}
-                kind="image"
                 aspectRatio={getFailedAspectRatio(m)}
                 isRetrying={retryingMediaUrls.has(m.url)}
                 onRetry={() => retryMedia(m)}

@@ -3,6 +3,7 @@ import {
   isRenderableLinkedInImageUrl as isProviderImageUrl,
 } from "../../../shared/lib/linkedin/media";
 export {
+  isExpiredLinkedInMediaUrl,
   isHlsPlaylistUrl,
   isLinkedInCdnImageUrl,
 } from "../../../shared/lib/linkedin/media";

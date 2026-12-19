@@ -1,21 +1,30 @@
 // @vitest-environment node
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { isHlsPlaylistUrl } from "@/shared/lib/linkedin/media";
+import {
+  isExpiredLinkedInMediaUrl,
+  isHlsPlaylistUrl,
+  isRenderableLinkedInImageUrl,
+} from "@/shared/lib/linkedin/media";
 import { pickH264PlaylistUrl } from "@/shared/lib/linkedin/videoPlaylist";
 import type { UnifiedMedia } from "@/shared/lib/platforms/types";
 import { LinkedInMediaGrid } from "./LinkedInMediaGrid";
 
+const POST_URL =
+  "https://www.linkedin.com/feed/update/urn:li:activity:7400000000000000001/";
 const POSTER =
   "https://media.licdn.com/dms/image/v2/TEST/videocover-high/TEST/0/1?e=2147483647";
 const LIVE = "e=2147483647";
+const EXPIRED = "e=1700000000";
 const video = (kind: string, expiry: string) =>
   `https://dms.licdn.com/playlist/vid/v2/TEST/${kind}/TEST/0/1?${expiry}`;
 const MP4 = "mp4-720p-30fp-crf28";
 const PLAYLIST = `https://dms.licdn.com/playlist/vid/dynamic/TEST/TEST?${LIVE}`;
 
-function render(media: UnifiedMedia) {
-  return renderToStaticMarkup(<LinkedInMediaGrid media={[media]} />);
+function render(media: UnifiedMedia, onRetry?: () => void) {
+  return renderToStaticMarkup(
+    <LinkedInMediaGrid media={[media]} postUrl={POST_URL} onRetry={onRetry} />
+  );
 }
 
 describe("LinkedIn post video", () => {
@@ -27,6 +36,7 @@ describe("LinkedIn post video", () => {
     });
     expect(html).toContain(`poster="${POSTER}"`);
     expect(html).toContain('type="video/mp4"');
+    expect(html).not.toContain("play here");
   });
 
   it("does not hand a streaming playlist to the player as an MP4", () => {
@@ -35,15 +45,60 @@ describe("LinkedIn post video", () => {
     expect(html).toContain(`poster="${POSTER}"`);
     expect(html).not.toContain('type="video/mp4"');
   });
+
+  it.each<[string, UnifiedMedia]>([
+    [
+      "an expired link",
+      { type: "video", url: video(MP4, EXPIRED), posterUrl: POSTER },
+    ],
+    [
+      "no playable link",
+      { type: "video", unavailable: true, posterUrl: POSTER },
+    ],
+  ])("shows the thumbnail and the post link for %s", (_case, media) => {
+    const html = render(media);
+    expect(html).not.toContain("<video");
+    expect(html).toContain("videocover-high");
+    expect(html).toContain(`href="${POST_URL}"`);
+    expect(html).toContain("Open on LinkedIn");
+    expect(html).not.toContain("Retry");
+  });
+
+  it("offers Retry on an expired link only when it can fetch a new one", () => {
+    const html = render({ type: "video", url: video(MP4, EXPIRED) }, () => {});
+    expect(html).toContain("Retry");
+  });
 });
 
 describe("LinkedIn media links", () => {
+  it("reads the expiry of LinkedIn links only", () => {
+    const now = 1_800_000_000_000;
+    expect(isExpiredLinkedInMediaUrl(video(MP4, EXPIRED), now)).toBe(true);
+    expect(isExpiredLinkedInMediaUrl(video(MP4, LIVE), now)).toBe(false);
+    expect(isExpiredLinkedInMediaUrl(video(MP4, ""), now)).toBe(false);
+    expect(
+      isExpiredLinkedInMediaUrl(`https://example.com/v.mp4?${EXPIRED}`, now)
+    ).toBe(false);
+  });
+
   it("recognizes streaming playlists", () => {
     expect(isHlsPlaylistUrl("https://example.com/a/master.m3u8?x=1")).toBe(
       true
     );
     expect(isHlsPlaylistUrl(PLAYLIST)).toBe(true);
     expect(isHlsPlaylistUrl(video(MP4, LIVE))).toBe(false);
+  });
+
+  it("recognizes video thumbnails served next to the video", () => {
+    expect(
+      isRenderableLinkedInImageUrl(video("thumbnail-shrink_720_1280", LIVE))
+    ).toBe(true);
+    expect(
+      isRenderableLinkedInImageUrl(
+        video("feedshare-video-thumbnail-high", LIVE)
+      )
+    ).toBe(true);
+    expect(isRenderableLinkedInImageUrl(video(MP4, LIVE))).toBe(false);
   });
 });
 
