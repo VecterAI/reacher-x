@@ -368,7 +368,7 @@ export async function fetchTregLinkedInContactInfo(
 
 /**
  * Fetch full LinkedIn user profile (plus overview fields and websites in 1 call)
- * via fetchinio with routed treg and harvestapi fallbacks.
+ * via fetchinio with harvestapi and routed treg fallbacks.
  */
 export async function fetchTregLinkedInProfile(
   ctx: ActionCtx,
@@ -384,6 +384,8 @@ export async function fetchTregLinkedInProfile(
 }> {
   const identifier = args.username?.trim() || args.urn?.trim() || "";
   const profileUrl = toLinkedInProfileUrl(identifier);
+  const isEmpty = ({ profile }: { profile: LinkedInProfile }) =>
+    !profile.firstName && !profile.username;
 
   const attempts: TregCallAttempt<{
     profile: LinkedInProfile;
@@ -394,13 +396,10 @@ export async function fetchTregLinkedInProfile(
       method: "GET",
       query: { profileUrlOrUrn: identifier },
       parse: normalizeTregUserProfile,
+      isEmpty,
     },
-    {
-      toolId: "treg.linkedin.user.profile",
-      method: "POST",
-      body: { linkedin_url: profileUrl },
-      parse: normalizeTregUserProfile,
-    },
+    // Before the routed call, which can pick a vendor without banner, headline
+    // or profile id.
     {
       toolId: "harvestapi.linkedin.user.profile",
       method: "GET",
@@ -408,6 +407,14 @@ export async function fetchTregLinkedInProfile(
         ? { publicIdentifier: args.username }
         : { profileId: identifier.replace(/^urn:li:fsd_profile:/i, "") },
       parse: normalizeTregUserProfile,
+      isEmpty,
+    },
+    {
+      toolId: "treg.linkedin.user.profile",
+      method: "POST",
+      body: { linkedin_url: profileUrl },
+      parse: normalizeTregUserProfile,
+      isEmpty,
     },
   ];
 

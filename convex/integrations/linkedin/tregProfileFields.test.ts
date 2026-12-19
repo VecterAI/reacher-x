@@ -1,8 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ActionCtx } from "../../_generated/server";
 import {
   normalizeTregCompany,
   normalizeTregUserProfile,
 } from "./tregNormalizers";
+import { fetchTregLinkedInProfile } from "./tregOperations";
 
 const PHOTO =
   "https://media.licdn.com/dms/image/v2/TEST/profile-displayphoto-shrink_800_800/0/1";
@@ -289,5 +291,51 @@ describe("LinkedIn profile fields from treg", () => {
       followerCount: 9,
       staffCount: 4,
     });
+  });
+});
+
+describe("LinkedIn profile lookup", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function answer(responses: Record<string, unknown>) {
+    vi.stubEnv("TREG_API_KEY", "test");
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      const toolId = url.split("/").pop()!.split("?")[0]!;
+      asked.push(toolId);
+      return toolId in responses
+        ? Response.json(responses[toolId])
+        : Response.json({ error: "paused" }, { status: 503 });
+    });
+    return asked;
+  }
+  const ctx = {
+    runQuery: vi.fn().mockResolvedValue({ allowed: true }),
+    runMutation: vi.fn().mockResolvedValue({ allowed: true }),
+    runAction: vi.fn().mockResolvedValue(null),
+  } as unknown as ActionCtx;
+
+  it("asks harvestapi once when fetchinio is down", async () => {
+    const asked = answer({ "harvestapi.linkedin.user.profile": HARVEST });
+    const result = await fetchTregLinkedInProfile(ctx, {
+      username: "test-person",
+    });
+    expect(result).toMatchObject(COMPLETE);
+    expect(asked).toEqual([
+      "fetchinio.linkedin.user.profile",
+      "harvestapi.linkedin.user.profile",
+    ]);
+  });
+
+  it("asks the next provider when one has no such person", async () => {
+    const asked = answer({
+      "harvestapi.linkedin.user.profile": { element: null, status: 404 },
+      "treg.linkedin.user.profile": routed(HARVEST),
+    });
+    const result = await fetchTregLinkedInProfile(ctx, {
+      username: "test-person",
+    });
+    expect(result).toMatchObject(COMPLETE);
+    expect(asked).toHaveLength(3);
   });
 });
