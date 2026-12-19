@@ -2,8 +2,11 @@
 
 import * as React from "react";
 
-export function useExpandableClamp(text: string, expanded: boolean) {
-  const textRef = React.useRef<HTMLSpanElement | null>(null);
+export function useExpandableClamp<T extends HTMLElement = HTMLSpanElement>(
+  text: string,
+  expanded: boolean
+) {
+  const textRef = React.useRef<T | null>(null);
   const [canExpand, setCanExpand] = React.useState(false);
 
   React.useEffect(() => {
