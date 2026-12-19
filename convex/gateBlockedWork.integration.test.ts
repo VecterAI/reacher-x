@@ -333,3 +333,29 @@ describe("qualification blocked by an open provider circuit", () => {
     expect(await getScheduled("startQualification")).toHaveLength(0);
   });
 });
+
+describe("enrichment blocked by an open provider circuit", () => {
+  test("releases its claim and is retried after the circuit", async () => {
+    const { t, prospectId, workspaceId, getProspect, getScheduled } =
+      await fixture({
+        qualificationStatus: "qualified",
+        enrichmentStatus: "pending",
+        enrichmentWorkflowId: "pending:claim",
+      });
+    expect(
+      await t.action(internal.workflows.enrichment.runEnrichmentWorkflow, {
+        prospectId,
+        workspaceId,
+        claimToken: "pending:claim",
+      })
+    ).toEqual({ workflowId: "", blockedReasons: ["provider_circuit_open"] });
+
+    expect((await getProspect()).enrichmentWorkflowId).toBeUndefined();
+    const retries = await getScheduled("startEnrichment");
+    expect(retries).toHaveLength(1);
+    expect(retries[0].scheduledTime).toBeGreaterThanOrEqual(
+      now + 5 * MINUTE_MS
+    );
+    expect(retries[0].args[0]).toMatchObject({ prospectId, workspaceId });
+  });
+});

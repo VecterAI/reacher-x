@@ -33,7 +33,11 @@ import {
 } from "../validators";
 import { getNestedRecord, getStringProperty } from "../lib/typeGuards";
 import { isWorkspaceAutomationActive } from "../lib/workspaceSystem";
-import type { BackgroundWorkBlockReason } from "../lib/backgroundWorkGuards";
+import {
+  getProviderCircuitRetryAt,
+  type BackgroundWorkBlockReason,
+} from "../lib/backgroundWorkGuards";
+import { getCurrentUTCTimestamp } from "../../shared/lib/utils/time/timeUtils";
 import {
   sanitizeLinkedInCompanyDataForWorkflow,
   sanitizeLinkedInContactInfoForWorkflow,
@@ -1187,6 +1191,12 @@ export const runEnrichmentWorkflow = internalAction({
     );
     if (!gate.allowed) {
       await releaseClaim();
+      if (gate.reasons.includes("provider_circuit_open")) {
+        await ctx.runMutation(
+          internal.workflows.enrichment.retryEnrichmentAfterCircuitInternal,
+          { prospectId: args.prospectId, force: args.force }
+        );
+      }
       return { workflowId: "", blockedReasons: gate.reasons };
     }
 
@@ -1226,6 +1236,38 @@ export const runEnrichmentWorkflow = internalAction({
     }
 
     return { workflowId: wfId };
+  },
+});
+
+/**
+ * Schedule enrichment again once the provider should be back. Unlike
+ * qualification, no recovery job picks up enrichment that was blocked.
+ */
+export const retryEnrichmentAfterCircuitInternal = internalMutation({
+  args: {
+    prospectId: v.id("prospects"),
+    force: v.optional(v.boolean()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const prospect = await ctx.db.get(args.prospectId);
+    // A claim here means another enrichment run already took over.
+    if (!prospect || prospect.enrichmentWorkflowId) return null;
+
+    await ctx.scheduler.runAt(
+      await getProviderCircuitRetryAt(
+        ctx,
+        prospect.platform,
+        getCurrentUTCTimestamp()
+      ),
+      internal.workflows.enrichment.startEnrichment,
+      {
+        prospectId: prospect._id,
+        workspaceId: prospect.workspaceId,
+        force: args.force,
+      }
+    );
+    return null;
   },
 });
 
