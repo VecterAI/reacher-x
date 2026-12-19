@@ -441,6 +441,15 @@ export async function requestTregWithFallback<T>(
     } catch (error) {
       lastError = error;
       if (!shouldFailoverTregError(error)) {
+        // A provider that does not know this input does not undo the valid
+        // empty result an earlier provider already returned.
+        if (
+          lastEmptyResult &&
+          error instanceof TregRequestError &&
+          error.status === 404
+        ) {
+          return lastEmptyResult;
+        }
         throw error;
       }
       if (!hasMoreAttempts) {
