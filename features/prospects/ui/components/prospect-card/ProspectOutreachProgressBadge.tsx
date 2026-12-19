@@ -12,13 +12,13 @@ import { cn } from "@/shared/lib/utils";
 import { AsciiSpinnerText } from "@/shared/ui/components/AsciiSpinnerText";
 import { Badge } from "@/shared/ui/components/Badge";
 import {
-  CalendarClockIcon,
-  CheckIcon,
-  ErrorIcon,
-  PauseCircleIcon,
-  WarningIcon,
-  ReplyIcon,
-} from "@/shared/ui/components/icons";
+  Check,
+  CircleAlert,
+  CirclePause,
+  Clock,
+  Reply,
+  TriangleAlert,
+} from "lucide-react";
 
 const INDICATOR_TONE_CLASS_NAMES: Record<OutreachProgressTone, string> = {
   active: "text-primary",
@@ -32,12 +32,12 @@ const STATIC_INDICATOR_ICONS: Record<
   Exclude<OutreachProgressIndicator, "spinner">,
   ComponentType<{ className?: string }>
 > = {
-  waiting: CalendarClockIcon,
-  attention: WarningIcon,
-  reply: ReplyIcon,
-  paused: PauseCircleIcon,
-  blocked: ErrorIcon,
-  success: CheckIcon,
+  waiting: Clock,
+  attention: TriangleAlert,
+  reply: Reply,
+  paused: CirclePause,
+  blocked: CircleAlert,
+  success: Check,
 };
 
 interface ProspectOutreachProgressBadgeProps {
@@ -100,10 +100,7 @@ function StaticIndicatorContent({
 
   return (
     <>
-      <Icon
-        className={cn("size-3.5 shrink-0 fill-current", toneClassName)}
-        aria-hidden
-      />
+      <Icon className={cn("size-3.5 shrink-0", toneClassName)} aria-hidden />
       <span className="truncate font-mono text-xs" role="status">
         {label}
       </span>

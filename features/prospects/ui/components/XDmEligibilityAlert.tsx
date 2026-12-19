@@ -8,7 +8,7 @@ import {
   AlertTitle,
 } from "@/shared/ui/components/Alert";
 import { Button } from "@/shared/ui/components/Button";
-import { WarningIcon } from "@/shared/ui/components/icons";
+import { TriangleAlert } from "lucide-react";
 
 export function XDmEligibilityAlert({
   eligibility,
@@ -42,7 +42,7 @@ export function XDmEligibilityAlert({
 
   return (
     <Alert className="mt-2">
-      <WarningIcon className="size-4 fill-current" aria-hidden />
+      <TriangleAlert className="size-4" aria-hidden />
       <AlertTitle className="text-sm leading-5 text-balance">
         {eligibility.reasonTitle ?? "DM unavailable"}
       </AlertTitle>

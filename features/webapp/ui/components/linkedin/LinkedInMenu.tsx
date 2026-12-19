@@ -12,13 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/shared/ui/components/DropdownMenu";
 import { Button } from "@/shared/ui/components/Button";
-import {
-  ContentCopyIcon,
-  LinkIcon,
-  MoreHorizIcon,
-  OpenInNewIcon,
-  PersonIcon,
-} from "@/shared/ui/components/icons";
+import { Copy, ExternalLink, Link2, MoreHorizontal, User } from "lucide-react";
 import { toast } from "sonner";
 
 export interface LinkedInMenuProps {
@@ -55,7 +49,10 @@ export const LinkedInMenu: React.FC<LinkedInMenuProps> = ({
           aria-label="More options"
           className={className}
         >
-          <MoreHorizIcon className="fill-muted-foreground" aria-hidden="true" />
+          <MoreHorizontal
+            className="text-muted-foreground size-4"
+            aria-hidden="true"
+          />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
@@ -68,7 +65,7 @@ export const LinkedInMenu: React.FC<LinkedInMenuProps> = ({
               window.open(postUrl, "_blank", "noopener,noreferrer");
             }}
           >
-            <OpenInNewIcon className="fill-current" aria-hidden="true" />
+            <ExternalLink className="size-4" aria-hidden="true" />
             Open on LinkedIn
           </DropdownMenuItem>
         )}
@@ -79,7 +76,7 @@ export const LinkedInMenu: React.FC<LinkedInMenuProps> = ({
               copy(text, "Post text");
             }}
           >
-            <ContentCopyIcon className="fill-current" aria-hidden="true" />
+            <Copy className="size-4" aria-hidden="true" />
             Copy post text
           </DropdownMenuItem>
         )}
@@ -90,7 +87,7 @@ export const LinkedInMenu: React.FC<LinkedInMenuProps> = ({
               copy(postUrl, "Post link");
             }}
           >
-            <LinkIcon className="fill-current" aria-hidden="true" />
+            <Link2 className="size-4" aria-hidden="true" />
             Copy post link
           </DropdownMenuItem>
         )}
@@ -102,7 +99,7 @@ export const LinkedInMenu: React.FC<LinkedInMenuProps> = ({
               window.open(profileUrl, "_blank", "noopener,noreferrer");
             }}
           >
-            <PersonIcon className="fill-current" aria-hidden="true" />
+            <User className="size-4" aria-hidden="true" />
             View profile
           </DropdownMenuItem>
         )}
@@ -113,7 +110,7 @@ export const LinkedInMenu: React.FC<LinkedInMenuProps> = ({
               copy(profileUrl, "Profile link");
             }}
           >
-            <LinkIcon className="fill-current" aria-hidden="true" />
+            <Link2 className="size-4" aria-hidden="true" />
             Copy profile link
           </DropdownMenuItem>
         )}

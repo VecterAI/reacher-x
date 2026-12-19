@@ -21,18 +21,18 @@ import { Button } from "@/shared/ui/components/Button";
 import AnimatedPercent from "@/shared/ui/components/AnimatedPercent";
 import Link from "next/link";
 import {
-  CallIcon,
-  ModeHeatIcon,
-  MailIcon,
-  LocationOnIcon,
-  AppBadgingIcon,
-  StoreIcon,
-  GlobeIcon,
-  PaidIcon,
-  SearchActivityIcon,
-  FactCheckIcon,
-  Cognition2Icon,
-} from "@/shared/ui/components/icons";
+  Brain,
+  CircleDollarSign,
+  CircleDot,
+  ClipboardCheck,
+  Flame,
+  Globe,
+  Mail,
+  MapPin,
+  Phone,
+  Search,
+  Store,
+} from "lucide-react";
 import { useActiveUseCaseLabels } from "@/shared/hooks";
 import { useExpandableClamp } from "@/shared/hooks/useExpandableClamp";
 import type { Doc } from "@/convex/_generated/dataModel";
@@ -291,7 +291,6 @@ export function ProspectDetailsCard({
         icon={
           <MatchResultIcon
             result={qualificationPresentation.icon}
-            className="fill-current"
             aria-hidden
           />
         }
@@ -303,7 +302,7 @@ export function ProspectDetailsCard({
 
       {/* Fit (always visible) */}
       <DetailRow
-        icon={<ModeHeatIcon className="fill-current" aria-hidden />}
+        icon={<Flame className="size-4" aria-hidden />}
         label="Match"
         valueClassName="text-foreground"
       >
@@ -317,10 +316,7 @@ export function ProspectDetailsCard({
       </DetailRow>
 
       {qualificationSourceCount > 0 && onQualificationSourcesClick ? (
-        <DetailRow
-          icon={<FactCheckIcon className="fill-current" />}
-          label="Source"
-        >
+        <DetailRow icon={<ClipboardCheck className="size-4" />} label="Source">
           <button
             type="button"
             onClick={onQualificationSourcesClick}
@@ -334,7 +330,7 @@ export function ProspectDetailsCard({
 
       {qualificationReasoning ? (
         <DetailRow
-          icon={<Cognition2Icon className="fill-current" />}
+          icon={<Brain className="size-4" />}
           label="Reasoning"
           className="items-start"
           valueClassName="text-muted-foreground whitespace-pre-line overflow-visible [overflow-wrap:anywhere] [&_a]:text-muted-foreground [&_a]:hover:underline"
@@ -347,40 +343,28 @@ export function ProspectDetailsCard({
       ) : null}
 
       {/* Status (always visible) */}
-      <DetailRow
-        icon={<AppBadgingIcon className="fill-current" />}
-        label="Status"
-      >
+      <DetailRow icon={<CircleDot className="size-4" />} label="Status">
         <Badge variant="secondary" className="text-xs">
           {stageLabels[status]}
         </Badge>
       </DetailRow>
 
       {foundViaLabel ? (
-        <DetailRow
-          icon={<SearchActivityIcon className="fill-current" />}
-          label="Found via"
-        >
+        <DetailRow icon={<Search className="size-4" />} label="Found via">
           {foundViaLabel}
         </DetailRow>
       ) : null}
 
       {/* Company (always visible if present) */}
       {company && (
-        <DetailRow
-          icon={<StoreIcon className="fill-current" />}
-          label="Company"
-        >
+        <DetailRow icon={<Store className="size-4" />} label="Company">
           {company}
         </DetailRow>
       )}
 
       {/* Website URL (always visible if present) */}
       {resolvedWebsiteHref && (
-        <DetailRow
-          icon={<GlobeIcon className="fill-current" />}
-          label="Website"
-        >
+        <DetailRow icon={<Globe className="size-4" />} label="Website">
           <Link
             href={resolvedWebsiteHref}
             target="_blank"
@@ -393,7 +377,7 @@ export function ProspectDetailsCard({
       )}
 
       {email ? (
-        <DetailRow icon={<MailIcon className="fill-current" />} label="Email">
+        <DetailRow icon={<Mail className="size-4" />} label="Email">
           <div>
             <a
               href={`mailto:${email}`}
@@ -407,7 +391,7 @@ export function ProspectDetailsCard({
       ) : null}
 
       {phone ? (
-        <DetailRow icon={<CallIcon className="size-4" />} label="Phone">
+        <DetailRow icon={<Phone className="size-4" />} label="Phone">
           <div>
             <a
               href={`tel:${buildTelHref(phone)}`}
@@ -459,7 +443,7 @@ export function ProspectDetailsCard({
         <>
           {finance && (
             <DetailRow
-              icon={<PaidIcon className="fill-current" />}
+              icon={<CircleDollarSign className="size-4" />}
               label="Finance"
             >
               {hasFinanceEvidence ? (
@@ -477,10 +461,7 @@ export function ProspectDetailsCard({
           )}
 
           {location && (
-            <DetailRow
-              icon={<LocationOnIcon className="fill-current" />}
-              label="Location"
-            >
+            <DetailRow icon={<MapPin className="size-4" />} label="Location">
               {location}
             </DetailRow>
           )}

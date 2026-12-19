@@ -47,13 +47,13 @@ import {
   TabsTrigger,
 } from "@/shared/ui/components/Tabs";
 import {
-  AlternateEmailIcon,
-  CheckCircleIcon,
-  LinkIcon,
-  MailIcon,
-  MoreHorizIcon,
-  OpenInNewIcon,
-} from "@/shared/ui/components/icons";
+  AtSign,
+  CheckCircle2,
+  ExternalLink,
+  Link2,
+  Mail,
+  MoreHorizontal,
+} from "lucide-react";
 import type {
   LinkedInProfileData,
   LinkedInProfileIdentity,
@@ -1045,14 +1045,14 @@ export function LinkedInProfilePanel({
               aria-label="Message on LinkedIn"
               onClick={onOpenConversation}
             >
-              <MailIcon className="fill-current" />
+              <Mail className="size-4" />
             </Button>
           ) : null}
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" size="xsIcon" aria-label="Profile menu">
-                <MoreHorizIcon className="fill-current" />
+                <MoreHorizontal className="size-4" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
@@ -1062,7 +1062,7 @@ export function LinkedInProfilePanel({
                 <DropdownMenuItem
                   onClick={() => window.open(profileUrl, "_blank")}
                 >
-                  <OpenInNewIcon className="fill-current" />
+                  <ExternalLink className="size-4" />
                   Open on LinkedIn
                 </DropdownMenuItem>
               ) : null}
@@ -1081,7 +1081,7 @@ export function LinkedInProfilePanel({
                     )
                   }
                 >
-                  <LinkIcon className="fill-current" />
+                  <Link2 className="size-4" />
                   Copy profile link
                 </DropdownMenuItem>
               ) : null}
@@ -1102,7 +1102,7 @@ export function LinkedInProfilePanel({
                       )
                   }
                 >
-                  <AlternateEmailIcon className="fill-current" />
+                  <AtSign className="size-4" />
                   Copy email address
                 </DropdownMenuItem>
               ) : null}
@@ -1406,7 +1406,7 @@ export function LinkedInProfilePanel({
               <Badge key={skill.name} variant="outline" className="font-normal">
                 {skill.name}
                 {skill.passedAssessment ? (
-                  <CheckCircleIcon className="ml-0.5 size-3 fill-current" />
+                  <CheckCircle2 className="ml-0.5 size-3" />
                 ) : null}
               </Badge>
             ))}
@@ -1466,7 +1466,7 @@ export function LinkedInProfilePanel({
           <div className="mt-2 space-y-2 px-4 text-sm">
             {profileData.contact.emailAddress ? (
               <p className="flex items-center gap-2">
-                <AlternateEmailIcon className="fill-muted-foreground shrink-0" />
+                <AtSign className="text-muted-foreground size-4 shrink-0" />
                 <span className="truncate font-mono">
                   {profileData.contact.emailAddress}
                 </span>
@@ -1474,7 +1474,7 @@ export function LinkedInProfilePanel({
             ) : null}
             {profileData.contact.websites?.map((site) => (
               <p key={site.url} className="flex items-center gap-2">
-                <LinkIcon className="fill-muted-foreground shrink-0" />
+                <Link2 className="text-muted-foreground size-4 shrink-0" />
                 <Link
                   href={site.url}
                   target="_blank"
@@ -1560,7 +1560,7 @@ export function LinkedInProfilePanel({
             ) : null}
             {profileData.currentCompany.website ? (
               <p className="flex items-center gap-1">
-                <LinkIcon className="fill-muted-foreground shrink-0" />
+                <Link2 className="text-muted-foreground size-4 shrink-0" />
                 <Link
                   href={profileData.currentCompany.website}
                   target="_blank"

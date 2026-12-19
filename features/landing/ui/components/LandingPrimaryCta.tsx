@@ -11,7 +11,7 @@ import {
   NEW_WORKSPACE_SETUP_AUTH_RETURN_TO,
 } from "@/shared/lib/urls/authRoutes";
 import { buttonVariants } from "@/shared/ui/components/Button";
-import { ChangeHistoryIcon } from "@/shared/ui/components/icons";
+import { Triangle } from "lucide-react";
 import { LandingAuthLink } from "./LandingAuthLink";
 
 interface LandingPrimaryCtaProps {
@@ -42,7 +42,7 @@ export function LandingPrimaryCta({
   if (loading) {
     return (
       <span className={classNames} aria-busy="true" aria-disabled="true">
-        <ChangeHistoryIcon className="size-4 fill-current" aria-hidden="true" />
+        <Triangle className="size-4" aria-hidden="true" />
         Get started
       </span>
     );
@@ -51,7 +51,7 @@ export function LandingPrimaryCta({
   if (user) {
     return (
       <Link href="/" className={classNames} onClick={onClick}>
-        <ChangeHistoryIcon className="size-4 fill-current" aria-hidden="true" />
+        <Triangle className="size-4" aria-hidden="true" />
         Dashboard
       </Link>
     );
@@ -63,7 +63,7 @@ export function LandingPrimaryCta({
       className={classNames}
       onClick={onClick}
     >
-      <ChangeHistoryIcon className="size-4 fill-current" aria-hidden="true" />
+      <Triangle className="size-4" aria-hidden="true" />
       Get started
     </LandingAuthLink>
   );

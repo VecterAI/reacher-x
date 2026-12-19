@@ -11,13 +11,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/shared/ui/components/DropdownMenu";
-import {
-  ContentCopyIcon,
-  MoreHorizIcon,
-  OpenInNewIcon,
-  PersonIcon,
-  TwitterIcon,
-} from "@/shared/ui/components/icons";
+import { Copy, ExternalLink, MoreHorizontal, User } from "lucide-react";
+import { TwitterIcon } from "@/shared/ui/components/icons";
 
 export interface XDmConversationMenuProps {
   profileUrl?: string | null;
@@ -73,7 +68,7 @@ export function XDmConversationMenu({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="outline" size="xsIcon" aria-label="Conversation menu">
-          <MoreHorizIcon className="fill-muted-foreground" />
+          <MoreHorizontal className="text-muted-foreground size-4" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
@@ -87,13 +82,13 @@ export function XDmConversationMenu({
         ) : null}
         {profileUrl ? (
           <DropdownMenuItem onClick={handleCopyProfile}>
-            <ContentCopyIcon className="fill-current" aria-hidden />
+            <Copy className="size-4" aria-hidden />
             Copy profile link
           </DropdownMenuItem>
         ) : null}
         {profileUrl ? (
           <DropdownMenuItem onClick={handleOpenTwitter}>
-            <OpenInNewIcon className="fill-current" aria-hidden />
+            <ExternalLink className="size-4" aria-hidden />
             Open on X/Twitter
           </DropdownMenuItem>
         ) : null}
@@ -101,7 +96,7 @@ export function XDmConversationMenu({
           <>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={() => onViewProfile()}>
-              <PersonIcon className="fill-current" aria-hidden />
+              <User className="size-4" aria-hidden />
               View profile
             </DropdownMenuItem>
           </>

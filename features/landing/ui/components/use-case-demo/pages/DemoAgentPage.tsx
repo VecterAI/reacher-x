@@ -89,20 +89,20 @@ import {
   AttachmentTitle,
 } from "@/shared/ui/components/Attachment";
 import {
-  AddIcon,
-  AlternateEmailIcon,
-  ArrowUpwardIcon,
-  AttachFileIcon,
-  ChangeHistoryIcon,
-  CheckCircleIcon,
-  CheckIcon,
-  CognitionIcon,
-  ContentCopyIcon,
-  MoreHorizIcon,
-  OpenInNewIcon,
-  SearchActivityIcon,
-  SearchIcon,
-} from "@/shared/ui/components/icons";
+  ArrowUp,
+  AtSign,
+  Brain,
+  Check,
+  CheckCircle2,
+  Copy,
+  ExternalLink,
+  History,
+  MoreHorizontal,
+  Paperclip,
+  Plus,
+  Search,
+  Triangle,
+} from "lucide-react";
 import {
   getToolIconKey,
   getToolLabel,
@@ -614,11 +614,7 @@ function DemoCopyButton({ text }: { text: string }) {
         onClick={handleCopy}
         className="text-muted-foreground hover:text-foreground"
       >
-        {copied ? (
-          <CheckIcon className="h-3 w-3 fill-current" />
-        ) : (
-          <ContentCopyIcon className="h-3 w-3 fill-current" />
-        )}
+        {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
       </Button>
     </MessageAction>
   );
@@ -691,7 +687,7 @@ function DemoToolCallGroup({ toolNames }: { toolNames: string[] }) {
         <TraceCollapsibleTrigger>
           <TraceLine>
             <TraceIcon>
-              <CheckCircleIcon className="size-4 fill-current" />
+              <CheckCircle2 className="size-4" />
             </TraceIcon>
             <TraceTitle>{triggerLabel}</TraceTitle>
           </TraceLine>
@@ -703,7 +699,7 @@ function DemoToolCallGroup({ toolNames }: { toolNames: string[] }) {
               return (
                 <TraceLine key={toolName} role="status">
                   <TraceIcon>
-                    <ToolIcon className="size-4 fill-current" />
+                    <ToolIcon className="size-4" />
                   </TraceIcon>
                   <TraceTitle>
                     {TOOL_LABELS[toolName] ?? getToolLabel(toolName)}
@@ -787,7 +783,7 @@ function DemoInlineProspectProfileCard({
               aria-label="Profile menu"
               title="Profile actions are disabled in this demo"
             >
-              <MoreHorizIcon className="fill-current" />
+              <MoreHorizontal className="size-4" />
             </Button>
           </div>
         </header>
@@ -812,7 +808,7 @@ function DemoInlineProspectProfileCard({
         leading={
           <>
             <div className="border-border rounded-md border p-1">
-              <ChangeHistoryIcon className="text-foreground size-4 fill-current" />
+              <Triangle className="text-foreground size-4" />
             </div>
             <span className="truncate text-sm font-medium">Profile →</span>
           </>
@@ -823,7 +819,7 @@ function DemoInlineProspectProfileCard({
               View
             </Button>
             <Button size="xsIcon" variant="outline" disabled>
-              <OpenInNewIcon className="fill-current" />
+              <ExternalLink className="size-4" />
             </Button>
           </>
         }
@@ -853,7 +849,7 @@ function DemoUserMessageRow({ message }: { message: DemoUserMessage }) {
         {message.attachmentName ? (
           <Attachment>
             <AttachmentMedia>
-              <AttachFileIcon className="size-3.5 fill-current" />
+              <Paperclip className="size-3.5" />
             </AttachmentMedia>
             <AttachmentContent>
               <AttachmentTitle title={message.attachmentName}>
@@ -881,7 +877,7 @@ function DemoMemoryCard({ title }: { title: string }) {
   return (
     <Marker role="status" className="w-full gap-2 py-0.5 text-xs">
       <MarkerIcon className="border-border bg-background text-primary flex size-5 items-center justify-center rounded-md border">
-        <CognitionIcon className="text-primary size-3.5 fill-current" />
+        <Brain className="text-primary size-3.5" />
       </MarkerIcon>
       <MarkerContent className="flex min-w-0 flex-1 items-center justify-between gap-2">
         <span className="text-muted-foreground truncate text-xs leading-none font-medium">
@@ -892,7 +888,7 @@ function DemoMemoryCard({ title }: { title: string }) {
           aria-hidden="true"
           title="Open in Agent observability"
         >
-          <OpenInNewIcon className="size-3.5 fill-current" />
+          <ExternalLink className="size-3.5" />
         </span>
       </MarkerContent>
     </Marker>
@@ -999,7 +995,7 @@ function DemoChatHeader({
           type="button"
           title="History"
         >
-          <SearchActivityIcon className="fill-current" />
+          <History className="size-4" />
           History
         </Button>
         <Button
@@ -1009,7 +1005,7 @@ function DemoChatHeader({
           type="button"
           title="New thread"
         >
-          <AddIcon className="fill-current" />
+          <Plus className="size-4" />
           New
         </Button>
       </div>
@@ -1061,7 +1057,7 @@ function DemoHistoryPanel({
                 <TooltipTrigger asChild>
                   <span>
                     <Button size="xs" onClick={onNewThread} variant="ghost">
-                      <AddIcon className="fill-current" />
+                      <Plus className="size-4" />
                       New
                     </Button>
                   </span>
@@ -1076,7 +1072,7 @@ function DemoHistoryPanel({
             {/* Search */}
             <div className="mt-4 mb-0 px-4">
               <div className="relative">
-                <SearchIcon className="fill-muted-foreground absolute top-1/2 left-3 size-4 -translate-y-1/2" />
+                <Search className="text-muted-foreground absolute top-1/2 left-3 size-4 -translate-y-1/2" />
                 <Input
                   placeholder="Search threads..."
                   size="sm"
@@ -1300,7 +1296,7 @@ export function DemoAgentPage({
             aria-label="Attach media"
             title="Attach media for the △ Agent to use"
           >
-            <AttachFileIcon className="fill-current" />
+            <Paperclip className="size-4" />
           </Button>
           <Button
             variant="ghost"
@@ -1309,7 +1305,7 @@ export function DemoAgentPage({
             aria-label="Tag people, plans, tasks, posts, or attachments"
             title="Tag people, plans, tasks, posts, or attachments"
           >
-            <AlternateEmailIcon className="fill-current" />
+            <AtSign className="size-4" />
           </Button>
         </div>
 
@@ -1323,7 +1319,7 @@ export function DemoAgentPage({
             title="Send message"
             disabled={!input.trim()}
           >
-            <ArrowUpwardIcon className="fill-current" />
+            <ArrowUp className="size-4" />
           </Button>
         </MessageAction>
       </div>

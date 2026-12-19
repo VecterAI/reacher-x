@@ -38,7 +38,7 @@ import { ProspectPlatformAvatar } from "@/shared/ui/components/ProspectPlatformA
 import { cn } from "@/shared/lib/utils";
 import { extractTextFromEditorState } from "@/shared/lib/utils";
 import { extractTwitterUsername } from "@/shared/lib/utils/url/socialProfiles";
-import { NewReleasesIcon } from "@/shared/ui/components/icons";
+import { BadgeCheck } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { useDebouncedDraftSync } from "@/features/agent/hooks/useDebouncedDraftSync";
@@ -1309,8 +1309,8 @@ export function XConversationPanel({
                               {data.prospect.displayName}
                             </h2>
                             {data.prospect.verified ? (
-                              <NewReleasesIcon
-                                className="mr-0.5 size-3.5 shrink-0 fill-current"
+                              <BadgeCheck
+                                className="mr-0.5 size-3.5 shrink-0"
                                 aria-hidden="true"
                               />
                             ) : null}

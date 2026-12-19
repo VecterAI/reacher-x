@@ -6,7 +6,7 @@ import * as SelectPrimitive from "@radix-ui/react-select";
 import { cva, type VariantProps } from "class-variance-authority";
 
 import { cn } from "@/shared/lib/utils";
-import { CheckIcon, KeyboardArrowDownIcon, KeyboardArrowUpIcon } from "./icons";
+import { Check, ChevronDown, ChevronUp } from "lucide-react";
 
 const Select = SelectPrimitive.Root;
 
@@ -43,7 +43,7 @@ const SelectTrigger = React.forwardRef<
   >
     {children}
     <SelectPrimitive.Icon asChild>
-      <KeyboardArrowDownIcon className="ml-2 h-4 w-4 shrink-0 fill-current opacity-50" />
+      <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
     </SelectPrimitive.Icon>
   </SelectPrimitive.Trigger>
 ));
@@ -61,7 +61,7 @@ const SelectScrollUpButton = React.forwardRef<
     )}
     {...props}
   >
-    <KeyboardArrowUpIcon className="fill-current" />
+    <ChevronUp className="size-4" />
   </SelectPrimitive.ScrollUpButton>
 ));
 SelectScrollUpButton.displayName = SelectPrimitive.ScrollUpButton.displayName;
@@ -78,7 +78,7 @@ const SelectScrollDownButton = React.forwardRef<
     )}
     {...props}
   >
-    <KeyboardArrowDownIcon className="fill-current" />
+    <ChevronDown className="size-4" />
   </SelectPrimitive.ScrollDownButton>
 ));
 SelectScrollDownButton.displayName =
@@ -145,7 +145,7 @@ const SelectItem = React.forwardRef<
   >
     <span className="absolute left-2 flex h-3.5 w-3.5 items-center justify-center">
       <SelectPrimitive.ItemIndicator>
-        <CheckIcon className="fill-current" />
+        <Check className="size-4" />
       </SelectPrimitive.ItemIndicator>
     </span>
 

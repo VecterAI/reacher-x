@@ -52,36 +52,38 @@ import {
   DrawerClose,
 } from "@/shared/ui/components/Drawer";
 import {
+  Activity,
+  Archive,
+  ArrowUpRight,
+  BarChart3,
+  Check,
+  CircleArrowUp,
+  CircleUserRound,
+  Contrast,
+  CreditCard,
+  Folder,
+  Folders,
+  Lock,
+  LogOut,
+  Mail,
+  Moon,
+  PieChart,
+  Plus,
+  RefreshCw,
+  Sun,
+  Triangle,
+  UserCheck,
+  UserSquare2,
+} from "lucide-react";
+import {
   GitHubIcon,
   GitHubOutlineIcon,
-  ChangeCircleIcon,
-  LightModeIcon,
-  DarkModeIcon,
-  ContrastIcon,
-  LogoutIcon,
-  ArrowOutwardIcon,
   TwitterIcon,
   DiscordOutlineIcon,
   PatreonIcon,
   LinkedinIcon,
   BlueskyIcon,
   ThreadsIcon,
-  AccountBoxIcon,
-  ActivityZoneIcon,
-  AddIcon,
-  ArchiveIcon,
-  BidLandscapeIcon,
-  ChangeHistoryIcon,
-  CheckIcon,
-  CreditCardIcon,
-  DataUsageIcon,
-  FolderCopyIcon,
-  FolderIcon,
-  FramePersonIcon,
-  LockIcon,
-  ManageAccountsIcon,
-  MailIcon,
-  UpgradeIcon,
 } from "@/shared/ui/components/icons";
 
 import { api } from "@/convex/_generated/api";
@@ -354,13 +356,13 @@ function AvatarDropdown({
       onValueChange={(val) => val && setTheme(val)}
     >
       <ToggleGroupItem value="system" size="xsIcon">
-        <ChangeCircleIcon className="fill-current" aria-hidden="true" />
+        <RefreshCw className="size-4" aria-hidden="true" />
       </ToggleGroupItem>
       <ToggleGroupItem value="light" size="xsIcon">
-        <LightModeIcon className="fill-current" aria-hidden="true" />
+        <Sun className="size-4" aria-hidden="true" />
       </ToggleGroupItem>
       <ToggleGroupItem value="dark" size="xsIcon">
-        <DarkModeIcon className="fill-current" aria-hidden="true" />
+        <Moon className="size-4" aria-hidden="true" />
       </ToggleGroupItem>
     </ToggleGroup>
   );
@@ -371,7 +373,7 @@ function AvatarDropdown({
         disabled={locked}
         onClick={() => void requestNewWorkspace()}
       >
-        <AddIcon className="fill-current" aria-hidden="true" />
+        <Plus className="size-4" aria-hidden="true" />
         New workspace
       </DropdownMenuItem>
     ) : !isHighestTier && !canCreateWorkspace ? (
@@ -383,12 +385,12 @@ function AvatarDropdown({
           router.push(getPlansUpgradeHref());
         }}
       >
-        <AddIcon className="fill-current" aria-hidden="true" />
+        <Plus className="size-4" aria-hidden="true" />
         New workspace
       </DropdownMenuItem>
     ) : isHighestTier && !canCreateWorkspace ? (
       <DropdownMenuItem disabled>
-        <AddIcon className="fill-current" aria-hidden="true" />
+        <Plus className="size-4" aria-hidden="true" />
         New workspace
       </DropdownMenuItem>
     ) : null;
@@ -422,7 +424,7 @@ function AvatarDropdown({
                 router.push(getPlansUpgradeHref());
               }}
             >
-              <UpgradeIcon className="fill-current" aria-hidden="true" />
+              <CircleArrowUp className="size-4" aria-hidden="true" />
               Upgrade plan
             </DropdownMenuItem>
           )}
@@ -436,18 +438,12 @@ function AvatarDropdown({
             <DropdownMenuItem disabled={locked} asChild={!locked}>
               {locked ? (
                 <>
-                  <FramePersonIcon
-                    className="fill-current"
-                    aria-hidden="true"
-                  />
+                  <UserSquare2 className="size-4" aria-hidden="true" />
                   {pageLabels.entities}
                 </>
               ) : (
                 <Link href="/">
-                  <FramePersonIcon
-                    className="fill-current"
-                    aria-hidden="true"
-                  />
+                  <UserSquare2 className="size-4" aria-hidden="true" />
                   {pageLabels.entities}
                 </Link>
               )}
@@ -455,12 +451,12 @@ function AvatarDropdown({
             <DropdownMenuItem disabled={locked} asChild={!locked}>
               {locked ? (
                 <>
-                  <AccountBoxIcon className="fill-current" aria-hidden="true" />
+                  <UserCheck className="size-4" aria-hidden="true" />
                   {pageLabels.converts}
                 </>
               ) : (
                 <Link href={routes.successHref}>
-                  <AccountBoxIcon className="fill-current" aria-hidden="true" />
+                  <UserCheck className="size-4" aria-hidden="true" />
                   {pageLabels.converts}
                 </Link>
               )}
@@ -468,12 +464,12 @@ function AvatarDropdown({
             <DropdownMenuItem disabled={locked} asChild={!locked}>
               {locked ? (
                 <>
-                  <ArchiveIcon className="fill-current" aria-hidden="true" />
+                  <Archive className="size-4" aria-hidden="true" />
                   {pageLabels.archives}
                 </>
               ) : (
                 <Link href="/archives">
-                  <ArchiveIcon className="fill-current" aria-hidden="true" />
+                  <Archive className="size-4" aria-hidden="true" />
                   {pageLabels.archives}
                 </Link>
               )}
@@ -489,18 +485,12 @@ function AvatarDropdown({
             <DropdownMenuItem disabled={locked} asChild={!locked}>
               {locked ? (
                 <>
-                  <ChangeHistoryIcon
-                    className="fill-current"
-                    aria-hidden="true"
-                  />
+                  <Triangle className="size-4" aria-hidden="true" />
                   Agent
                 </>
               ) : (
                 <Link href="/agent">
-                  <ChangeHistoryIcon
-                    className="fill-current"
-                    aria-hidden="true"
-                  />
+                  <Triangle className="size-4" aria-hidden="true" />
                   Agent
                 </Link>
               )}
@@ -508,18 +498,12 @@ function AvatarDropdown({
             <DropdownMenuItem disabled={locked} asChild={!locked}>
               {locked ? (
                 <>
-                  <ActivityZoneIcon
-                    className="fill-current"
-                    aria-hidden="true"
-                  />
+                  <Activity className="size-4" aria-hidden="true" />
                   Agent observability
                 </>
               ) : (
                 <Link href="/agent-ops">
-                  <ActivityZoneIcon
-                    className="fill-current"
-                    aria-hidden="true"
-                  />
+                  <Activity className="size-4" aria-hidden="true" />
                   Agent observability
                 </Link>
               )}
@@ -535,18 +519,12 @@ function AvatarDropdown({
             <DropdownMenuItem disabled={locked} asChild={!locked}>
               {locked ? (
                 <>
-                  <BidLandscapeIcon
-                    className="fill-current"
-                    aria-hidden="true"
-                  />
+                  <BarChart3 className="size-4" aria-hidden="true" />
                   {pageLabels.analytics}
                 </>
               ) : (
                 <Link href="/analytics">
-                  <BidLandscapeIcon
-                    className="fill-current"
-                    aria-hidden="true"
-                  />
+                  <BarChart3 className="size-4" aria-hidden="true" />
                   {pageLabels.analytics}
                 </Link>
               )}
@@ -562,12 +540,12 @@ function AvatarDropdown({
             <DropdownMenuItem disabled={locked} asChild={!locked}>
               {locked ? (
                 <>
-                  <CreditCardIcon className="fill-current" aria-hidden="true" />
+                  <CreditCard className="size-4" aria-hidden="true" />
                   Plans
                 </>
               ) : (
                 <Link href="/plans">
-                  <CreditCardIcon className="fill-current" aria-hidden="true" />
+                  <CreditCard className="size-4" aria-hidden="true" />
                   Plans
                 </Link>
               )}
@@ -575,12 +553,12 @@ function AvatarDropdown({
             <DropdownMenuItem disabled={locked} asChild={!locked}>
               {locked ? (
                 <>
-                  <DataUsageIcon className="fill-current" aria-hidden="true" />
+                  <PieChart className="size-4" aria-hidden="true" />
                   Usage
                 </>
               ) : (
                 <Link href="/usage">
-                  <DataUsageIcon className="fill-current" aria-hidden="true" />
+                  <PieChart className="size-4" aria-hidden="true" />
                   Usage
                 </Link>
               )}
@@ -588,18 +566,12 @@ function AvatarDropdown({
             <DropdownMenuItem disabled={locked} asChild={!locked}>
               {locked ? (
                 <>
-                  <ManageAccountsIcon
-                    className="fill-current"
-                    aria-hidden="true"
-                  />
+                  <CircleUserRound className="size-4" aria-hidden="true" />
                   Connected accounts
                 </>
               ) : (
                 <Link href="/settings/connected-accounts">
-                  <ManageAccountsIcon
-                    className="fill-current"
-                    aria-hidden="true"
-                  />
+                  <CircleUserRound className="size-4" aria-hidden="true" />
                   Connected accounts
                 </Link>
               )}
@@ -615,12 +587,12 @@ function AvatarDropdown({
             <DropdownMenuItem disabled={locked} asChild={!locked}>
               {locked ? (
                 <>
-                  <FolderIcon className="fill-current" aria-hidden="true" />
+                  <Folder className="size-4" aria-hidden="true" />
                   <span className="truncate">{workspaceName}</span>
                 </>
               ) : (
                 <Link href="/workspace">
-                  <FolderIcon className="fill-current" aria-hidden="true" />
+                  <Folder className="size-4" aria-hidden="true" />
                   <span className="truncate">{workspaceName}</span>
                 </Link>
               )}
@@ -629,7 +601,7 @@ function AvatarDropdown({
             {hasMultipleWorkspaces ? (
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger>
-                  <FolderCopyIcon className="fill-current" aria-hidden="true" />
+                  <Folders className="size-4" aria-hidden="true" />
                   Workspaces
                 </DropdownMenuSubTrigger>
                 <DropdownMenuPortal>
@@ -648,15 +620,9 @@ function AvatarDropdown({
                         }}
                       >
                         {ws.locked ? (
-                          <LockIcon
-                            className="fill-current"
-                            aria-hidden="true"
-                          />
+                          <Lock className="size-4" aria-hidden="true" />
                         ) : ws.isActive ? (
-                          <CheckIcon
-                            className="fill-current"
-                            aria-hidden="true"
-                          />
+                          <Check className="size-4" aria-hidden="true" />
                         ) : (
                           <span className="size-4 shrink-0" />
                         )}
@@ -672,10 +638,7 @@ function AvatarDropdown({
                             router.push(getPlansUpgradeHref());
                           }}
                         >
-                          <LockIcon
-                            className="fill-current"
-                            aria-hidden="true"
-                          />
+                          <Lock className="size-4" aria-hidden="true" />
                           {shellState?.unlockCtaLabel ?? "Unlock workspaces"}
                         </DropdownMenuItem>
                       </>
@@ -686,10 +649,7 @@ function AvatarDropdown({
                           disabled={locked}
                           onClick={() => void requestNewWorkspace()}
                         >
-                          <AddIcon
-                            className="fill-current"
-                            aria-hidden="true"
-                          />
+                          <Plus className="size-4" aria-hidden="true" />
                           New workspace
                         </DropdownMenuItem>
                       </>
@@ -703,10 +663,7 @@ function AvatarDropdown({
                             router.push(getPlansUpgradeHref());
                           }}
                         >
-                          <AddIcon
-                            className="fill-current"
-                            aria-hidden="true"
-                          />
+                          <Plus className="size-4" aria-hidden="true" />
                           New workspace
                         </DropdownMenuItem>
                       </>
@@ -714,10 +671,7 @@ function AvatarDropdown({
                       <>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem disabled>
-                          <AddIcon
-                            className="fill-current"
-                            aria-hidden="true"
-                          />
+                          <Plus className="size-4" aria-hidden="true" />
                           New workspace
                         </DropdownMenuItem>
                       </>
@@ -732,7 +686,7 @@ function AvatarDropdown({
                   router.push(getPlansUpgradeHref());
                 }}
               >
-                <LockIcon className="fill-current" aria-hidden="true" />
+                <Lock className="size-4" aria-hidden="true" />
                 {shellState?.unlockCtaLabel ?? "Unlock workspaces"}
               </DropdownMenuItem>
             ) : (
@@ -744,7 +698,7 @@ function AvatarDropdown({
 
           {/* Theme */}
           <DropdownMenuItem onSelect={(e) => e.preventDefault()}>
-            <ContrastIcon className="fill-current" aria-hidden="true" />
+            <Contrast className="size-4" aria-hidden="true" />
             Theme
             <span className="ml-auto">{themeToggle}</span>
           </DropdownMenuItem>
@@ -752,7 +706,7 @@ function AvatarDropdown({
           {/* Reach out/feedback */}
           <DropdownMenuItem asChild>
             <a href="mailto:creativecoder.crco@gmail.com">
-              <MailIcon className="fill-current" aria-hidden="true" />
+              <Mail className="size-4" aria-hidden="true" />
               Reach out/feedback
             </a>
           </DropdownMenuItem>
@@ -760,7 +714,7 @@ function AvatarDropdown({
           {/* Dashboard (contextual — this is "Home page" in the app header) */}
           <DropdownMenuItem asChild>
             <Link href="/">
-              <ArrowOutwardIcon className="fill-current" aria-hidden="true" />
+              <ArrowUpRight className="size-4" aria-hidden="true" />
               Dashboard
             </Link>
           </DropdownMenuItem>
@@ -768,7 +722,7 @@ function AvatarDropdown({
           {/* Log out */}
           <DropdownMenuItem asChild>
             <LandingAuthLink href={LOGOUT_HREF}>
-              <LogoutIcon className="fill-current" aria-hidden="true" />
+              <LogOut className="size-4" aria-hidden="true" />
               Log out
             </LandingAuthLink>
           </DropdownMenuItem>

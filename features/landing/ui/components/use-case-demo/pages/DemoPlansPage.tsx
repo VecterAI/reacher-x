@@ -19,7 +19,7 @@ import {
 } from "@/features/webapp/ui/components";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/components/Button";
-import { ArrowBackIcon, CloseIcon } from "@/shared/ui/components/icons";
+import { ArrowLeft, X } from "lucide-react";
 import { useIsMobile } from "@/shared/ui/hooks/useMobile";
 import { getUpgradeOffers } from "@/shared/lib/billing/planOfferHelpers";
 
@@ -146,7 +146,7 @@ export function DemoPlansPage() {
               onClick={closeUpgradePanel}
               aria-label="Close upgrade panel"
             >
-              <ArrowBackIcon className="fill-current" />
+              <ArrowLeft className="size-4" />
             </Button>
             <span className="text-sm font-medium">Upgrade</span>
           </div>
@@ -167,7 +167,7 @@ export function DemoPlansPage() {
               onClick={closeUpgradePanel}
               aria-label="Close upgrade panel"
             >
-              <CloseIcon className="size-4 fill-current" />
+              <X className="size-4" />
             </Button>
             <span className="text-sm font-medium">Upgrade</span>
           </div>

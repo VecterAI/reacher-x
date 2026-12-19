@@ -2,7 +2,7 @@
 
 import { TextShimmer } from "./TextShimmer";
 import { cn } from "@/lib/utils";
-import { ChevronRightIcon } from "@/shared/ui/components/icons";
+import { ChevronRight } from "lucide-react";
 
 type ThinkingBarProps = {
   className?: string;
@@ -33,7 +33,7 @@ export function ThinkingBar({
           className="flex items-center gap-1 text-sm transition-opacity hover:opacity-80"
         >
           <TextShimmer>{text}</TextShimmer>
-          <ChevronRightIcon className="text-muted-foreground size-4 fill-current" />
+          <ChevronRight className="text-muted-foreground size-4" />
         </button>
       ) : (
         <TextShimmer className="cursor-default">{text}</TextShimmer>

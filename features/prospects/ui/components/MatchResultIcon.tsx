@@ -1,23 +1,21 @@
 import type { ComponentProps } from "react";
+import { CircleCheck, CircleX, Clock } from "lucide-react";
+import { cn } from "@/shared/lib/utils";
 import type { QualificationPresentation } from "../../lib/qualificationUi";
-import {
-  EmergencyHeatIcon,
-  FireCheckIcon,
-  SearchActivityIcon,
-} from "@/shared/ui/components/icons";
 
 const icons = {
-  match: FireCheckIcon,
-  "not-match": EmergencyHeatIcon,
-  pending: SearchActivityIcon,
+  match: CircleCheck,
+  "not-match": CircleX,
+  pending: Clock,
 };
 
 export function MatchResultIcon({
   result,
+  className,
   ...props
-}: ComponentProps<typeof FireCheckIcon> & {
+}: ComponentProps<typeof CircleCheck> & {
   result: QualificationPresentation["icon"];
 }) {
   const Icon = icons[result];
-  return <Icon {...props} />;
+  return <Icon className={cn("size-4", className)} {...props} />;
 }

@@ -41,11 +41,7 @@ import { useProspectListFilters } from "@/features/prospects/hooks/useProspectLi
 import { useProspectListSort } from "@/features/prospects/hooks/useProspectListSort";
 import { cn } from "@/shared/lib/utils";
 import { useIsMobile } from "@/shared/ui/hooks/useMobile";
-import {
-  ArchiveIcon,
-  FilterAltIcon,
-  SwapVertIcon,
-} from "@/shared/ui/components/icons";
+import { Archive, ArrowUpDown, Filter } from "lucide-react";
 import {
   createDefaultProspectListFilters,
   getProspectListFilterArgs,
@@ -290,7 +286,7 @@ export default function ArchivesPage() {
                         type="button"
                         className="h-9 w-9"
                       >
-                        <FilterAltIcon className="fill-current" />
+                        <Filter className="size-4" />
                       </IconButtonWithIndicator>
                       <IconButtonWithIndicator
                         aria-label="Open sort"
@@ -299,7 +295,7 @@ export default function ArchivesPage() {
                         type="button"
                         className="h-9 w-9"
                       >
-                        <SwapVertIcon className="h-4 w-4 fill-current" />
+                        <ArrowUpDown className="h-4 w-4" />
                       </IconButtonWithIndicator>
                     </div>
                   </div>
@@ -312,7 +308,7 @@ export default function ArchivesPage() {
                       size="xs"
                       className="w-full justify-center gap-1.5"
                     >
-                      <FilterAltIcon className="fill-current" />
+                      <Filter className="size-4" />
                       <span>Filter</span>
                     </IconButtonWithIndicator>
                     <IconButtonWithIndicator
@@ -323,7 +319,7 @@ export default function ArchivesPage() {
                       size="xs"
                       className="w-full justify-center gap-1.5"
                     >
-                      <SwapVertIcon className="h-4 w-4 fill-current" />
+                      <ArrowUpDown className="h-4 w-4" />
                       <span>Sort</span>
                     </IconButtonWithIndicator>
                   </div>
@@ -346,7 +342,7 @@ export default function ArchivesPage() {
                     <ProspectListEmptyState
                       title={`No archived ${entitiesLower}`}
                       icon={
-                        <ArchiveIcon className="fill-muted-foreground size-12" />
+                        <Archive className="text-muted-foreground size-12" />
                       }
                     />
                   ) : showSearchNoMatch ? (
