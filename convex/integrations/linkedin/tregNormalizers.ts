@@ -111,8 +111,16 @@ function readEntity(raw: unknown): LooseRecord {
     toCamelCaseKeys(unwrapEntity(root?._treg ? root.raw : raw))
   );
   if (!root?._treg) return vendor ?? {};
-  const merged = { ...asRecord(toCamelCaseKeys(root.output)) };
-  for (const [key, value] of Object.entries(vendor ?? {})) {
+  return overlay(asRecord(toCamelCaseKeys(root.output)), vendor);
+}
+
+/** Puts `top` over `base`, but an empty field never hides a filled one. */
+function overlay(
+  base: LooseRecord | null,
+  top: LooseRecord | null
+): LooseRecord {
+  const merged = { ...base };
+  for (const [key, value] of Object.entries(top ?? {})) {
     if (value !== null && value !== undefined) merged[key] = value;
   }
   return merged;
@@ -170,6 +178,12 @@ function parseTimestampMs(value: unknown): number | undefined {
   return undefined;
 }
 
+/** "Feb" or "February" becomes 2, anything else 0. */
+function getMonthIndex(value: unknown): number {
+  const name = asString(value)?.slice(0, 3).toLowerCase() ?? "";
+  return MONTH_INDEX_BY_ABBR[name] ?? 0;
+}
+
 function parseDatePart(input: unknown): {
   year: number;
   month: number;
@@ -179,7 +193,7 @@ function parseDatePart(input: unknown): {
   if (rec) {
     return {
       year: asNumber(rec.year) ?? 0,
-      month: asNumber(rec.month) ?? 0,
+      month: asNumber(rec.month) ?? getMonthIndex(rec.month),
       day: asNumber(rec.day) ?? 0,
     };
   }
@@ -191,7 +205,7 @@ function parseDatePart(input: unknown): {
   if (monthYear) {
     return {
       year: Number(monthYear[2]),
-      month: MONTH_INDEX_BY_ABBR[monthYear[1].toLowerCase()] ?? 0,
+      month: getMonthIndex(monthYear[1]),
       day: 0,
     };
   }
@@ -1281,7 +1295,7 @@ function formatStaffCountRange(value: unknown): string {
 /** Normalize company profile from fetchinio, treg routed, or harvestapi. */
 export function normalizeTregCompany(raw: unknown): LinkedInCompany {
   const entity = readEntity(raw);
-  const root = { ...entity, ...asRecord(entity.company) };
+  const root = overlay(entity, asRecord(entity.company));
   const locations = asRecordArray(root.locations).map(normalizeHeadquarter);
   const hq = asRecord(root.headquarter)
     ? normalizeHeadquarter(asRecord(root.headquarter))

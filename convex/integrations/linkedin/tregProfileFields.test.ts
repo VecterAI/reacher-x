@@ -168,6 +168,26 @@ describe("LinkedIn profile fields from treg", () => {
     });
   });
 
+  it("keeps the months of a job from harvestapi, which sends names", () => {
+    const { profile } = normalizeTregUserProfile({
+      element: {
+        firstName: "Test",
+        experience: [
+          {
+            position: "Founder",
+            companyName: "Test Company",
+            startDate: { month: "Feb", year: 2014 },
+            endDate: { month: "Nov", year: 2016 },
+          },
+        ],
+      },
+    });
+    expect(profile.position?.[0]).toMatchObject({
+      start: { year: 2014, month: 2 },
+      end: { year: 2016, month: 11 },
+    });
+  });
+
   it("reads fiber-ai, which uses snake_case names", () => {
     const { profile, supplemental } = normalizeTregUserProfile({
       output: {
@@ -226,7 +246,13 @@ describe("LinkedIn profile fields from treg", () => {
       normalizeTregCompany({
         output: { website: "https://example.com" },
         raw: {
-          output: { company: { name: "Test Company", founded_year: 2005 } },
+          output: {
+            company: {
+              name: "Test Company",
+              founded_year: 2005,
+              website: null,
+            },
+          },
         },
         _treg: { served_by: "fiber-ai.linkedin.company.profile" },
       })
