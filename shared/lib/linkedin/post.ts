@@ -420,10 +420,21 @@ function normalizeMedia(value: unknown): UnifiedMedia[] | undefined {
       return [];
     }
     const url = getString(item.url);
-    if (!url) {
-      return [];
-    }
     const rawType = getString(item.type);
+    if (!url) {
+      const posterUrl = getString(item.posterUrl);
+      return rawType === "video" && posterUrl
+        ? [
+            {
+              type: "video",
+              unavailable: true,
+              posterUrl,
+              width: getNumber(item.width),
+              height: getNumber(item.height),
+            },
+          ]
+        : [];
+    }
     const type: UnifiedMedia["type"] =
       rawType === "image" || rawType === "video" ? rawType : "link";
     return [

@@ -13,7 +13,7 @@ import type {
 } from "./getProfile";
 import type { LinkedInProfilePost } from "./getProfilePosts";
 import type { LinkedInPerson } from "./searchPeople";
-import type { LinkedInPost } from "./searchPosts";
+import type { LinkedInMediaContent, LinkedInPost } from "./searchPosts";
 
 type LooseRecord = Record<string, unknown>;
 
@@ -486,11 +486,8 @@ function normalizeHarvestOrGenericPost(
       mediaContent.push({ type: "image", url });
     }
   }
-  const postVideo = asRecord(record.postVideo);
-  const videoUrl = asString(postVideo?.videoUrl) ?? asString(record.videoUrl);
-  if (videoUrl) {
-    mediaContent.push({ type: "video", url: videoUrl });
-  }
+  const video = getPostVideo(record);
+  if (video) mediaContent.push(video);
 
   return {
     urn,
@@ -797,6 +794,23 @@ export function normalizeTregUserProfile(raw: unknown): {
   return { profile, supplemental };
 }
 
+/**
+ * Reads a post's video. A video without a playable URL keeps its thumbnail, so
+ * the card can still show it and link to the post.
+ */
+function getPostVideo(record: LooseRecord): LinkedInMediaContent | null {
+  const postVideo = asRecord(record.postVideo);
+  const url = asString(postVideo?.videoUrl) ?? asString(record.videoUrl);
+  const posterUrl = asString(postVideo?.thumbnailUrl);
+  return url || posterUrl
+    ? {
+        type: "video",
+        ...(url ? { url } : {}),
+        ...(posterUrl ? { posterUrl } : {}),
+      }
+    : null;
+}
+
 function normalizeProfilePostRecord(
   record: LooseRecord
 ): LinkedInProfilePost | null {
@@ -826,7 +840,7 @@ function normalizeProfilePostRecord(
   const engagementRec =
     asRecord(record.engagements) ?? asRecord(record.engagement);
 
-  const mediaContent: Array<{ type?: string; url?: string }> = [];
+  const mediaContent: NonNullable<LinkedInProfilePost["mediaContent"]> = [];
   for (const item of asRecordArray(record.mediaContent)) {
     const url = asString(item.url);
     if (url) mediaContent.push({ type: asString(item.type), url });
@@ -848,11 +862,8 @@ function normalizeProfilePostRecord(
   if (singleImage && !mediaContent.some((m) => m.url === singleImage)) {
     mediaContent.push({ type: "image", url: singleImage });
   }
-  const singleVideo =
-    asString(record.videoUrl) ?? asString(asRecord(record.postVideo)?.videoUrl);
-  if (singleVideo) {
-    mediaContent.push({ type: "video", url: singleVideo });
-  }
+  const video = getPostVideo(record);
+  if (video) mediaContent.push(video);
 
   const resharedRec =
     asRecord(record.resharedPostContent) ?? asRecord(record.resharedPost);
@@ -1339,12 +1350,7 @@ export function toLinkedInSearchPostFromProfilePost(
       reactions: null,
     },
     mediaContent: (post.mediaContent ?? [])
-      .filter((item): item is { type?: string; url: string } =>
-        Boolean(item.url)
-      )
-      .map((item) => ({
-        type: item.type ?? "image",
-        url: item.url,
-      })),
+      .filter((item) => item.url || item.posterUrl)
+      .map((item) => ({ ...item, type: item.type ?? "image" })),
   };
 }
