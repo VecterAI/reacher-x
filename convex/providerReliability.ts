@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { internalMutation, internalQuery } from "./lib/functionBuilders";
 import {
+  prospectPlatformValidator,
   providerCircuitReasonValidator,
   providerNameValidator,
   providerRequestOutcomeValidator,
@@ -10,6 +11,7 @@ import {
   hasProviderHealthEvidence,
   isProviderCircuitStateUsable,
 } from "./lib/providerReliability";
+import { getProviderForPlatform } from "./lib/backgroundWorkGuards";
 import { getSystemRuntimeConfig } from "./lib/runtimeConfigHelpers";
 
 export const acquireProviderCircuitPermission = internalMutation({
@@ -213,24 +215,26 @@ export const listProviderCircuitStatesInternal = internalQuery({
 });
 
 /**
- * Whether requests for one provider may proceed right now. Used by the
+ * Whether reads for one platform may proceed right now. Used by the
  * prospecting workflow to skip a provider's discovery leg while its circuit
  * is open instead of grinding retries against a deterministic block. A due
  * probe window counts as usable so the circuit still gets probed.
  */
 export const checkProviderCircuitUsabilityInternal = internalQuery({
   args: {
-    provider: providerNameValidator,
+    platform: prospectPlatformValidator,
   },
   returns: v.object({
     usable: v.boolean(),
     status: v.optional(v.string()),
     reason: v.optional(providerCircuitReasonValidator),
   }),
-  handler: async (ctx, { provider }) => {
+  handler: async (ctx, { platform }) => {
     const state = await ctx.db
       .query("providerCircuitStates")
-      .withIndex("by_provider", (q) => q.eq("provider", provider))
+      .withIndex("by_provider", (q) =>
+        q.eq("provider", getProviderForPlatform(platform))
+      )
       .first();
     return {
       usable: isProviderCircuitStateUsable(state, getCurrentUTCTimestamp()),

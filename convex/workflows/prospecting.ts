@@ -63,6 +63,7 @@ import { logger } from "../../shared/lib/logger";
 import { hasConfiguredLinkedInDataProvider } from "../integrations/linkedin/providerConfig";
 import { getCurrentUTCTimestamp } from "../../shared/lib/utils/time/timeUtils";
 import { isWorkspaceInactive } from "../lib/workspaceSystem";
+import { getProviderForPlatform } from "../lib/backgroundWorkGuards";
 import { getSystemRuntimeConfig } from "../lib/runtimeConfigHelpers";
 import { benchmarkQueryLimitState } from "../lib/benchmarkMatchLimit";
 import {
@@ -545,7 +546,9 @@ export const prospectingWorkflow = workflow.define({
             const socialApiCircuit = await step.runQuery(
               internal.providerReliability
                 .checkProviderCircuitUsabilityInternal,
-              { provider: "socialapi" }
+              { platform: "twitter" },
+              // Same replay rule as the LinkedIn leg below.
+              { unstableArgs: true }
             );
             if (!socialApiCircuit.usable) {
               onboardingIssueRaised = true;
@@ -691,12 +694,15 @@ export const prospectingWorkflow = workflow.define({
             // failure that would stretch the shared discovery cycle (and
             // starve the X leg of turns). A due probe window counts as
             // usable so the circuit still gets probed and can self-heal.
-            const linkdApiCircuit = await step.runQuery(
+            const linkedInCircuit = await step.runQuery(
               internal.providerReliability
                 .checkProviderCircuitUsabilityInternal,
-              { provider: "linkdapi" }
+              { platform: "linkedin" },
+              // Cycles already running recorded this step with a provider
+              // argument and must still replay.
+              { unstableArgs: true }
             );
-            if (!linkdApiCircuit.usable) {
+            if (!linkedInCircuit.usable) {
               onboardingIssueRaised = true;
               searchIssueRaised = true;
               await step.runMutation(
@@ -712,7 +718,7 @@ export const prospectingWorkflow = workflow.define({
                 {
                   workspaceId: String(args.workspaceId),
                   workspaceName: workspace.name,
-                  circuitReason: linkdApiCircuit.reason,
+                  circuitReason: linkedInCircuit.reason,
                 }
               );
               return {
@@ -2248,7 +2254,7 @@ export const getProspectingSchedulingStateInternal = internalQuery({
       pendingEnrichmentRows,
       workspaceStats,
       socialApiCircuit,
-      linkdApiCircuit,
+      linkedInCircuit,
     ] = await Promise.all([
       ctx.db
         .query("prospectSummaries")
@@ -2286,7 +2292,9 @@ export const getProspectingSchedulingStateInternal = internalQuery({
         .first(),
       ctx.db
         .query("providerCircuitStates")
-        .withIndex("by_provider", (q) => q.eq("provider", "linkdapi"))
+        .withIndex("by_provider", (q) =>
+          q.eq("provider", getProviderForPlatform("linkedin"))
+        )
         .first(),
     ]);
 
@@ -2298,7 +2306,7 @@ export const getProspectingSchedulingStateInternal = internalQuery({
         isRealProspectingCandidate(summary) &&
         !(summary.actionableReady ?? summary.readyQualifiedEnriched)
     ).length;
-    const blockedProviderCircuits = [socialApiCircuit, linkdApiCircuit].filter(
+    const blockedProviderCircuits = [socialApiCircuit, linkedInCircuit].filter(
       (state) => state?.status === "open" || state?.status === "half_open"
     );
     const providerRetryAfterAt =

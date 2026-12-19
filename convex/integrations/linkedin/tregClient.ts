@@ -223,21 +223,21 @@ async function checkLinkedInProviderGuards(
 ) {
   if (purpose) {
     // Preserve benchmark keyword-post-search cap accounting when explicitly set.
-    await acquireLinkdApiBudget(ctx, consumer, undefined, purpose);
+    await acquireLinkdApiBudget(ctx, consumer, undefined, purpose, "treg");
     return;
   }
 
   const halted = benchmarkHaltedWorkspace();
   if (halted !== null) {
     const refusal = new ProviderCircuitOpenError({
-      provider: "linkdapi",
+      provider: "treg",
       reason: "credits",
     });
     refusal.message = benchmarkHaltMessage(halted);
     throw refusal;
   }
 
-  await assertProviderRequestAllowed(ctx, "linkdapi", {
+  await assertProviderRequestAllowed(ctx, "treg", {
     consumer,
     endpoint: consumer,
   });
@@ -345,7 +345,7 @@ async function executeSingleTregAttempt<T>(
     try {
       await recordProviderRequestOutcome({
         ctx,
-        provider: "linkdapi",
+        provider: "treg",
         request: {
           consumer,
           endpoint: `treg:${servedBy}`,
@@ -374,7 +374,7 @@ async function executeSingleTregAttempt<T>(
     try {
       await recordProviderRequestOutcome({
         ctx,
-        provider: "linkdapi",
+        provider: "treg",
         request: {
           consumer,
           endpoint: `treg:${attempt.toolId}`,
