@@ -81,6 +81,9 @@ export interface LinkedInPost {
   postedAt: LinkedInPostedAt;
   engagements: LinkedInEngagements;
   mediaContent: LinkedInMediaContent[];
+  /** LinkedIn's line above a post, such as "Test Person reposted this". */
+  header?: string;
+  resharedPostContent?: LinkedInPost;
 }
 
 /** linkdapi.com API response */

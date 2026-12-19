@@ -403,6 +403,19 @@ function extractActivityIdFromPostUrl(url?: string): string | undefined {
   return undefined;
 }
 
+/** The original post inside a repost. Harvestapi calls it `repost`. */
+function getResharedRecord(record: LooseRecord): LooseRecord | null {
+  return (
+    asRecord(record.resharedPostContent) ??
+    asRecord(record.resharedPost) ??
+    asRecord(record.repost)
+  );
+}
+
+function getPostHeader(record: LooseRecord): string | undefined {
+  return asString(record.header) ?? asString(asRecord(record.header)?.text);
+}
+
 function normalizeHarvestOrGenericPost(
   record: LooseRecord
 ): LinkedInPost | null {
@@ -492,7 +505,13 @@ function normalizeHarvestOrGenericPost(
     mediaContent.push({ type: "video", url: videoUrl });
   }
 
+  const resharedRec = getResharedRecord(record);
+
   return {
+    header: getPostHeader(record),
+    resharedPostContent: resharedRec
+      ? (normalizeHarvestOrGenericPost(resharedRec) ?? undefined)
+      : undefined,
     urn,
     postID,
     postURL,
@@ -822,7 +841,6 @@ function normalizeProfilePostRecord(
 
   const authorRec = asRecord(record.author) ?? asRecord(record.profile);
   const avatarRec = asRecord(authorRec?.avatar);
-  const headerRec = asRecord(record.header);
   const engagementRec =
     asRecord(record.engagements) ?? asRecord(record.engagement);
 
@@ -854,8 +872,7 @@ function normalizeProfilePostRecord(
     mediaContent.push({ type: "video", url: singleVideo });
   }
 
-  const resharedRec =
-    asRecord(record.resharedPostContent) ?? asRecord(record.resharedPost);
+  const resharedRec = getResharedRecord(record);
   const resharedPostContent = resharedRec
     ? (normalizeProfilePostRecord(resharedRec) ?? undefined)
     : undefined;
@@ -869,7 +886,7 @@ function normalizeProfilePostRecord(
         asString(record.linkedinUrl) ??
         asString(record.shareLinkedinUrl)
     ),
-    header: asString(record.header) ?? asString(headerRec?.text),
+    header: getPostHeader(record),
     text,
     postedAt,
     author: authorRec
@@ -920,13 +937,19 @@ export function normalizeTregProfilePostsPage(
   nextCursor: string | null;
 } {
   const root = unwrapOutput(raw);
-  const rows = asRecordArray(
-    root.posts ??
-      root.elements ??
-      root.items ??
-      root.results ??
-      (Array.isArray(raw) ? raw : [])
-  );
+  // A routed answer shortens each post and keeps the vendor's full posts, with
+  // their reposts, in `raw`.
+  const vendorPosts = asRecordArray(asRecord(asRecord(raw)?.raw)?.elements);
+  const rows =
+    vendorPosts.length > 0
+      ? vendorPosts
+      : asRecordArray(
+          root.posts ??
+            root.elements ??
+            root.items ??
+            root.results ??
+            (Array.isArray(raw) ? raw : [])
+        );
   const normalized = rows
     .map(normalizeProfilePostRecord)
     .filter((post): post is LinkedInProfilePost => post !== null);
@@ -1313,6 +1336,10 @@ export function toLinkedInSearchPostFromProfilePost(
   const postID = extractActivityNumericId(post.urn);
   const postURL = buildPostUrlFromUrn(post.urn, post.url);
   return {
+    header: post.header,
+    resharedPostContent: post.resharedPostContent
+      ? toLinkedInSearchPostFromProfilePost(post.resharedPostContent, "")
+      : undefined,
     urn: post.urn,
     postID,
     postURL,
