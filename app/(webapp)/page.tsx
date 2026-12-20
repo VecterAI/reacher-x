@@ -32,7 +32,7 @@ import {
 import { Button } from "@/shared/ui/components/Button";
 import { ScrollArea } from "@/shared/ui/components/ScrollArea";
 import { InfiniteScrollTrigger } from "@/shared/ui/components/InfiniteScrollTrigger";
-import { FramePersonIcon } from "@/shared/ui/components/icons";
+import { UserSquare2 } from "lucide-react";
 import {
   PendingProspectsFeedBar,
   ProspectCard,
@@ -1067,7 +1067,7 @@ export default function ProspectsPage() {
                       title={emptyStateCopy.title}
                       description={emptyStateCopy.description}
                       icon={
-                        <FramePersonIcon className="fill-muted-foreground size-12" />
+                        <UserSquare2 className="text-muted-foreground size-12" />
                       }
                     />
                   ) : showSearchNoMatch ? (

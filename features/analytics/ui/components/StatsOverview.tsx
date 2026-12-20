@@ -3,7 +3,7 @@
 
 import * as React from "react";
 import AnimatedNumber from "@/shared/ui/components/AnimatedNumber";
-import { ArrowUpwardIcon } from "@/shared/ui/components/icons";
+import { ArrowUp } from "lucide-react";
 import { Card } from "@/shared/ui/components/Card";
 import { cn } from "@/shared/lib/utils";
 import type { StatMetricData } from "../../lib/types";
@@ -105,12 +105,7 @@ const StatMetric = React.memo(function StatMetric({
               isGoodTrend ? "text-emerald-600" : "text-red-500"
             )}
           >
-            <ArrowUpwardIcon
-              className={cn(
-                "size-3.5 fill-current",
-                !isPositive && "rotate-180"
-              )}
-            />
+            <ArrowUp className={cn("size-3.5", !isPositive && "rotate-180")} />
             <AnimatedNumber
               value={Math.abs(change)}
               decimals={1}

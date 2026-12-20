@@ -7,8 +7,8 @@ import {
   CONVEX_OPEN_SOURCE_PROGRAM_URL,
   PATREON_URL,
 } from "@/features/landing/lib/communityUrls";
+import { ArrowUpRight } from "lucide-react";
 import {
-  ArrowOutwardIcon,
   ConvexLogoIcon,
   DiscordOutlineIcon,
   PatreonIcon,
@@ -64,14 +64,14 @@ export function MarketingDevelopers() {
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
           <a href={GITHUB_REPO_URL} className={marketingButton()}>
             View on GitHub
-            <ArrowOutwardIcon className="size-4 shrink-0 fill-current" />
+            <ArrowUpRight className="size-4 shrink-0" />
           </a>
           <Link
             href="/blog/run-reacherx-yourself"
             className={marketingButton({ variant: "outline" })}
           >
             Self-hosting guide
-            <ArrowOutwardIcon className="size-4 shrink-0 fill-current" />
+            <ArrowUpRight className="size-4 shrink-0" />
           </Link>
         </div>
       </div>
@@ -137,7 +137,7 @@ function CommunityCard({
           className={marketingButton({ size: "sm" })}
         >
           {linkLabel}
-          <ArrowOutwardIcon className="size-4 shrink-0 fill-current" />
+          <ArrowUpRight className="size-4 shrink-0" />
         </a>
       </div>
     </div>

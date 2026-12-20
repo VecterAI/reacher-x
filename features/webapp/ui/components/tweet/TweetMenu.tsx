@@ -11,13 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@/shared/ui/components/DropdownMenu";
 import { Button } from "@/shared/ui/components/Button";
-import {
-  ContentCopyIcon,
-  LinkIcon,
-  MoreHorizIcon,
-  OpenInNewIcon,
-  PersonIcon,
-} from "@/shared/ui/components/icons";
+import { Copy, ExternalLink, Link2, MoreHorizontal, User } from "lucide-react";
 
 import type { Tweet as TweetType } from "@/features/threads/types";
 import { getVisibleTweetPlainText } from "@/shared/lib/utils";
@@ -100,29 +94,32 @@ export function TweetMenu({
           aria-label="More options"
           className={className}
         >
-          <MoreHorizIcon className="fill-muted-foreground" aria-hidden="true" />
+          <MoreHorizontal
+            className="text-muted-foreground size-4"
+            aria-hidden="true"
+          />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuLabel>↳ Menu</DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={handleViewTweet}>
-          <OpenInNewIcon className="fill-current" aria-hidden="true" />
+          <ExternalLink className="size-4" aria-hidden="true" />
           Open on X/Twitter
         </DropdownMenuItem>
         <DropdownMenuItem onClick={handleCopyPostText}>
-          <ContentCopyIcon className="fill-current" aria-hidden="true" />
+          <Copy className="size-4" aria-hidden="true" />
           Copy post text
         </DropdownMenuItem>
         <DropdownMenuItem onClick={handleCopyLink}>
-          <LinkIcon className="fill-current" aria-hidden="true" />
+          <Link2 className="size-4" aria-hidden="true" />
           Copy post link
         </DropdownMenuItem>
         {!readOnly ? (
           <>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={handleViewProfile}>
-              <PersonIcon className="fill-current" aria-hidden="true" />
+              <User className="size-4" aria-hidden="true" />
               View profile
             </DropdownMenuItem>
           </>
@@ -130,7 +127,7 @@ export function TweetMenu({
           <DropdownMenuSeparator />
         )}
         <DropdownMenuItem onClick={handleCopyProfileLink}>
-          <LinkIcon className="fill-current" aria-hidden="true" />
+          <Link2 className="size-4" aria-hidden="true" />
           Copy profile link
         </DropdownMenuItem>
       </DropdownMenuContent>

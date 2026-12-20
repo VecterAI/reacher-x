@@ -27,11 +27,7 @@ import { Button } from "@/shared/ui/components/Button";
 import { Progress } from "@/shared/ui/components/Progress";
 import { ScrollArea } from "@/shared/ui/components/ScrollArea";
 import { AsciiSpinnerText } from "@/shared/ui/components/AsciiSpinnerText";
-import {
-  AlternateEmailIcon,
-  ArrowUpwardIcon,
-  AttachFileIcon,
-} from "@/shared/ui/components/icons";
+import { ArrowUp, AtSign, Paperclip } from "lucide-react";
 import { cn } from "@/shared/lib/utils";
 import {
   DM_COMPOSER_CONTENT_EDITABLE_CLASS,
@@ -207,7 +203,7 @@ function AgentComposer({
             aria-label="Attach media"
             disabled
           >
-            <AttachFileIcon className="fill-current" />
+            <Paperclip className="size-4" />
           </Button>
           <Button
             variant="ghost"
@@ -216,7 +212,7 @@ function AgentComposer({
             aria-label="Add a mention"
             disabled
           >
-            <AlternateEmailIcon className="fill-current" />
+            <AtSign className="size-4" />
           </Button>
         </div>
         <MessageAction tooltip="Send message">
@@ -228,7 +224,7 @@ function AgentComposer({
             disabled={disabled || !text.trim()}
             onClick={() => onSend(text.trim())}
           >
-            <ArrowUpwardIcon className="fill-current" />
+            <ArrowUp className="size-4" />
           </Button>
         </MessageAction>
       </div>

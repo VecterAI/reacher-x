@@ -28,18 +28,18 @@ import {
   CollapsibleTrigger,
 } from "@/shared/ui/components/Collapsible";
 import {
-  ActivityZoneIcon,
-  ChangeHistoryIcon,
-  ChevronRightIcon,
-  SettingsIcon,
-  ManageAccountsIcon,
-  FramePersonIcon,
-  AccountBoxIcon,
-  ArchiveIcon,
-  BidLandscapeIcon,
-  CreditCardIcon,
-  DataUsageIcon,
-} from "@/shared/ui/components/icons";
+  Activity,
+  Archive,
+  BarChart3,
+  ChevronRight,
+  CircleUserRound,
+  CreditCard,
+  PieChart,
+  Settings,
+  Triangle,
+  UserCheck,
+  UserSquare2,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useStore } from "@nanostores/react";
@@ -69,12 +69,12 @@ export function SidebarNavigation() {
               >
                 {locked ? (
                   <>
-                    <FramePersonIcon className="fill-sidebar-foreground" />
+                    <UserSquare2 className="text-sidebar-foreground size-4" />
                     <span className="truncate">{pageLabels.entities}</span>
                   </>
                 ) : (
                   <Link href="/">
-                    <FramePersonIcon className="fill-sidebar-foreground" />
+                    <UserSquare2 className="text-sidebar-foreground size-4" />
                     <span className="truncate">{pageLabels.entities}</span>
                   </Link>
                 )}
@@ -91,12 +91,12 @@ export function SidebarNavigation() {
               >
                 {locked ? (
                   <>
-                    <AccountBoxIcon className="fill-sidebar-foreground" />
+                    <UserCheck className="text-sidebar-foreground size-4" />
                     <span className="truncate">{pageLabels.converts}</span>
                   </>
                 ) : (
                   <Link href={routes.successHref}>
-                    <AccountBoxIcon className="fill-sidebar-foreground" />
+                    <UserCheck className="text-sidebar-foreground size-4" />
                     <span className="truncate">{pageLabels.converts}</span>
                   </Link>
                 )}
@@ -113,12 +113,12 @@ export function SidebarNavigation() {
               >
                 {locked ? (
                   <>
-                    <ArchiveIcon className="fill-sidebar-foreground" />
+                    <Archive className="text-sidebar-foreground size-4" />
                     <span className="truncate">{pageLabels.archives}</span>
                   </>
                 ) : (
                   <Link href="/archives">
-                    <ArchiveIcon className="fill-sidebar-foreground" />
+                    <Archive className="text-sidebar-foreground size-4" />
                     <span className="truncate">{pageLabels.archives}</span>
                   </Link>
                 )}
@@ -142,12 +142,12 @@ export function SidebarNavigation() {
               >
                 {locked ? (
                   <>
-                    <ChangeHistoryIcon className="fill-sidebar-foreground" />
+                    <Triangle className="text-sidebar-foreground size-4" />
                     <span className="truncate">Agent</span>
                   </>
                 ) : (
                   <Link href="/agent">
-                    <ChangeHistoryIcon className="fill-sidebar-foreground" />
+                    <Triangle className="text-sidebar-foreground size-4" />
                     <span className="truncate">Agent</span>
                   </Link>
                 )}
@@ -162,12 +162,12 @@ export function SidebarNavigation() {
               >
                 {locked ? (
                   <>
-                    <ActivityZoneIcon className="fill-sidebar-foreground" />
+                    <Activity className="text-sidebar-foreground size-4" />
                     <span className="truncate">Agent observability</span>
                   </>
                 ) : (
                   <Link href="/agent-ops">
-                    <ActivityZoneIcon className="fill-sidebar-foreground" />
+                    <Activity className="text-sidebar-foreground size-4" />
                     <span className="truncate">Agent observability</span>
                   </Link>
                 )}
@@ -191,12 +191,12 @@ export function SidebarNavigation() {
               >
                 {locked ? (
                   <>
-                    <BidLandscapeIcon className="fill-sidebar-foreground" />
+                    <BarChart3 className="text-sidebar-foreground size-4" />
                     <span className="truncate">{pageLabels.analytics}</span>
                   </>
                 ) : (
                   <Link href="/analytics">
-                    <BidLandscapeIcon className="fill-sidebar-foreground" />
+                    <BarChart3 className="text-sidebar-foreground size-4" />
                     <span className="truncate">{pageLabels.analytics}</span>
                   </Link>
                 )}
@@ -220,12 +220,12 @@ export function SidebarNavigation() {
               >
                 {locked ? (
                   <>
-                    <CreditCardIcon className="fill-sidebar-foreground" />
+                    <CreditCard className="text-sidebar-foreground size-4" />
                     <span className="truncate">Plans</span>
                   </>
                 ) : (
                   <Link href="/plans">
-                    <CreditCardIcon className="fill-sidebar-foreground" />
+                    <CreditCard className="text-sidebar-foreground size-4" />
                     <span className="truncate">Plans</span>
                   </Link>
                 )}
@@ -240,12 +240,12 @@ export function SidebarNavigation() {
               >
                 {locked ? (
                   <>
-                    <DataUsageIcon className="fill-sidebar-foreground" />
+                    <PieChart className="text-sidebar-foreground size-4" />
                     <span className="truncate">Usage</span>
                   </>
                 ) : (
                   <Link href="/usage">
-                    <DataUsageIcon className="fill-sidebar-foreground" />
+                    <PieChart className="text-sidebar-foreground size-4" />
                     <span className="truncate">Usage</span>
                   </Link>
                 )}
@@ -259,9 +259,9 @@ export function SidebarNavigation() {
               >
                 <CollapsibleTrigger asChild>
                   <SidebarMenuButton tooltip="Settings" disabled={locked}>
-                    <SettingsIcon className="fill-sidebar-foreground" />
+                    <Settings className="text-sidebar-foreground size-4" />
                     <span className="truncate">Settings</span>
-                    <ChevronRightIcon className="fill-sidebar-foreground ml-auto transition-transform" />
+                    <ChevronRight className="text-sidebar-foreground ml-auto size-4 transition-transform" />
                   </SidebarMenuButton>
                 </CollapsibleTrigger>
                 <CollapsibleContent>
@@ -275,12 +275,12 @@ export function SidebarNavigation() {
                       >
                         {locked ? (
                           <>
-                            <ManageAccountsIcon className="fill-sidebar-foreground" />
+                            <CircleUserRound className="text-sidebar-foreground size-4" />
                             <span className="truncate">Connected accounts</span>
                           </>
                         ) : (
                           <Link href="/settings/connected-accounts">
-                            <ManageAccountsIcon className="fill-sidebar-foreground" />
+                            <CircleUserRound className="text-sidebar-foreground size-4" />
                             <span className="truncate">Connected accounts</span>
                           </Link>
                         )}

@@ -8,7 +8,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/shared/ui/components/Collapsible";
-import { ChevronRightIcon } from "@/shared/ui/components/icons";
+import { ChevronRight } from "lucide-react";
 
 function Trace({ className, ...props }: React.ComponentProps<"div">) {
   return (
@@ -121,7 +121,7 @@ function TraceCollapsibleTrigger({
     >
       {children}
       <TraceIcon className="transition-transform group-aria-expanded/trace-collapsible-trigger:rotate-90">
-        <ChevronRightIcon className="size-4 fill-current" />
+        <ChevronRight className="size-4" />
       </TraceIcon>
     </CollapsibleTrigger>
   );

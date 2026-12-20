@@ -7,7 +7,7 @@
 import { AvatarStack } from "@/shared/ui/components/AvatarStack";
 import { cn } from "@/shared/lib/utils";
 import { buttonVariants } from "@/shared/ui/components/Button";
-import { RefreshIcon } from "@/shared/ui/components/icons";
+import { RefreshCw } from "lucide-react";
 
 export interface PendingProspectsFeedBarProps {
   pendingCount: number;
@@ -77,7 +77,7 @@ export function PendingProspectsFeedBar({
           "shrink-0"
         )}
       >
-        <RefreshIcon className="fill-current" aria-hidden />
+        <RefreshCw className="size-4" aria-hidden />
       </span>
     </button>
   );

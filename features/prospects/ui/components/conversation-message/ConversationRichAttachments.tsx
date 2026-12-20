@@ -29,7 +29,7 @@ import { ConversationAttachmentSkeleton } from "./ConversationAttachmentSkeleton
 import { TweetMedia } from "@/features/threads/ui/components/TweetMedia";
 import { LinkedInMediaGrid } from "@/features/webapp/ui/components/linkedin/LinkedInMediaGrid";
 import { MediaUnavailablePlaceholder } from "@/shared/ui/components/MediaUnavailablePlaceholder";
-import { LinkIcon } from "@/shared/ui/components/icons";
+import { Link2 } from "lucide-react";
 import { cn } from "@/shared/lib/utils";
 import type {
   ConversationAttachment,
@@ -48,7 +48,7 @@ function ConversationLinkPreviewFallback({ url }: { url: string }) {
         className="aspect-video min-h-0 justify-center"
       />
       <div className="text-muted-foreground mt-2 flex h-4 items-center gap-2 text-sm">
-        <LinkIcon className="size-4 fill-current" aria-hidden="true" />
+        <Link2 className="size-4" aria-hidden="true" />
         <span className="truncate">{hostname}</span>
       </div>
     </div>

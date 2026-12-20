@@ -43,11 +43,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/shared/ui/components/Select";
-import {
-  ArrowOutwardIcon,
-  CheckIcon,
-  CheckBoxOutlineBlankIcon,
-} from "@/shared/ui/components/icons";
+import { ArrowUpRight, Check, Square } from "lucide-react";
 import { GITHUB_REPO_URL } from "@/features/landing/lib/github";
 import { PlanFeatureLabel } from "@/features/billing/ui/components/PlanFeatureLabel";
 import { BillingPeriodSelector } from "@/features/billing/ui/components/BillingPeriodSelector";
@@ -271,8 +267,8 @@ function TierCard({
               <li key={feature} className="flex items-start gap-2">
                 {isComingSoon ? (
                   <>
-                    <CheckBoxOutlineBlankIcon
-                      className="text-muted-foreground mt-0.5 size-4 shrink-0 fill-current"
+                    <Square
+                      className="text-muted-foreground mt-0.5 size-4 shrink-0"
                       aria-hidden
                     />
                     <span>{label}</span>
@@ -285,8 +281,8 @@ function TierCard({
                   </>
                 ) : (
                   <>
-                    <CheckIcon
-                      className="text-foreground mt-0.5 size-4 shrink-0 fill-current"
+                    <Check
+                      className="text-foreground mt-0.5 size-4 shrink-0"
                       aria-hidden
                     />
                     <span>
@@ -315,7 +311,7 @@ function UseCaseSelectItem({
   children,
 }: {
   value: string;
-  icon: React.FC<React.SVGProps<SVGSVGElement>>;
+  icon: React.ComponentType<React.SVGProps<SVGSVGElement>>;
   children: React.ReactNode;
 }) {
   return (
@@ -328,7 +324,7 @@ function UseCaseSelectItem({
         {children}
       </SelectPrimitive.ItemText>
       <SelectPrimitive.ItemIndicator className="ml-auto">
-        <CheckIcon className="size-3.5 shrink-0 fill-current" />
+        <Check className="size-3.5 shrink-0" />
       </SelectPrimitive.ItemIndicator>
     </SelectPrimitive.Item>
   );
@@ -362,8 +358,8 @@ function SelfHostCard() {
         <ul className="space-y-2 text-sm">
           {SELF_HOST_FEATURES.map((feature) => (
             <li key={feature} className="flex gap-2">
-              <CheckIcon
-                className="text-foreground mt-0.5 size-4 shrink-0 fill-current"
+              <Check
+                className="text-foreground mt-0.5 size-4 shrink-0"
                 aria-hidden
               />
               <span>
@@ -391,7 +387,7 @@ function SelfHostCard() {
           })}
         >
           View on GitHub
-          <ArrowOutwardIcon className="size-4 shrink-0 fill-current" />
+          <ArrowUpRight className="size-4 shrink-0" />
         </a>
       </CardFooter>
     </Card>

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { WheelGesturesPlugin } from "embla-carousel-wheel-gestures";
 import { MARKETING_USE_CASES } from "@/features/landing/lib/marketingUseCaseHelpers";
 import { PillSelector } from "@/shared/ui/components/pill-navigation/PillSelector";
-import { ArrowOutwardIcon } from "@/shared/ui/components/icons";
+import { ArrowUpRight } from "lucide-react";
 import { cn } from "@/shared/lib/utils";
 import {
   marketingButton,
@@ -130,7 +130,7 @@ export function MarketingUseCaseTabs() {
                         })}
                       >
                         Read the guide
-                        <ArrowOutwardIcon className="size-4 shrink-0 fill-current" />
+                        <ArrowUpRight className="size-4 shrink-0" />
                       </Link>
                     </div>
                     <div

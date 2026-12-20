@@ -7,7 +7,7 @@ import { Button } from "@/shared/ui/components/Button";
 import { Badge } from "@/shared/ui/components/Badge";
 import { ONBOARDING_PLAN_TIERS } from "@/features/agent/ui/components/onboarding/planStepConfig";
 import { parseIsoToTimestamp } from "@/shared/lib/utils/time/timeUtils";
-import { CheckIcon, ForumIcon } from "@/shared/ui/components/icons";
+import { Check, MessageCircle } from "lucide-react";
 import { getCustomWorkspaceLimitHref } from "@/features/billing/lib/plansUpgradeUrl";
 
 type PlanSummary = {
@@ -146,8 +146,8 @@ export function ActivePlanSection({
       <ul className="mt-4 space-y-2 text-sm">
         {features.map((line) => (
           <li key={line} className="flex gap-2">
-            <CheckIcon
-              className="text-foreground mt-0.5 size-4 shrink-0 fill-current"
+            <Check
+              className="text-foreground mt-0.5 size-4 shrink-0"
               aria-hidden
             />
             <span>
@@ -178,7 +178,7 @@ export function ActivePlanSection({
             {hasUpgradeOffer === false ? (
               <Button asChild size="xs">
                 <a href={getCustomWorkspaceLimitHref()}>
-                  <ForumIcon className="fill-current" aria-hidden="true" />
+                  <MessageCircle className="size-4" aria-hidden="true" />
                   Get a custom plan
                 </a>
               </Button>

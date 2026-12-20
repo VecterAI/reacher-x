@@ -9,7 +9,7 @@ import {
 import { ProspectPlatformAvatar } from "@/shared/ui/components/ProspectPlatformAvatar";
 import { Button } from "@/shared/ui/components/Button";
 import { Skeleton } from "@/shared/ui/components/Skeleton";
-import { NewReleasesIcon } from "@/shared/ui/components/icons";
+import { BadgeCheck } from "lucide-react";
 import type { ProspectDisplayData } from "@/features/prospects/lib/getProspectDisplayData";
 
 export interface AgentProspectEmptyStateProps {
@@ -85,8 +85,8 @@ export function AgentProspectEmptyState({
             {prospect.displayName}
           </h2>
           {prospect.verified && (
-            <NewReleasesIcon
-              className="mr-0.5 size-3.5 shrink-0 fill-current"
+            <BadgeCheck
+              className="mr-0.5 size-3.5 shrink-0"
               aria-hidden="true"
             />
           )}

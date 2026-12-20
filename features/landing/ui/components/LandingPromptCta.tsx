@@ -36,11 +36,7 @@ import {
   AlertTitle,
 } from "@/shared/ui/components/Alert";
 import { Button, buttonVariants } from "@/shared/ui/components/Button";
-import {
-  ArrowUpwardIcon,
-  AttachFileIcon,
-  ChangeHistoryIcon,
-} from "@/shared/ui/components/icons";
+import { ArrowUp, Paperclip, Triangle } from "lucide-react";
 import { UrlDescriptionFooterSlot } from "@/shared/ui/components/UrlDescriptionStatus";
 import {
   clearStoredLandingPromptHandoff,
@@ -358,7 +354,7 @@ export function LandingPromptCta({
       aria-busy="true"
       aria-disabled="true"
     >
-      <ChangeHistoryIcon className="size-4 fill-current" />
+      <Triangle className="size-4" />
       Reach people
     </span>
   ) : user ? (
@@ -371,7 +367,7 @@ export function LandingPromptCta({
       onClick={() => void go()}
       disabled={composerBusy}
     >
-      <ChangeHistoryIcon className="size-4 fill-current" />
+      <Triangle className="size-4" />
       Reach people
     </button>
   ) : (
@@ -386,7 +382,7 @@ export function LandingPromptCta({
         persistPrompt(text, sourceUrl);
       }}
     >
-      <ChangeHistoryIcon className="size-4 fill-current" />
+      <Triangle className="size-4" />
       Reach people
     </LandingAuthLink>
   );
@@ -440,7 +436,7 @@ export function LandingPromptCta({
                   aria-label="Attach media"
                   title="Available after you start with △ Agent"
                 >
-                  <AttachFileIcon className="fill-current" />
+                  <Paperclip className="size-4" />
                 </Button>
               </div>
             }
@@ -454,7 +450,7 @@ export function LandingPromptCta({
                 title="Reach people"
                 disabled={!canSubmitPrompt}
               >
-                <ArrowUpwardIcon className="fill-current" />
+                <ArrowUp className="size-4" />
               </Button>
             }
           />

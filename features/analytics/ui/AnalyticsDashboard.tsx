@@ -16,15 +16,15 @@ import {
 } from "@/shared/hooks";
 import { Button } from "@/shared/ui/components/Button";
 import {
-  CheckCircleIcon,
-  EmergencyHeatIcon,
-  FramePersonIcon,
-  ErrorIcon,
-  FireCheckIcon,
-  QuickPhrasesIcon,
-  SearchActivityIcon,
-  ThumbsUpDownIcon,
-} from "@/shared/ui/components/icons";
+  CheckCircle2,
+  CircleAlert,
+  CircleCheck,
+  CircleX,
+  Clock,
+  MessageCircle,
+  ThumbsUp,
+  UserSquare2,
+} from "lucide-react";
 import { QUALIFICATION_UI_LABELS } from "@/features/prospects/lib/qualificationUi";
 import { type StatMetricData } from "../lib/types";
 import { StatsOverview } from "./components/StatsOverview";
@@ -191,7 +191,7 @@ export function AnalyticsDashboard({ className }: AnalyticsDashboardProps) {
         changePercent: data.newProspects.changePercent,
         trend: data.newProspects.trend,
         context: "found this period",
-        icon: <FramePersonIcon className="fill-current" />,
+        icon: <UserSquare2 className="size-4" />,
       },
       {
         id: "response-rate",
@@ -202,7 +202,7 @@ export function AnalyticsDashboard({ className }: AnalyticsDashboardProps) {
         trend: data.responseRate.trend,
         format: "percent",
         context: `of ${data.responseRate.contacted.toLocaleString()} ${stageLabels.contacted.toLowerCase()}`,
-        icon: <QuickPhrasesIcon className="fill-current" />,
+        icon: <MessageCircle className="size-4" />,
       },
       {
         id: "pending-approvals",
@@ -212,7 +212,7 @@ export function AnalyticsDashboard({ className }: AnalyticsDashboardProps) {
         changePercent: data.pendingApprovals.changePercent,
         trend: data.pendingApprovals.trend,
         context: `${data.pendingApprovals.plans} plan${data.pendingApprovals.plans === 1 ? "" : "s"} · ${data.pendingApprovals.tasks} task${data.pendingApprovals.tasks === 1 ? "" : "s"}`,
-        icon: <ThumbsUpDownIcon className="fill-current" />,
+        icon: <ThumbsUp className="size-4" />,
       },
       {
         id: "issues",
@@ -223,7 +223,7 @@ export function AnalyticsDashboard({ className }: AnalyticsDashboardProps) {
         trend: data.issues.trend,
         context: `${data.issues.paused} plan${data.issues.paused === 1 ? "" : "s"} paused · ${data.issues.failed} task${data.issues.failed === 1 ? "" : "s"} failed`,
         semantic: "destructive",
-        icon: <ErrorIcon className="fill-current" />,
+        icon: <CircleAlert className="size-4" />,
       },
     ],
     [data, entityPluralLower, stageLabels]
@@ -239,7 +239,7 @@ export function AnalyticsDashboard({ className }: AnalyticsDashboardProps) {
         changePercent: data.processingSummary.pending.changePercent,
         trend: data.processingSummary.pending.trend,
         context: `new ${entityPluralLower} awaiting a match check`,
-        icon: <SearchActivityIcon className="fill-current" />,
+        icon: <Clock className="size-4" />,
       },
       {
         id: "qualified",
@@ -249,7 +249,7 @@ export function AnalyticsDashboard({ className }: AnalyticsDashboardProps) {
         changePercent: data.processingSummary.qualified.changePercent,
         trend: data.processingSummary.qualified.trend,
         context: `new ${entityPluralLower} who match`,
-        icon: <FireCheckIcon className="fill-current" />,
+        icon: <CircleCheck className="size-4" />,
       },
       {
         id: "ready",
@@ -259,7 +259,7 @@ export function AnalyticsDashboard({ className }: AnalyticsDashboardProps) {
         changePercent: data.processingSummary.ready.changePercent,
         trend: data.processingSummary.ready.trend,
         context: `new ${entityPluralLower} with details ready for next steps`,
-        icon: <CheckCircleIcon className="fill-current" />,
+        icon: <CheckCircle2 className="size-4" />,
       },
       {
         id: "disqualified",
@@ -270,7 +270,7 @@ export function AnalyticsDashboard({ className }: AnalyticsDashboardProps) {
         trend: data.processingSummary.disqualified.trend,
         context: `new ${entityPluralLower} outside your criteria`,
         semantic: "destructive",
-        icon: <EmergencyHeatIcon className="fill-current" />,
+        icon: <CircleX className="size-4" />,
       },
     ],
     [data, entityPluralLower]

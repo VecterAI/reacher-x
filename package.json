@@ -117,6 +117,7 @@
     "input-otp": "^1.4.2",
     "juicebox-sdk": "0.3.0",
     "lexical": "^0.45.0",
+    "lucide-react": "^1.91.0",
     "marked": "^18.0.5",
     "media-chrome": "^4.19.2",
     "motion": "^12.40.0",

@@ -7,7 +7,7 @@ import {
   AvatarImage,
   AvatarFallback,
 } from "@/shared/ui/components/Avatar";
-import { NewReleasesIcon } from "@/shared/ui/components/icons";
+import { BadgeCheck } from "lucide-react";
 
 interface UserProfileHeaderProps {
   profileImageUrlHttps: string | undefined;
@@ -47,10 +47,7 @@ export function UserProfileHeader({
             </Link>
           )}
           {verified && (
-            <NewReleasesIcon
-              className="h-[14px] w-[14px] fill-current"
-              aria-hidden="true"
-            />
+            <BadgeCheck className="h-[14px] w-[14px]" aria-hidden="true" />
           )}
         </div>
         {screenName && (

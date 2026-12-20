@@ -27,7 +27,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/shared/ui/components/Tooltip";
-import { SearchIcon, AddIcon } from "@/shared/ui/components/icons";
+import { Plus, Search } from "lucide-react";
 import { InfiniteScrollTrigger } from "@/shared/ui/components/InfiniteScrollTrigger";
 import { ThreadCard, type ThreadData } from "./ThreadCard";
 import { ThreadCardSkeleton } from "./ThreadCardSkeleton";
@@ -298,7 +298,7 @@ export function HistoryPanel({
                       variant="ghost"
                       disabled={prospectArchived}
                     >
-                      <AddIcon className="fill-current" />
+                      <Plus className="size-4" />
                       New
                     </Button>
                   </span>
@@ -318,7 +318,7 @@ export function HistoryPanel({
             {/* Search */}
             <div className="mt-4 mb-0 px-4">
               <div className="relative">
-                <SearchIcon className="fill-muted-foreground absolute top-1/2 left-3 size-4 -translate-y-1/2" />
+                <Search className="text-muted-foreground absolute top-1/2 left-3 size-4 -translate-y-1/2" />
                 <Input
                   placeholder="Search threads..."
                   size="sm"

@@ -23,15 +23,15 @@ import {
   TabsTrigger,
 } from "@/shared/ui/components/Tabs";
 import {
-  CheckCircleIcon,
-  CloseIcon,
-  FramePersonIcon,
-  NotificationsIcon,
-  PsychologyAltIcon,
-  QuickPhrasesIcon,
-  RepeatIcon,
-  WarningIcon,
-} from "@/shared/ui/components/icons";
+  Bell,
+  CheckCircle2,
+  CircleHelp,
+  MessageCircle,
+  Repeat,
+  TriangleAlert,
+  UserSquare2,
+  X,
+} from "lucide-react";
 
 export type NotificationItem = Omit<
   Pick<
@@ -113,34 +113,34 @@ function groupNotificationsByDay(
 function getNotificationIcon(type: NotificationItem["type"]) {
   switch (type) {
     case "prospects_found":
-      return <FramePersonIcon className="fill-current" />;
+      return <UserSquare2 className="size-4" />;
     case "outreach_sent":
-      return <NotificationsIcon className="fill-current" />;
+      return <Bell className="size-4" />;
     case "prospect_replied":
-      return <QuickPhrasesIcon className="fill-current" />;
+      return <MessageCircle className="size-4" />;
     case "ask_human":
-      return <PsychologyAltIcon className="size-4" />;
+      return <CircleHelp className="size-4" />;
     case "twitter_action_request":
     case "social_action_request":
-      return <RepeatIcon className="size-4 fill-current" />;
+      return <Repeat className="size-4" />;
     case "social_action_completed":
-      return <CheckCircleIcon className="size-4 fill-current" />;
+      return <CheckCircle2 className="size-4" />;
     case "setup_preview_ready":
-      return <CheckCircleIcon className="size-4 fill-current" />;
+      return <CheckCircle2 className="size-4" />;
     case "plan_batch_ready":
     case "plan_batch_started":
-      return <NotificationsIcon className="fill-current" />;
+      return <Bell className="size-4" />;
     case "plan_limit_reached":
     case "social_action_failed":
     case "plan_batch_partial":
     case "plan_batch_failed":
     case "error":
-      return <WarningIcon className="size-4 fill-current" />;
+      return <TriangleAlert className="size-4" />;
     case "plan_completed":
     case "plan_batch_completed":
-      return <CheckCircleIcon className="size-4 fill-current" />;
+      return <CheckCircle2 className="size-4" />;
     default:
-      return <NotificationsIcon className="fill-current" />;
+      return <Bell className="size-4" />;
   }
 }
 
@@ -525,7 +525,7 @@ function NotificationCard({
             onDismiss();
           }}
         >
-          <CloseIcon className="size-3.5 fill-current" />
+          <X className="size-3.5" />
         </Button>
       </div>
     </article>
