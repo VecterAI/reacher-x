@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   applyLinkedInRelationshipTaskConstraints,
+  evaluateLinkedInMessageAccess,
   formatLinkedInRelationshipPlanGuidance,
   isLinkedInDmEligible,
   isLinkedInDmPlanAllowed,
@@ -22,6 +23,39 @@ test("LinkedIn DM eligibility allows a connection or existing conversation", () 
   assert.equal(isLinkedInDmEligible("not_connected"), false);
   assert.equal(isLinkedInDmEligible("unknown"), false);
   assert.equal(isLinkedInDmEligible(null), false);
+});
+
+test("LinkedIn message access respects existing chats, connected status and InMail", () => {
+  assert.deepEqual(
+    evaluateLinkedInMessageAccess({
+      relationshipStatus: "not_connected",
+      hasExistingConversation: true,
+    }),
+    { eligible: true, basis: "existing_conversation" }
+  );
+  assert.deepEqual(
+    evaluateLinkedInMessageAccess({ relationshipStatus: "connected" }),
+    { eligible: true, basis: "connected" }
+  );
+  assert.deepEqual(
+    evaluateLinkedInMessageAccess({
+      relationshipStatus: "not_connected",
+      canSendInmail: true,
+    }),
+    { eligible: true, basis: "inmail" }
+  );
+  assert.deepEqual(
+    evaluateLinkedInMessageAccess({ relationshipStatus: "pending" }),
+    { eligible: false, reason: "pending" }
+  );
+  assert.deepEqual(
+    evaluateLinkedInMessageAccess({ relationshipStatus: "not_connected" }),
+    { eligible: false, reason: "not_connected" }
+  );
+  assert.deepEqual(evaluateLinkedInMessageAccess({}), {
+    eligible: false,
+    reason: "unknown",
+  });
 });
 
 test("LinkedIn DM plans allow the connect-first flow", () => {

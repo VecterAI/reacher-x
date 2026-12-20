@@ -1194,8 +1194,31 @@ export const beginLinkedInConnectionThenDmRecovery = internalAction({
     planId: v.id("outreachPlans"),
     errorMessage: v.string(),
   },
-  returns: v.object({ started: v.boolean() }),
-  handler: async (ctx, args) => {
+  returns: v.object({
+    started: v.boolean(),
+    failure: v.optional(
+      v.object({
+        errorClass: v.string(),
+        errorMessage: v.string(),
+        status: v.optional(v.number()),
+        type: v.optional(v.string()),
+        retryable: v.optional(v.boolean()),
+      })
+    ),
+  }),
+  handler: async (
+    ctx,
+    args
+  ): Promise<{
+    started: boolean;
+    failure?: {
+      errorClass: string;
+      errorMessage: string;
+      status?: number;
+      type?: string;
+      retryable?: boolean;
+    };
+  }> => {
     const planData = await ctx.runQuery(internal.outreach.getPlanInternal, {
       planId: args.planId,
     });
@@ -1225,9 +1248,25 @@ export const beginLinkedInConnectionThenDmRecovery = internalAction({
           taskId: String(task._id),
           classification: invitation.errorClass,
           message: invitation.errorMessage,
+          status: invitation.status,
+          type: invitation.type,
+          retryable: invitation.retryable,
         }
       );
-      return { started: false };
+      return {
+        started: false,
+        failure: {
+          errorClass: invitation.errorClass ?? "unknown_error",
+          errorMessage:
+            invitation.errorMessage ??
+            "LinkedIn connection request could not be sent.",
+          ...(invitation.status !== undefined
+            ? { status: invitation.status }
+            : {}),
+          ...(invitation.type !== undefined ? { type: invitation.type } : {}),
+          retryable: invitation.retryable ?? false,
+        },
+      };
     }
 
     if (invitation.outcome === "already_connected") {
