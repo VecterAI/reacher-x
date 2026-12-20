@@ -1,12 +1,12 @@
 "use client";
 
+import { ExternalLink } from "lucide-react";
 import * as React from "react";
 import Image from "next/image";
 import { isRenderableLinkedInImageUrl } from "@/shared/lib/linkedin/media";
 import { Button } from "@/shared/ui/components/Button";
 import { MediaRetryButton } from "@/shared/ui/components/MediaRetryButton";
 import { MediaUnavailablePlaceholder } from "@/shared/ui/components/MediaUnavailablePlaceholder";
-import { OpenInNewIcon } from "@/shared/ui/components/icons";
 
 interface LinkedInVideoUnavailableProps {
   aspectRatio: number;
@@ -45,7 +45,7 @@ export function LinkedInVideoUnavailable({
               rel="noopener noreferrer"
               onClick={(event) => event.stopPropagation()}
             >
-              <OpenInNewIcon className="fill-current" aria-hidden="true" />
+              <ExternalLink className="size-4" aria-hidden="true" />
               Open on LinkedIn
             </a>
           </Button>
