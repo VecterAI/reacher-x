@@ -64,6 +64,8 @@ export type ProspectTwitterIdentity = {
   joinedAt?: string;
   verified?: boolean;
   canDm?: boolean;
+  /** True only when stored data contains an explicit, still-applicable DM flag. */
+  canDmKnown?: boolean;
   /** X user id for API participant_id when enrichment stored it */
   userId?: string;
 };
@@ -103,11 +105,14 @@ export function resolveProspectTwitterIdentity(
   const verified =
     asBoolean(user?.verified) ??
     (typeof user?.verified_type === "string" && user.verified_type !== "none");
-  const canDm =
+  const explicitCanDm =
     asBoolean(user?.receivesYourDm) ??
     asBoolean(user?.receives_your_dm) ??
-    asBoolean(user?.canDm) ??
-    asBoolean(user?.can_dm);
+    asBoolean(user?.canDm);
+  const canDmKnownField = asBoolean(user?.can_dm_known);
+  const canDm =
+    explicitCanDm ??
+    (canDmKnownField === false ? undefined : asBoolean(user?.can_dm));
 
   const userId = user ? readTwitterUserId(user) : undefined;
 
@@ -134,6 +139,7 @@ export function resolveProspectTwitterIdentity(
     joinedAt: asString(user?.created_at),
     verified,
     canDm,
+    canDmKnown: canDm !== undefined,
     userId,
   };
 }

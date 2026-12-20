@@ -63,6 +63,51 @@ describe("buildTwitterReplyInteractionParticipants", () => {
     ).toHaveLength(3);
   });
 
+  test("treats an unknown mapped can_dm as unknown, but preserves legacy stored values", () => {
+    const unknownMapped = resolveProspectTwitterIdentity({
+      displayName: "Unknown DM",
+      data: {
+        user: { screen_name: "unknown_dm", can_dm: false, can_dm_known: false },
+      },
+    });
+    expect(unknownMapped.canDm).toBeUndefined();
+    expect(unknownMapped.canDmKnown).toBe(false);
+
+    const knownExplicit = resolveProspectTwitterIdentity({
+      displayName: "Blocked DM",
+      data: {
+        user: { screen_name: "blocked_dm", can_dm: false, can_dm_known: true },
+      },
+    });
+    expect(knownExplicit.canDm).toBe(false);
+    expect(knownExplicit.canDmKnown).toBe(true);
+
+    const legacyStored = resolveProspectTwitterIdentity({
+      displayName: "Legacy DM",
+      data: {
+        user: { screen_name: "legacy_dm", can_dm: true },
+      },
+    });
+    expect(legacyStored.canDm).toBe(true);
+    expect(legacyStored.canDmKnown).toBe(true);
+  });
+
+  test("prefers a viewer-specific eligibility field over mapped can_dm", () => {
+    const identity = resolveProspectTwitterIdentity({
+      displayName: "Viewer Specific",
+      data: {
+        user: {
+          screen_name: "viewer_specific",
+          can_dm: false,
+          can_dm_known: true,
+          receives_your_dm: true,
+        },
+      },
+    });
+    expect(identity.canDm).toBe(true);
+    expect(identity.canDmKnown).toBe(true);
+  });
+
   test("rejects unsafe numeric X ids before participant construction", () => {
     const identity = resolveProspectTwitterIdentity({
       displayName: "Unsafe Numeric ID",

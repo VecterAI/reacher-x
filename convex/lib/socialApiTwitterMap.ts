@@ -70,7 +70,8 @@ function mapSocialApiUser(rawUser: unknown): User | undefined {
     created_at: createdAt,
     profile_banner_url: asString(rawUser.profile_banner_url),
     profile_image_url_https: profileImageUrl,
-    can_dm: asBoolean(rawUser.can_dm),
+    can_dm: rawUser.can_dm === true,
+    can_dm_known: typeof rawUser.can_dm === "boolean",
   };
 }
 
