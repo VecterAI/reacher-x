@@ -42,6 +42,7 @@ import { logger } from "../shared/lib/logger";
 import { getLinkedInFailure } from "./lib/unipileClient";
 import { getMediaCapabilityErrorMessage } from "./lib/mediaCapabilityCore";
 import { isOutreachExecutionLeaseCurrent } from "./lib/outreachExecutionCore";
+import { resolveOutreachWriteFailure } from "./lib/outreachWriteRetryCore";
 import {
   executeOutreachReaction,
   isSameOutreachReactionTarget,
@@ -357,6 +358,7 @@ export const executeCommentTask = internalAction({
         };
       }
     }
+    let providerCallStarted = false;
     try {
       const mediaValidation = await ctx.runQuery(
         internal.outreach.validateTaskMediaForExecution,
@@ -365,6 +367,7 @@ export const executeCommentTask = internalAction({
       mediaUrls = mediaValidation.mediaUrls;
 
       if (platform === "linkedin") {
+        providerCallStarted = true;
         const result = await ctx.runAction(
           internal.linkedin.commentOnLinkedInPostInternal,
           {
@@ -418,6 +421,7 @@ export const executeCommentTask = internalAction({
         userId: plan.userId,
         requiredScopes: entry.requiredScopes,
       });
+      providerCallStarted = true;
       const result = await executeCuratedTwitterAction(provider, {
         actionKey: "reply_to_post",
         toolSlug: entry.toolSlug,
@@ -525,7 +529,10 @@ export const executeCommentTask = internalAction({
         attemptId,
       };
     } catch (error) {
-      const errorDetails = parseTwitterError(error, { platform });
+      const errorDetails = resolveOutreachWriteFailure(
+        parseTwitterError(error, { platform }),
+        providerCallStarted
+      );
 
       await ctx.runMutation(internal.outreach.updateTaskResult, {
         taskId: args.taskId,
@@ -547,12 +554,6 @@ export const executeCommentTask = internalAction({
         classification: errorDetails.classification,
         errorMessage: errorDetails.message,
       });
-
-      if (errorDetails.retryable) {
-        throw new Error(
-          `${errorDetails.classification}:${args.planId}:${args.taskId}:${attemptId}:${errorDetails.message}`
-        );
-      }
 
       let manualRecovery: { started: boolean } = { started: false };
       if (
@@ -805,6 +806,8 @@ export const executeReactionTask = internalAction({
         errorMessage: structured.message,
       });
 
+      // Reactions are idempotent (duplicates are detected), so a retryable
+      // failure is safe to hand back to the workflow for an automatic retry.
       if (structured.retryable) {
         throw new Error(
           `${structured.classification}:${args.planId}:${args.taskId}:${attemptId}:${structured.message}`
@@ -925,6 +928,7 @@ export const executeDmTask = internalAction({
         : "twitter"
       : (task.approvalContext?.platform ?? "twitter");
 
+    let providerCallStarted = false;
     try {
       const mediaValidation = await ctx.runQuery(
         internal.outreach.validateTaskMediaForExecution,
@@ -936,6 +940,7 @@ export const executeDmTask = internalAction({
       let messageId: string | undefined;
 
       if (platform === "linkedin") {
+        providerCallStarted = true;
         const result = await ctx.runAction(
           internal.linkedin.sendLinkedInMessageForOutreachInternal,
           {
@@ -962,6 +967,7 @@ export const executeDmTask = internalAction({
         messageId =
           typeof result?.messageId === "string" ? result.messageId : undefined;
       } else {
+        providerCallStarted = true;
         const result = await ctx.runAction(internal.x.sendDmMessageInternal, {
           userId: planUserId,
           prospectId: plan.prospectId,
@@ -1010,7 +1016,10 @@ export const executeDmTask = internalAction({
         attemptId,
       };
     } catch (error) {
-      const structured = parseTwitterError(error, { platform });
+      const structured = resolveOutreachWriteFailure(
+        parseTwitterError(error, { platform }),
+        providerCallStarted
+      );
       if (
         platform === "linkedin" &&
         structured.classification === "not_connected"
@@ -1049,12 +1058,6 @@ export const executeDmTask = internalAction({
           platform,
         },
       });
-
-      if (structured.retryable) {
-        throw new Error(
-          `${structured.classification}:${args.planId}:${args.taskId}:${attemptId}:${structured.message}`
-        );
-      }
 
       if (shouldNotifyTaskExecutionFailure(structured.classification)) {
         await ctx.runMutation(

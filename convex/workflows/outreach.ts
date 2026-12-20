@@ -10,6 +10,7 @@ import { internal } from "../_generated/api";
 import { internalAction, internalMutation } from "../lib/functionBuilders";
 import { Doc } from "../_generated/dataModel";
 import { getProspectDisplayFields } from "../lib/notificationHelpers";
+import { OUTREACH_WRITE_STEP_RETRY_OPTIONS } from "../lib/outreachWriteRetryCore";
 import { logger } from "../../shared/lib/logger";
 
 // ============================================================================
@@ -232,11 +233,7 @@ export const outreachPlanWorkflow = workflowManager.define({
             },
             {
               runAfter: delayMs > 1000 ? delayMs : undefined,
-              retry: {
-                maxAttempts: 3,
-                initialBackoffMs: 2_000,
-                base: 2,
-              },
+              ...OUTREACH_WRITE_STEP_RETRY_OPTIONS,
             }
           );
 
@@ -302,6 +299,7 @@ export const outreachPlanWorkflow = workflowManager.define({
             },
             {
               runAfter: delayMs > 1000 ? delayMs : undefined,
+              // Reactions are idempotent, so automatic retries stay enabled.
               retry: {
                 maxAttempts: 3,
                 initialBackoffMs: 2_000,
@@ -347,11 +345,7 @@ export const outreachPlanWorkflow = workflowManager.define({
             },
             {
               runAfter: delayMs > 1000 ? delayMs : undefined,
-              retry: {
-                maxAttempts: 3,
-                initialBackoffMs: 2_000,
-                base: 2,
-              },
+              ...OUTREACH_WRITE_STEP_RETRY_OPTIONS,
             }
           );
 
