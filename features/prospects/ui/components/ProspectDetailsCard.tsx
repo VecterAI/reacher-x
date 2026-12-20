@@ -406,7 +406,7 @@ export function ProspectDetailsCard({
 
       {!email && !phone && canLoadContactInfo && onLoadContactInfo ? (
         <DetailRow
-          icon={<MailIcon className="fill-current" />}
+          icon={<Mail className="size-4" />}
           label="Contact"
           className="items-start"
           valueClassName="text-muted-foreground overflow-visible whitespace-normal"
@@ -433,7 +433,7 @@ export function ProspectDetailsCard({
           </div>
         </DetailRow>
       ) : !email && !phone && contactInfoChecked ? (
-        <DetailRow icon={<MailIcon className="fill-current" />} label="Contact">
+        <DetailRow icon={<Mail className="size-4" />} label="Contact">
           <span>Not listed</span>
         </DetailRow>
       ) : null}
