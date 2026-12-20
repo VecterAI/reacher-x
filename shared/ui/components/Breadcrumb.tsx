@@ -1,9 +1,6 @@
 import * as React from "react";
 import { Slot } from "@radix-ui/react-slot";
-import {
-  ChevronRightIcon as ChevronRight,
-  MoreHorizIcon as MoreHorizontal,
-} from "./icons";
+import { ChevronRight, MoreHorizontal } from "lucide-react";
 
 import { cn } from "@/shared/lib/utils";
 
@@ -84,7 +81,7 @@ const BreadcrumbSeparator = ({
     className={cn("[&>svg]:h-3.5 [&>svg]:w-3.5", className)}
     {...props}
   >
-    {children ?? <ChevronRight />}
+    {children ?? <ChevronRight className="size-4" />}
   </li>
 );
 BreadcrumbSeparator.displayName = "BreadcrumbSeparator";

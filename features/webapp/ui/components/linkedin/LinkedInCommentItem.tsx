@@ -19,7 +19,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/shared/ui/components/DropdownMenu";
-import { MoreHorizIcon, OpenInNewIcon } from "@/shared/ui/components/icons";
+import { ExternalLink, MoreHorizontal } from "lucide-react";
 import { formatRelativeTime } from "@/shared/lib/utils";
 import { getCurrentUTCTimestamp } from "@/shared/lib/utils/time/timeUtils";
 import { LinkedInReplyComposer } from "./LinkedInReplyComposer";
@@ -153,7 +153,7 @@ export function LinkedInCommentItem({
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" size="xsIcon" aria-label="Comment menu">
-                  <MoreHorizIcon className="fill-current" />
+                  <MoreHorizontal className="size-4" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
@@ -166,7 +166,7 @@ export function LinkedInCommentItem({
                     )
                   }
                 >
-                  <OpenInNewIcon className="fill-current" />
+                  <ExternalLink className="size-4" />
                   Open on LinkedIn
                 </DropdownMenuItem>
               </DropdownMenuContent>

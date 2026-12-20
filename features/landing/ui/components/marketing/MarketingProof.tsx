@@ -2,7 +2,7 @@ import { getPublicTestimonials } from "@/features/landing/lib/getPublicTestimoni
 import { cn } from "@/shared/lib/utils";
 import { MarketingSection, marketingSectionTitle } from "./MarketingLayout";
 import { MarketingProofCarousel } from "./MarketingProofCarousel";
-import { FilledHeartIcon } from "@/shared/ui/components/icons";
+import { Heart } from "lucide-react";
 
 /**
  * Quotes come from the existing curated public feed. Development renders the
@@ -26,8 +26,8 @@ export async function MarketingProof() {
         )}
       >
         Loved{" "}
-        <FilledHeartIcon
-          className="text-primary inline size-[0.72em] shrink-0 align-[-0.06em]"
+        <Heart
+          className="text-primary inline size-[0.72em] shrink-0 fill-current align-[-0.06em]"
           aria-hidden="true"
         />{" "}
         by our early community.

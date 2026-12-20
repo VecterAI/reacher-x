@@ -15,7 +15,7 @@ import {
   normalizeTwitterUrlEntities,
   selectProfileWebsiteHref,
 } from "@/shared/lib/twitter/profileLinks";
-import { ChangeHistoryIcon, OpenInNewIcon } from "@/shared/ui/components/icons";
+import { ExternalLink, Triangle } from "lucide-react";
 import { useTwitterProfileNavigation } from "@/features/webapp/ui/components/tweet/useTwitterProfileNavigation";
 
 export interface InlineProspectProfileCardProps {
@@ -230,7 +230,7 @@ export function InlineProspectProfileCard({
         leading={
           <>
             <div className="border-border rounded-md border p-1">
-              <ChangeHistoryIcon className="text-foreground size-4 fill-current" />
+              <Triangle className="text-foreground size-4" />
             </div>
             <span className="truncate text-sm font-medium">
               {(label === "Prospect profile"
@@ -256,7 +256,7 @@ export function InlineProspectProfileCard({
               disabled={!prospectId}
               onClick={handleOpenFullProfile}
             >
-              <OpenInNewIcon className="fill-current" />
+              <ExternalLink className="size-4" />
             </Button>
           </>
         }

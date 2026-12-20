@@ -10,12 +10,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/shared/ui/components/DropdownMenu";
-import {
-  ContentCopyIcon,
-  MarkdownCopyIcon,
-  MarkdownIcon,
-  MoreHorizIcon,
-} from "@/shared/ui/components/icons";
+import { Copy, MoreHorizontal } from "lucide-react";
+import { MarkdownCopyIcon, MarkdownIcon } from "@/shared/ui/components/icons";
 
 export function BlogPostMenu({ markdownHref }: { markdownHref?: string }) {
   async function copyLink() {
@@ -45,14 +41,17 @@ export function BlogPostMenu({ markdownHref }: { markdownHref?: string }) {
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button size="xsIcon" variant="outline" aria-label="Post options">
-          <MoreHorizIcon className="fill-muted-foreground" aria-hidden />
+          <MoreHorizontal
+            className="text-muted-foreground size-4"
+            aria-hidden
+          />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuLabel>↳ Menu</DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => void copyLink()}>
-          <ContentCopyIcon className="fill-current" aria-hidden />
+          <Copy className="size-4" aria-hidden />
           Copy link
         </DropdownMenuItem>
         {markdownHref && (

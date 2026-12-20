@@ -11,7 +11,7 @@ import { Badge } from "@/shared/ui/components/Badge";
 import { cn } from "@/shared/lib/utils";
 import AnimatedPercent from "@/shared/ui/components/AnimatedPercent";
 import { MatchResultIcon } from "../MatchResultIcon";
-import { ModeHeatIcon } from "@/shared/ui/components/icons";
+import { Flame } from "lucide-react";
 import { useActiveUseCaseLabels } from "@/shared/hooks";
 import type { Doc } from "@/convex/_generated/dataModel";
 import { resolveQualificationPresentation } from "@/features/prospects/lib/qualificationUi";
@@ -107,7 +107,7 @@ export function ProspectCardFooter({
         )}
         {qualificationScore !== undefined && (
           <Badge variant="outline" className={compactBadgeClassName}>
-            <ModeHeatIcon className="size-3.5 shrink-0" aria-hidden />
+            <Flame className="size-3.5 shrink-0" aria-hidden />
             <AnimatedPercent
               key={animationKey}
               value={animatedValue}

@@ -1,12 +1,7 @@
 "use client";
 
 import * as React from "react";
-import {
-  CalendarTodayIcon,
-  CreditCardIcon,
-  DataUsageIcon,
-  FolderIcon,
-} from "@/shared/ui/components/icons";
+import { Calendar, CreditCard, Folder, PieChart } from "lucide-react";
 import AnimatedNumber from "@/shared/ui/components/AnimatedNumber";
 import { cn } from "@/shared/lib/utils";
 import { UsageSummaryStrip } from "./components/UsageSummaryStrip";
@@ -78,13 +73,13 @@ export function UsageDashboard({
       {
         id: "plan",
         label: "Plan",
-        icon: CreditCardIcon,
+        icon: CreditCard,
         value: <SummaryTextValue value={data.summary.plan.label} />,
       },
       {
         id: "limit",
         label: "Per-workspace limit",
-        icon: DataUsageIcon,
+        icon: PieChart,
         value:
           data.summary.perWorkspaceLimit === -1 ? (
             <SummaryTextValue value="Unlimited" />
@@ -95,7 +90,7 @@ export function UsageDashboard({
       {
         id: "workspaces",
         label: "Workspaces",
-        icon: FolderIcon,
+        icon: Folder,
         value: (
           <SummaryFractionValue
             current={data.summary.workspacesUsed}
@@ -106,7 +101,7 @@ export function UsageDashboard({
       {
         id: "cycle-end",
         label: "Days until reset",
-        icon: CalendarTodayIcon,
+        icon: Calendar,
         value: <SummaryNumberValue value={data.summary.resetDaysLeft} />,
         valueTitle: `Resets on ${data.summary.resetLabel}`,
       },

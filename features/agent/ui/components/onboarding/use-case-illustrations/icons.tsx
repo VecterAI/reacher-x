@@ -1,12 +1,12 @@
-// Preserve illustration imports while keeping each glyph defined in the shared icon catalog.
+// Preserve illustration imports backed by lucide-react icons.
 export {
-  LeadsCustomersUsersIcon,
-  PartnershipsIcon,
-  InvestorsIcon,
-  CandidatesIcon,
-  JobOpportunitiesIcon,
-  CommunityMembersIcon,
-  CreatorsIcon,
-  PodcastGuestsIcon,
-  ResearchParticipantsIcon,
-} from "@/shared/ui/components/icons";
+  Users as LeadsCustomersUsersIcon,
+  Handshake as PartnershipsIcon,
+  Landmark as InvestorsIcon,
+  UserSearch as CandidatesIcon,
+  Briefcase as JobOpportunitiesIcon,
+  MessageCircle as CommunityMembersIcon,
+  Sparkles as CreatorsIcon,
+  Mic as PodcastGuestsIcon,
+  FlaskConical as ResearchParticipantsIcon,
+} from "lucide-react";

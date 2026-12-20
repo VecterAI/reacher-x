@@ -11,7 +11,7 @@ import {
 } from "react";
 import { Input } from "@/shared/ui/components/Input";
 import { Button } from "@/shared/ui/components/Button";
-import { MatchWordIcon, SearchIcon } from "@/shared/ui/components/icons";
+import { Search, WholeWord } from "lucide-react";
 import { Toggle } from "@/shared/ui/components/Toggle";
 import { cn } from "@/shared/lib/utils";
 import CharacterCounter from "@/shared/ui/components/CharacterCounter";
@@ -202,7 +202,7 @@ export const SearchInput = memo(
                 }
                 title="Toggle exact phrase match"
               >
-                <MatchWordIcon className="fill-current" />
+                <WholeWord className="size-4" />
               </Toggle>
             )}
             <Button
@@ -214,7 +214,7 @@ export const SearchInput = memo(
               aria-label="Search"
               title="Search"
             >
-              <SearchIcon className="h-4 w-4 fill-current" />
+              <Search className="h-4 w-4" />
             </Button>
           </div>
         </div>

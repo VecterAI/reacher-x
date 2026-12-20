@@ -5,12 +5,12 @@ import {
   type WorkspaceUseCaseKey,
 } from "@/shared/lib/workspaceUseCases";
 import {
-  ArchiveIcon,
-  ForumIcon,
-  FramePersonIcon,
-  HowToRegIcon,
-  MarkChatReadIcon,
-} from "@/shared/ui/components/icons";
+  Archive,
+  MessageSquareCheck,
+  MessagesSquare,
+  UserCheck,
+  UserSquare2,
+} from "lucide-react";
 
 export type ProspectStatus = Doc<"prospects">["status"];
 
@@ -28,11 +28,11 @@ export const PROSPECT_STATUS_MENU_VALUES = [
 ] as const satisfies readonly ProspectStatus[];
 
 const PROSPECT_STATUS_ICONS: Record<ProspectStatus, ReactNode> = {
-  new: <FramePersonIcon className="fill-current" />,
-  contacted: <MarkChatReadIcon className="fill-current" />,
-  in_progress: <ForumIcon className="fill-current" />,
-  converted: <HowToRegIcon className="fill-current" />,
-  archived: <ArchiveIcon className="fill-current" />,
+  new: <UserSquare2 className="size-4" />,
+  contacted: <MessageSquareCheck className="size-4" />,
+  in_progress: <MessagesSquare className="size-4" />,
+  converted: <UserCheck className="size-4" />,
+  archived: <Archive className="size-4" />,
 };
 
 export function getProspectStatusMenuOptions(

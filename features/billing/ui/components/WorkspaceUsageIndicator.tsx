@@ -11,7 +11,7 @@ import {
   PopoverTrigger,
 } from "@/shared/ui/components/Popover";
 import { Progress } from "@/shared/ui/components/Progress";
-import { CloseIcon } from "@/shared/ui/components/icons";
+import { X } from "lucide-react";
 import { WorkspaceUsageRing } from "./WorkspaceUsageRing";
 import { getUsageProgress } from "@/shared/lib/planUsagePresentation";
 import { getPlansUpgradeHref } from "@/features/billing/lib/plansUpgradeUrl";
@@ -168,7 +168,7 @@ export function WorkspaceUsageIndicatorView({
             aria-label="Close usage"
             onClick={() => setOpen(false)}
           >
-            <CloseIcon className="size-4 fill-current" />
+            <X className="size-4" />
           </Button>
         </div>
         <WorkspaceUsageDetails

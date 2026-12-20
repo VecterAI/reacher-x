@@ -29,6 +29,7 @@ import {
   SelectSeparator,
   SelectTrigger,
 } from "@/shared/ui/components/Select";
+import { ArrowUp, Check, Moon, RefreshCw, Sun } from "lucide-react";
 import {
   TwitterIcon,
   DiscordOutlineIcon,
@@ -37,11 +38,6 @@ import {
   BlueskyIcon,
   ThreadsIcon,
   GitHubOutlineIcon,
-  ArrowUpwardIcon,
-  ChangeCircleIcon,
-  CheckIcon,
-  LightModeIcon,
-  DarkModeIcon,
 } from "@/shared/ui/components/icons";
 import { useIsHydrated } from "@/shared/ui/hooks/useIsHydrated";
 
@@ -124,9 +120,9 @@ const SOCIALS = [
 ];
 
 const THEME_OPTIONS = [
-  { value: "system", label: "System", icon: ChangeCircleIcon },
-  { value: "light", label: "Light", icon: LightModeIcon },
-  { value: "dark", label: "Dark", icon: DarkModeIcon },
+  { value: "system", label: "System", icon: RefreshCw },
+  { value: "light", label: "Light", icon: Sun },
+  { value: "dark", label: "Dark", icon: Moon },
 ] as const;
 
 type ThemeOptionValue = (typeof THEME_OPTIONS)[number]["value"];
@@ -152,7 +148,7 @@ function ThemeSelectItem({
   children,
 }: {
   value: ThemeOptionValue;
-  icon: React.FC<React.SVGProps<SVGSVGElement>>;
+  icon: React.ComponentType<React.SVGProps<SVGSVGElement>>;
   children: React.ReactNode;
 }) {
   return (
@@ -160,12 +156,12 @@ function ThemeSelectItem({
       value={value}
       className="focus:bg-accent focus:text-accent-foreground flex w-full cursor-default items-center gap-2 rounded-sm py-1.5 pr-2 pl-2 text-sm outline-hidden select-none data-disabled:pointer-events-none data-disabled:opacity-50"
     >
-      <Icon className="size-4 shrink-0 fill-current" aria-hidden="true" />
+      <Icon className="size-4 shrink-0" aria-hidden="true" />
       <SelectPrimitive.ItemText className="flex-1">
         {children}
       </SelectPrimitive.ItemText>
       <SelectPrimitive.ItemIndicator className="ml-auto">
-        <CheckIcon className="size-3.5 shrink-0 fill-current" />
+        <Check className="size-3.5 shrink-0" />
       </SelectPrimitive.ItemIndicator>
     </SelectPrimitive.Item>
   );
@@ -321,7 +317,7 @@ export function FooterClient({
             className="w-fit"
             onClick={handleScrollToTop}
           >
-            <ArrowUpwardIcon className="size-4 fill-current" />
+            <ArrowUp className="size-4" />
             Go to top
           </Button>
           <Select

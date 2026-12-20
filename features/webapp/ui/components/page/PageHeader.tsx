@@ -3,7 +3,7 @@
 import * as React from "react";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/components/Button";
-import { ArrowBackIcon } from "@/shared/ui/components/icons";
+import { ArrowLeft } from "lucide-react";
 
 export interface PageHeaderProps extends React.HTMLAttributes<HTMLElement> {
   title: string;
@@ -79,7 +79,7 @@ export const PageHeader = React.forwardRef<HTMLElement, PageHeaderProps>(
                 backDisabled && "cursor-default opacity-40"
               )}
             >
-              <ArrowBackIcon className="fill-current" />
+              <ArrowLeft className="size-4" />
             </Button>
           )}
           {titleLeading ? (

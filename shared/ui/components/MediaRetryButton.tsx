@@ -1,5 +1,5 @@
 import { Button } from "@/shared/ui/components/Button";
-import { RefreshIcon } from "@/shared/ui/components/icons";
+import { RefreshCw } from "lucide-react";
 import { Spinner } from "@/shared/ui/components/Spinner";
 
 interface MediaRetryButtonProps {
@@ -27,7 +27,7 @@ export function MediaRetryButton({
       {isRetrying ? (
         <Spinner variant="circle" className="size-3" />
       ) : (
-        <RefreshIcon className="size-3 fill-current" aria-hidden="true" />
+        <RefreshCw className="size-3" aria-hidden="true" />
       )}
       Retry
     </Button>

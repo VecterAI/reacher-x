@@ -3,7 +3,7 @@
 
 import { useRef } from "react";
 import { cn } from "@/shared/lib/utils";
-import { NewReleasesIcon } from "@/shared/ui/components/icons";
+import { BadgeCheck } from "lucide-react";
 import { User } from "@/features/threads/types";
 import { useTwitterProfileNavigation } from "./useTwitterProfileNavigation";
 
@@ -88,10 +88,10 @@ export function TweetHeader({
                 </button>
               ))}
             {user.verified && (
-              <NewReleasesIcon
+              <BadgeCheck
                 className={cn(
                   newReleasesIconClass,
-                  "ease-[cubic-bezier(0.25, 1, 0.5, 1)] mr-0.5 shrink-0 fill-current duration-300"
+                  "ease-[cubic-bezier(0.25, 1, 0.5, 1)] mr-0.5 size-4 shrink-0 duration-300"
                 )}
                 aria-hidden="true"
                 data-testid="verified-badge"

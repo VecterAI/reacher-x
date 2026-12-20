@@ -9,13 +9,7 @@ import {
   AttachmentTitle,
 } from "@/shared/ui/components/Attachment";
 import { FileVisualIcon } from "@/shared/ui/components/FileVisualIcon";
-import {
-  CloseIcon,
-  ImageIcon,
-  MicIcon,
-  PlayCircleIcon,
-  QuickPhrasesIcon,
-} from "@/shared/ui/components/icons/index";
+import { CirclePlay, Image, MessageCircle, Mic, X } from "lucide-react";
 import { getConversationAttachmentKind } from "../../../lib/conversationAttachmentDownload";
 import type { QuotedConversationMessage } from "./types";
 
@@ -79,15 +73,13 @@ function ReplyThumbnail({ quote }: { quote: QuotedConversationMessage }) {
   }
 
   if (kind === "video") {
-    return (
-      <PlayCircleIcon className="size-4 fill-current" aria-hidden="true" />
-    );
+    return <CirclePlay className="size-4" aria-hidden="true" />;
   }
   if (kind === "audio") {
-    return <MicIcon className="size-4 fill-current" aria-hidden="true" />;
+    return <Mic className="size-4" aria-hidden="true" />;
   }
   if (kind === "image") {
-    return <ImageIcon className="size-4 fill-current" aria-hidden="true" />;
+    return <Image className="size-4" aria-hidden="true" />;
   }
   return (
     <FileVisualIcon
@@ -155,7 +147,7 @@ export function ConversationComposerReplyTarget({
         {hasAttachment ? (
           <ReplyThumbnail quote={quote} />
         ) : (
-          <QuickPhrasesIcon className="fill-current" aria-hidden="true" />
+          <MessageCircle className="size-4" aria-hidden="true" />
         )}
       </AttachmentMedia>
       <AttachmentContent>
@@ -168,7 +160,7 @@ export function ConversationComposerReplyTarget({
           onClick={onDismiss}
           aria-label="Cancel reply"
         >
-          <CloseIcon className="fill-current" aria-hidden="true" />
+          <X className="size-4" aria-hidden="true" />
         </AttachmentAction>
       </AttachmentActions>
     </Attachment>

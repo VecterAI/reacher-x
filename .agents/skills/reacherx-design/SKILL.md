@@ -14,6 +14,6 @@ description: "Authoritative design and UI guidelines for ReacherX. Always use wh
 3. **Reuse existing mechanics:**
    - Semantic CSS tokens from `app/globals.css` (never hardcode hex or arbitrary Tailwind color palettes).
    - Shared UI primitives from `shared/ui/components/`.
-   - Filled SVG icons from `@/shared/ui/components/icons` (never import `lucide-react`).
+   - UI icons from `lucide-react` (no `fill-current` except active filled states); custom/brand logos and `DeleteIcon` from `@/shared/ui/components/icons`.
    - Workspace use-case labels from `useActiveUseCaseLabels` where applicable.
 4. **Render, inspect, and revise privately** (Section 11 of `DESIGN.md`): render in a browser when available, verify desktop + mobile reflow, light + dark theme parity, subtraction of unnecessary chrome, plain normie-friendly copy (no em dashes, no technical jargon), and loading/empty/error states before handoff.

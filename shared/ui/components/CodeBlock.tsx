@@ -5,13 +5,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/components/Button";
-import {
-  CheckIcon,
-  CodeIcon,
-  ContentCopyIcon,
-  DescriptionIcon,
-  TerminalIcon,
-} from "@/shared/ui/components/icons";
+import { Check, Code, Copy, File, Terminal } from "lucide-react";
 import type { CodeBlockIconKind } from "@/shared/ui/lib/codeBlockMeta";
 
 const codeBlockVariants = cva(
@@ -152,9 +146,9 @@ function CodeBlockCopyButton({
         {...props}
       >
         {copied ? (
-          <CheckIcon className="size-3.5 fill-current" />
+          <Check className="size-3.5" />
         ) : (
-          <ContentCopyIcon className="size-3.5 fill-current" />
+          <Copy className="size-3.5" />
         )}
       </Button>
     </>
@@ -269,14 +263,14 @@ function CodeBlockMetaIcon({
   kind: CodeBlockIconKind;
   className?: string;
 }) {
-  const iconClassName = cn("text-muted-foreground fill-current", className);
+  const iconClassName = cn("text-muted-foreground size-4", className);
   switch (kind) {
     case "terminal":
-      return <TerminalIcon className={iconClassName} />;
+      return <Terminal className={iconClassName} />;
     case "file":
-      return <DescriptionIcon className={iconClassName} />;
+      return <File className={iconClassName} />;
     case "code":
-      return <CodeIcon className={iconClassName} />;
+      return <Code className={iconClassName} />;
   }
 }
 

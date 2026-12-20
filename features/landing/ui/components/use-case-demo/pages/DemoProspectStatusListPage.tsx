@@ -18,7 +18,7 @@ import type { DemoEditorialScenario } from "../demoEditorialHelpers";
 import { ProspectCard, ProspectListEmptyState } from "@/features/prospects";
 import { IconButtonWithIndicator } from "@/shared/ui/components/IconButtonWithIndicator";
 import { ScrollArea } from "@/shared/ui/components/ScrollArea";
-import { FilterAltIcon, SwapVertIcon } from "@/shared/ui/components/icons";
+import { ArrowUpDown, Filter } from "lucide-react";
 import {
   PageContent,
   PageHeader,
@@ -117,7 +117,7 @@ export function DemoProspectStatusListPage({
                     type="button"
                     className="h-9 w-9"
                   >
-                    <FilterAltIcon className="fill-current" />
+                    <Filter className="size-4" />
                   </IconButtonWithIndicator>
                   <IconButtonWithIndicator
                     aria-label="Open sort"
@@ -129,7 +129,7 @@ export function DemoProspectStatusListPage({
                     type="button"
                     className="h-9 w-9"
                   >
-                    <SwapVertIcon className="h-4 w-4 fill-current" />
+                    <ArrowUpDown className="h-4 w-4" />
                   </IconButtonWithIndicator>
                 </div>
               </div>
@@ -145,7 +145,7 @@ export function DemoProspectStatusListPage({
                   size="xs"
                   className="w-full justify-center gap-1.5"
                 >
-                  <FilterAltIcon className="fill-current" />
+                  <Filter className="size-4" />
                   <span>Filter</span>
                 </IconButtonWithIndicator>
                 <IconButtonWithIndicator
@@ -159,7 +159,7 @@ export function DemoProspectStatusListPage({
                   size="xs"
                   className="w-full justify-center gap-1.5"
                 >
-                  <SwapVertIcon className="h-4 w-4 fill-current" />
+                  <ArrowUpDown className="h-4 w-4" />
                   <span>Sort</span>
                 </IconButtonWithIndicator>
               </div>
