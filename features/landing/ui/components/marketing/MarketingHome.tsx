@@ -1,7 +1,8 @@
 import { MARKETING_COPY } from "@/features/landing/lib/marketingContentHelpers";
 import { MARKETING_USE_CASES } from "@/features/landing/lib/marketingUseCaseHelpers";
 import { GITHUB_REPO_URL } from "@/features/landing/lib/github";
-import { ArrowForwardIcon, GitHubIcon } from "@/shared/ui/components/icons";
+import { ArrowRight } from "lucide-react";
+import { GitHubIcon } from "@/shared/ui/components/icons";
 import Link from "next/link";
 import { Suspense } from "react";
 import { MarketingFaq } from "./MarketingFaq";
@@ -106,10 +107,7 @@ export function MarketingHome() {
               className="text-foreground inline-flex items-center gap-1 hover:underline"
             >
               See pricing
-              <ArrowForwardIcon
-                className="size-4 shrink-0 fill-current"
-                aria-hidden="true"
-              />
+              <ArrowRight className="size-4 shrink-0" aria-hidden="true" />
             </Link>
           </p>
         }

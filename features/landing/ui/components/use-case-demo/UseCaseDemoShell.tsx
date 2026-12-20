@@ -56,21 +56,21 @@ import {
   useSidebar,
 } from "@/shared/ui/components/Sidebar";
 import {
-  AccountBoxIcon,
-  ActivityZoneIcon,
-  AddIcon,
-  ArchiveIcon,
-  BidLandscapeIcon,
-  ChangeHistoryIcon,
-  ChevronRightIcon,
-  CreditCardIcon,
-  DataUsageIcon,
-  FolderIcon,
-  FramePersonIcon,
-  ManageAccountsIcon,
-  NotificationsIcon,
-  SettingsIcon,
-} from "@/shared/ui/components/icons";
+  Activity,
+  Archive,
+  BarChart3,
+  Bell,
+  ChevronRight,
+  CircleUserRound,
+  CreditCard,
+  Folder,
+  PieChart,
+  Plus,
+  Settings,
+  Triangle,
+  UserCheck,
+  UserSquare2,
+} from "lucide-react";
 import { DemoAgentStatusDialog } from "./DemoAgentStatusDialog";
 import { DEMO_USER_AVATAR_URL, useDemoShell } from "./demoShellContext";
 
@@ -192,10 +192,7 @@ function DemoHeader({
               onClick={() => setStatusOpen(true)}
               className="relative"
             >
-              <ChangeHistoryIcon
-                aria-hidden="true"
-                className="size-4 fill-current"
-              />
+              <Triangle aria-hidden="true" className="size-4" />
               <span className="ring-background absolute top-0 right-0 size-2 translate-x-1/4 -translate-y-1/4 rounded-full ring-2">
                 <span
                   className={cn("block size-full rounded-full", dotClassName)}
@@ -211,7 +208,7 @@ function DemoHeader({
               className="relative"
               onClick={() => onNavigate("notifications")}
             >
-              <NotificationsIcon className="fill-current" aria-hidden="true" />
+              <Bell className="size-4" aria-hidden="true" />
               {pendingNotificationCount > 0 ? (
                 <Badge
                   variant="secondary"
@@ -273,7 +270,7 @@ function DemoSidebarHeader({
           onClick={() => onNavigate("plans")}
           title="New workspace (opens plans at the workspace limit)"
         >
-          <AddIcon className="fill-current" />
+          <Plus className="size-4" />
         </Button>
       </SidebarHeaderBase>
     );
@@ -288,7 +285,7 @@ function DemoSidebarHeader({
         onClick={() => onNavigate("plans")}
         title="New workspace (opens plans at the workspace limit)"
       >
-        <AddIcon className="fill-current" />
+        <Plus className="size-4" />
         New workspace
       </Button>
       <Select
@@ -302,7 +299,7 @@ function DemoSidebarHeader({
           size="sm"
           className="w-full gap-2"
         >
-          <FolderIcon className="h-4 w-4 shrink-0 fill-current" />
+          <Folder className="h-4 w-4 shrink-0" />
           <SelectValue className="min-w-0 flex-1 truncate" />
         </SelectTrigger>
         <SelectContent
@@ -313,7 +310,7 @@ function DemoSidebarHeader({
                 className="focus:bg-accent focus:text-accent-foreground flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none"
                 onClick={() => onNavigate("plans")}
               >
-                <AddIcon className="h-4 w-4 shrink-0 fill-current" />
+                <Plus className="h-4 w-4 shrink-0" />
                 New workspace
               </button>
             </div>
@@ -361,7 +358,7 @@ function DemoSidebarNavigation({
                 isActive={activePage === "prospects"}
                 onClick={() => onNavigate("prospects")}
               >
-                <FramePersonIcon className="fill-sidebar-foreground" />
+                <UserSquare2 className="text-sidebar-foreground size-4" />
                 <span className="truncate">{pageLabels.entities}</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
@@ -371,7 +368,7 @@ function DemoSidebarNavigation({
                 isActive={activePage === "converts"}
                 onClick={() => onNavigate("converts")}
               >
-                <AccountBoxIcon className="fill-sidebar-foreground" />
+                <UserCheck className="text-sidebar-foreground size-4" />
                 <span className="truncate">{pageLabels.converts}</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
@@ -381,7 +378,7 @@ function DemoSidebarNavigation({
                 isActive={activePage === "archives"}
                 onClick={() => onNavigate("archives")}
               >
-                <ArchiveIcon className="fill-sidebar-foreground" />
+                <Archive className="text-sidebar-foreground size-4" />
                 <span className="truncate">{pageLabels.archives}</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
@@ -399,7 +396,7 @@ function DemoSidebarNavigation({
                 isActive={activePage === "agent"}
                 onClick={() => onNavigate("agent")}
               >
-                <ChangeHistoryIcon className="fill-sidebar-foreground" />
+                <Triangle className="text-sidebar-foreground size-4" />
                 <span className="truncate">Agent</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
@@ -409,7 +406,7 @@ function DemoSidebarNavigation({
                 isActive={activePage === "agent_ops"}
                 onClick={() => onNavigate("agent_ops")}
               >
-                <ActivityZoneIcon className="fill-sidebar-foreground" />
+                <Activity className="text-sidebar-foreground size-4" />
                 <span className="truncate">Agent observability</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
@@ -427,7 +424,7 @@ function DemoSidebarNavigation({
                 isActive={activePage === "analytics"}
                 onClick={() => onNavigate("analytics")}
               >
-                <BidLandscapeIcon className="fill-sidebar-foreground" />
+                <BarChart3 className="text-sidebar-foreground size-4" />
                 <span className="truncate">{pageLabels.analytics}</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
@@ -445,7 +442,7 @@ function DemoSidebarNavigation({
                 isActive={activePage === "plans"}
                 onClick={() => onNavigate("plans")}
               >
-                <CreditCardIcon className="fill-sidebar-foreground" />
+                <CreditCard className="text-sidebar-foreground size-4" />
                 <span className="truncate">Plans</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
@@ -455,7 +452,7 @@ function DemoSidebarNavigation({
                 isActive={activePage === "usage"}
                 onClick={() => onNavigate("usage")}
               >
-                <DataUsageIcon className="fill-sidebar-foreground" />
+                <PieChart className="text-sidebar-foreground size-4" />
                 <span className="truncate">Usage</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
@@ -470,9 +467,9 @@ function DemoSidebarNavigation({
                     tooltip="Settings"
                     isActive={activePage === "settings"}
                   >
-                    <SettingsIcon className="fill-sidebar-foreground" />
+                    <Settings className="text-sidebar-foreground size-4" />
                     <span className="truncate">Settings</span>
-                    <ChevronRightIcon className="fill-sidebar-foreground ml-auto transition-transform" />
+                    <ChevronRight className="text-sidebar-foreground ml-auto size-4 transition-transform" />
                   </SidebarMenuButton>
                 </CollapsibleTrigger>
                 <CollapsibleContent>
@@ -483,7 +480,7 @@ function DemoSidebarNavigation({
                         isActive={activePage === "settings"}
                         onClick={() => onNavigate("settings")}
                       >
-                        <ManageAccountsIcon className="fill-sidebar-foreground" />
+                        <CircleUserRound className="text-sidebar-foreground size-4" />
                         <span className="truncate">Connected accounts</span>
                       </SidebarMenuButton>
                     </SidebarMenuItem>
@@ -517,7 +514,7 @@ function DemoSidebarFooter({
             isActive={activePage === "workspace"}
             onClick={() => onNavigate("workspace")}
           >
-            <FolderIcon className="fill-foreground" />
+            <Folder className="text-foreground size-4" />
             <span className="truncate">{activeWorkspace.name}</span>
           </SidebarMenuButton>
         </SidebarMenuItem>

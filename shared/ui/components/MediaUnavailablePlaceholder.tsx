@@ -1,11 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "@/shared/lib/utils";
-import {
-  AttachFileIcon,
-  ImageIcon,
-  MicIcon,
-  VideoLibraryIcon,
-} from "@/shared/ui/components/icons/index";
+import { Image, Mic, Paperclip, SquarePlay } from "lucide-react";
 
 interface MediaUnavailablePlaceholderProps {
   kind?: "audio" | "image" | "video" | "file";
@@ -24,12 +19,12 @@ export function MediaUnavailablePlaceholder({
 }: MediaUnavailablePlaceholderProps) {
   const Icon =
     kind === "audio"
-      ? MicIcon
+      ? Mic
       : kind === "video"
-        ? VideoLibraryIcon
+        ? SquarePlay
         : kind === "image"
-          ? ImageIcon
-          : AttachFileIcon;
+          ? Image
+          : Paperclip;
 
   return (
     <div
@@ -40,7 +35,7 @@ export function MediaUnavailablePlaceholder({
       role={action ? undefined : "status"}
       style={aspectRatio ? { aspectRatio } : undefined}
     >
-      <Icon className="size-5 shrink-0 fill-current" aria-hidden="true" />
+      <Icon className="size-5 shrink-0" aria-hidden="true" />
       <p className="max-w-full truncate text-xs leading-4 font-medium">
         {title}
       </p>

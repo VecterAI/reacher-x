@@ -9,7 +9,7 @@ import { Button } from "@/shared/ui/components/Button";
 import { ScrollArea } from "@/shared/ui/components/ScrollArea";
 import { Separator } from "@/shared/ui/components/Separator";
 import { RadioGroup, RadioGroupItem } from "@/shared/ui/components/RadioGroup";
-import { ArrowBackIcon } from "@/shared/ui/components/icons";
+import { ArrowLeft } from "lucide-react";
 import {
   Form,
   FormControl,
@@ -201,7 +201,7 @@ export const LinkedInSortPanel = memo<Props>(function LinkedInSortPanel({
               aria-label="Go back"
               type="button"
             >
-              <ArrowBackIcon className="h-4 w-4 fill-current" />
+              <ArrowLeft className="h-4 w-4" />
             </Button>
           )}
           <div className="flex items-center gap-1">

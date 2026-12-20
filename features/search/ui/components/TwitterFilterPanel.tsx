@@ -29,12 +29,7 @@ import {
   TabsTrigger,
 } from "@/shared/ui/components/Tabs";
 import { DateRangePicker } from "@/shared/ui/components/DateRangePicker";
-import {
-  ArrowBackIcon,
-  CloseIcon,
-  CheckIcon,
-  AddIcon,
-} from "@/shared/ui/components/icons";
+import { ArrowLeft, Check, Plus, X } from "lucide-react";
 import {
   Form,
   FormControl,
@@ -402,7 +397,7 @@ export const TwitterFilterPanel = memo<TwitterFilterPanelProps>(
                 aria-label="Go back"
                 type="button"
               >
-                <ArrowBackIcon className="h-4 w-4 fill-current" />
+                <ArrowLeft className="h-4 w-4" />
               </Button>
             )}
             <div className="flex items-center gap-1">
@@ -680,7 +675,7 @@ export const TwitterFilterPanel = memo<TwitterFilterPanelProps>(
                               size="sm"
                               className="justify-start"
                             >
-                              <AddIcon className="fill-current" />
+                              <Plus className="size-4" />
                               Add users
                             </Button>
                           </DrawerTrigger>
@@ -718,7 +713,7 @@ export const TwitterFilterPanel = memo<TwitterFilterPanelProps>(
                                           }}
                                         >
                                           @{u}
-                                          <CheckIcon
+                                          <Check
                                             className={cn(
                                               "ml-auto h-4 w-4",
                                               selected
@@ -743,7 +738,7 @@ export const TwitterFilterPanel = memo<TwitterFilterPanelProps>(
                               size="sm"
                               className="justify-between"
                             >
-                              <AddIcon className="fill-current" />
+                              <Plus className="size-4" />
                               Add users
                             </Button>
                           </PopoverTrigger>
@@ -782,9 +777,9 @@ export const TwitterFilterPanel = memo<TwitterFilterPanelProps>(
                                         }}
                                       >
                                         @{u}
-                                        <CheckIcon
+                                        <Check
                                           className={cn(
-                                            "ml-auto h-4 w-4 fill-current",
+                                            "ml-auto h-4 w-4",
                                             selected
                                               ? "opacity-100"
                                               : "opacity-0"
@@ -816,7 +811,7 @@ export const TwitterFilterPanel = memo<TwitterFilterPanelProps>(
                                 onClick={() => removeExcludeUser(u)}
                                 aria-label={`Remove ${u}`}
                               >
-                                <CloseIcon className="fill-current" />
+                                <X className="size-4" />
                               </Button>
                             </Badge>
                           ))}

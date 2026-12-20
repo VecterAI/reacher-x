@@ -6,7 +6,7 @@ import { Command as CommandPrimitive } from "cmdk";
 
 import { cn } from "@/shared/lib/utils";
 import { Dialog, DialogContent } from "@/shared/ui/components/Dialog";
-import { SearchIcon } from "./icons";
+import { Search } from "lucide-react";
 
 const Command = React.forwardRef<
   React.ComponentRef<typeof CommandPrimitive>,
@@ -40,7 +40,7 @@ const CommandInput = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof CommandPrimitive.Input>
 >(({ className, ...props }, ref) => (
   <div className="flex items-center border-b px-3" cmdk-input-wrapper="">
-    <SearchIcon className="fill-popover-foreground mr-2 h-4 w-4 shrink-0 opacity-50" />
+    <Search className="text-popover-foreground mr-2 h-4 w-4 shrink-0 opacity-50" />
     <CommandPrimitive.Input
       ref={ref}
       className={cn(

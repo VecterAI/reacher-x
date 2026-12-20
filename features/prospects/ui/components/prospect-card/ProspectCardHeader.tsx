@@ -13,7 +13,7 @@ import {
 } from "@/shared/ui/components/Avatar";
 import { ProspectPlatformAvatar } from "@/shared/ui/components/ProspectPlatformAvatar";
 import type { ProspectPlatform } from "@/shared/ui/components/ProspectPlatformAvatar";
-import { NewReleasesIcon } from "@/shared/ui/components/icons";
+import { BadgeCheck } from "lucide-react";
 import { formatRelativeTime } from "@/shared/lib/utils";
 import { cn } from "@/shared/lib/utils";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -115,8 +115,8 @@ export function ProspectCardHeader({
                 {displayName || "Unknown"}
               </span>
               {verified && (
-                <NewReleasesIcon
-                  className="mr-0.5 size-3 shrink-0 fill-current"
+                <BadgeCheck
+                  className="mr-0.5 size-3 shrink-0"
                   aria-hidden="true"
                 />
               )}

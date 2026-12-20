@@ -48,7 +48,8 @@ import {
 import { Input } from "@/shared/ui/components/Input";
 import { Skeleton } from "@/shared/ui/components/Skeleton";
 import { Textarea } from "@/shared/ui/components/TextArea";
-import { AddIcon, DeleteIcon } from "@/shared/ui/components/icons";
+import { Plus } from "lucide-react";
+import { DeleteIcon } from "@/shared/ui/components/icons";
 
 const PANEL_SHELL_CLASS_NAME =
   "bg-background flex h-full min-h-0 w-full max-w-lg flex-1 flex-col overflow-hidden md:min-w-0";
@@ -571,7 +572,7 @@ export function WorkspaceProfileReviewPanel({
                       })
                     }
                   >
-                    <AddIcon className="fill-current" />
+                    <Plus className="size-4" />
                     Add profile
                   </Button>
                 </form>
@@ -597,7 +598,7 @@ export function WorkspaceProfileReviewPanel({
                         append(normalizeProfilesForForm([profile])[0])
                       }
                     >
-                      <AddIcon className="fill-current" />
+                      <Plus className="size-4" />
                       Restore {profile.title}
                     </Button>
                   ))}

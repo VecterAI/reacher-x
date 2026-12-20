@@ -24,13 +24,8 @@ import {
   AvatarImage,
 } from "@/shared/ui/components/Avatar";
 import { Drawer, DrawerContent } from "@/shared/ui/components/Drawer";
-import {
-  EventIcon,
-  LinkIcon,
-  LocationOnIcon,
-  NewReleasesIcon,
-  XChatIcon,
-} from "@/shared/ui/components/icons";
+import { BadgeCheck, Calendar, Link2, MapPin } from "lucide-react";
+import { XChatIcon } from "@/shared/ui/components/icons";
 import { ScrollArea } from "@/shared/ui/components/ScrollArea";
 import { Skeleton } from "@/shared/ui/components/Skeleton";
 import {
@@ -447,8 +442,8 @@ export function TwitterProfilePanel({
                               </Link>
                             ) : null}
                             {profile.verified ? (
-                              <NewReleasesIcon
-                                className="size-3.5 shrink-0 fill-current"
+                              <BadgeCheck
+                                className="size-3.5 shrink-0"
                                 aria-hidden="true"
                               />
                             ) : null}
@@ -569,7 +564,7 @@ export function TwitterProfilePanel({
                             aria-label="Open website"
                             title={websiteHref}
                           >
-                            <LinkIcon className="fill-muted-foreground" />
+                            <Link2 className="text-muted-foreground size-4" />
                             <span className="truncate">
                               {selectTwitterDisplayText(
                                 websiteEntity?.display_url,
@@ -594,7 +589,7 @@ export function TwitterProfilePanel({
                   >
                     {profile.location ? (
                       <span className="flex items-center gap-1">
-                        <LocationOnIcon className="fill-muted-foreground" />
+                        <MapPin className="text-muted-foreground size-4" />
                         {profile.location}
                       </span>
                     ) : null}
@@ -603,7 +598,7 @@ export function TwitterProfilePanel({
                         dateTime={profile.created_at}
                         className="flex items-center gap-1"
                       >
-                        <EventIcon className="fill-muted-foreground" />
+                        <Calendar className="text-muted-foreground size-4" />
                         Joined{" "}
                         {format(new Date(profile.created_at), "MMMM yyyy")}
                       </time>

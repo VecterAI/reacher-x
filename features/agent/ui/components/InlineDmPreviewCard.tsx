@@ -30,12 +30,7 @@ import {
   DM_COMPOSER_PLACEHOLDER_CLASS,
   DM_COMPOSER_PREVIEW_CONTENT_EDITABLE_CLASS,
 } from "@/features/composer/ui/dmComposerClasses";
-import {
-  ChangeHistoryIcon,
-  LockIcon,
-  NewReleasesIcon,
-  OpenInNewIcon,
-} from "@/shared/ui/components/icons";
+import { BadgeCheck, ExternalLink, Lock, Triangle } from "lucide-react";
 import { extractTwitterUsername } from "@/shared/lib/utils/url/socialProfiles";
 import { X_DM_TEXT_MAX } from "@/shared/lib/twitter/xPostTextLimit";
 import { LINKEDIN_DM_TEXT_MAX } from "@/shared/lib/linkedin/conversation";
@@ -229,7 +224,7 @@ export function InlineDmPreviewCard({
         leading={
           <>
             <div className="border-border rounded-md border p-1">
-              <ChangeHistoryIcon className="text-foreground size-4 fill-current" />
+              <Triangle className="text-foreground size-4" />
             </div>
             <span className="text-sm font-medium">
               {isLinkedIn
@@ -272,8 +267,8 @@ export function InlineDmPreviewCard({
                   {data.prospect.displayName}
                 </span>
                 {"verified" in data.prospect && data.prospect.verified ? (
-                  <NewReleasesIcon
-                    className="mr-0.5 size-3 shrink-0 fill-current"
+                  <BadgeCheck
+                    className="mr-0.5 size-3 shrink-0"
                     aria-hidden="true"
                   />
                 ) : null}
@@ -318,8 +313,8 @@ export function InlineDmPreviewCard({
               leading={
                 <>
                   <div className="border-border shrink-0 rounded-md border p-1">
-                    <LockIcon
-                      className="text-foreground size-4 fill-current"
+                    <Lock
+                      className="text-foreground size-4"
                       aria-hidden="true"
                     />
                   </div>
@@ -425,7 +420,7 @@ export function InlineDmPreviewCard({
         leading={
           <>
             <div className="border-border rounded-md border p-1">
-              <ChangeHistoryIcon className="text-foreground size-4 fill-current" />
+              <Triangle className="text-foreground size-4" />
             </div>
             <span className="text-sm font-medium">
               {isPendingApproval
@@ -460,7 +455,7 @@ export function InlineDmPreviewCard({
               </Button>
             ) : null}
             <Button variant="outline" size="xsIcon" onClick={onOpenPanel}>
-              <OpenInNewIcon className="fill-current" />
+              <ExternalLink className="size-4" />
             </Button>
           </>
         }

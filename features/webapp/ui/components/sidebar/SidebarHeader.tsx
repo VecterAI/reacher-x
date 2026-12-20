@@ -23,12 +23,12 @@ import {
   SelectValue,
 } from "@/shared/ui/components/Select";
 import {
-  AddIcon,
-  FolderIcon,
-  ForumIcon,
-  LockIcon,
-  UpgradeIcon,
-} from "@/shared/ui/components/icons";
+  CircleArrowUp,
+  Folder,
+  Lock,
+  MessagesSquare,
+  Plus,
+} from "lucide-react";
 import {
   useAuth,
   usePreferredShellQueryArgs,
@@ -241,7 +241,7 @@ export function SidebarHeader() {
               openPlansUpgrade();
             }}
           >
-            <LockIcon className="h-4 w-4 shrink-0 fill-current" />
+            <Lock className="h-4 w-4 shrink-0" />
             {shellState?.unlockCtaLabel ?? "Unlock workspaces"}
           </button>
         </div>
@@ -261,7 +261,7 @@ export function SidebarHeader() {
               void requestNewWorkspace();
             }}
           >
-            <AddIcon className="h-4 w-4 shrink-0 fill-current" />
+            <Plus className="h-4 w-4 shrink-0" />
             New workspace
           </button>
         </div>
@@ -280,7 +280,7 @@ export function SidebarHeader() {
               openPlansUpgrade();
             }}
           >
-            <AddIcon className="h-4 w-4 shrink-0 fill-current" />
+            <Plus className="h-4 w-4 shrink-0" />
             New workspace
           </button>
         </div>
@@ -296,7 +296,7 @@ export function SidebarHeader() {
             className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm opacity-50 select-none"
             disabled
           >
-            <AddIcon className="h-4 w-4 shrink-0 fill-current" />
+            <Plus className="h-4 w-4 shrink-0" />
             New workspace
           </button>
         </div>
@@ -338,7 +338,7 @@ export function SidebarHeader() {
             disabled={locked || isSubmitting}
             onClick={() => void requestNewWorkspace()}
           >
-            <AddIcon className="fill-current" />
+            <Plus className="size-4" />
           </Button>
         </SidebarHeaderBase>
       );
@@ -356,7 +356,7 @@ export function SidebarHeader() {
               window.location.href = `mailto:${CUSTOM_LIMIT_EMAIL}?subject=${encodeURIComponent("Request custom workspace limit")}`;
             }}
           >
-            <ForumIcon className="fill-current" />
+            <MessagesSquare className="size-4" />
           </Button>
         </SidebarHeaderBase>
       );
@@ -372,7 +372,7 @@ export function SidebarHeader() {
           disabled={locked}
           onClick={() => openPlansUpgrade()}
         >
-          <UpgradeIcon className="fill-current" />
+          <CircleArrowUp className="size-4" />
         </Button>
       </SidebarHeaderBase>
     );
@@ -390,7 +390,7 @@ export function SidebarHeader() {
         disabled={locked || isSubmitting}
         onClick={() => void requestNewWorkspace()}
       >
-        <AddIcon className="fill-current" />
+        <Plus className="size-4" />
         New workspace
       </Button>
     );
@@ -406,7 +406,7 @@ export function SidebarHeader() {
           window.location.href = `mailto:${CUSTOM_LIMIT_EMAIL}?subject=${encodeURIComponent("Request custom workspace limit")}`;
         }}
       >
-        <ForumIcon className="fill-current" />
+        <MessagesSquare className="size-4" />
         Get a custom plan
       </Button>
     );
@@ -420,7 +420,7 @@ export function SidebarHeader() {
         disabled={locked}
         onClick={() => openPlansUpgrade()}
       >
-        <UpgradeIcon className="fill-current" />
+        <CircleArrowUp className="size-4" />
         Upgrade plan
       </Button>
     );
@@ -438,7 +438,7 @@ export function SidebarHeader() {
         disabled={switcherItems.length <= 1 || isSwitchingWorkspace}
       >
         <SelectTrigger size="sm" className="w-full gap-2">
-          <FolderIcon className="h-4 w-4 shrink-0 fill-current" />
+          <Folder className="h-4 w-4 shrink-0" />
           <SelectValue className="min-w-0 flex-1 truncate">
             {workspaceName}
           </SelectValue>

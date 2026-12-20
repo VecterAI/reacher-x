@@ -12,15 +12,15 @@ import {
 } from "@/shared/ui/components/Tooltip";
 import { Waveform } from "@/shared/ui/components/Waveform";
 import {
-  ArrowUpwardIcon,
-  CloseIcon,
-  DeleteIcon,
-  MicIcon,
-  PauseCircleIcon,
-  PlayCircleIcon,
-  RefreshIcon,
-  StopIcon,
-} from "@/shared/ui/components/icons";
+  ArrowUp,
+  CirclePause,
+  CirclePlay,
+  Mic,
+  RefreshCw,
+  Square,
+  X,
+} from "lucide-react";
+import { DeleteIcon } from "@/shared/ui/components/icons";
 import { VoiceNoteTime } from "./VoiceNoteTime";
 
 function formatDuration(durationMs: number): string {
@@ -70,7 +70,7 @@ export function VoiceNoteTrigger({
       title="Record voice note"
       onClick={onStart}
     >
-      <MicIcon className="fill-current" aria-hidden="true" />
+      <Mic className="size-4" aria-hidden="true" />
     </Button>
   );
 }
@@ -156,7 +156,7 @@ export function VoiceNoteComposer({
           {isReview ? (
             <DeleteIcon className="fill-current" aria-hidden="true" />
           ) : (
-            <CloseIcon className="fill-current" aria-hidden="true" />
+            <X className="size-4" aria-hidden="true" />
           )}
         </VoiceNoteIconButton>
 
@@ -169,9 +169,9 @@ export function VoiceNoteComposer({
             onClick={togglePlayback}
           >
             {playing ? (
-              <PauseCircleIcon className="fill-current" aria-hidden="true" />
+              <CirclePause className="size-4" aria-hidden="true" />
             ) : (
-              <PlayCircleIcon className="fill-current" aria-hidden="true" />
+              <CirclePlay className="size-4" aria-hidden="true" />
             )}
           </VoiceNoteIconButton>
         ) : null}
@@ -219,13 +219,13 @@ export function VoiceNoteComposer({
               void controller.start();
             }}
           >
-            <RefreshIcon className="fill-current" aria-hidden="true" />
+            <RefreshCw className="size-4" aria-hidden="true" />
           </VoiceNoteIconButton>
         ) : null}
 
         {isRecording ? (
           <VoiceNoteIconButton label="Stop recording" onClick={controller.stop}>
-            <StopIcon className="fill-current" aria-hidden="true" />
+            <Square className="size-4 fill-current" aria-hidden="true" />
           </VoiceNoteIconButton>
         ) : isReview ? (
           <VoiceNoteIconButton
@@ -237,7 +237,7 @@ export function VoiceNoteComposer({
             {sending ? (
               <Spinner className="size-4" />
             ) : (
-              <ArrowUpwardIcon className="fill-current" aria-hidden="true" />
+              <ArrowUp className="size-4" aria-hidden="true" />
             )}
           </VoiceNoteIconButton>
         ) : isError ? (
@@ -245,7 +245,7 @@ export function VoiceNoteComposer({
             label="Try recording again"
             onClick={() => void controller.start()}
           >
-            <RefreshIcon className="fill-current" aria-hidden="true" />
+            <RefreshCw className="size-4" aria-hidden="true" />
           </VoiceNoteIconButton>
         ) : null}
 
