@@ -110,6 +110,28 @@ describe("fetchTregLinkedInProfilePosts empty-page failover", () => {
     expect(result.posts).toHaveLength(0);
   });
 
+  test("keeps the empty page when the next provider does not know the profile", async () => {
+    process.env.TREG_API_KEY = "test-token";
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(okResponse({ posts: [] }))
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        headers: new Headers(),
+        text: vi.fn().mockResolvedValue("{}"),
+      });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const result = await fetchTregLinkedInProfilePosts(makeMockCtx(), {
+      profileUrn: "ACoAAAAIVvgBxxxxxxxx",
+      maxPosts: 20,
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result.posts).toHaveLength(0);
+  });
+
   test("returns the empty page when every provider is empty", async () => {
     process.env.TREG_API_KEY = "test-token";
     const fetchMock = vi.fn().mockResolvedValue(okResponse({ posts: [] }));

@@ -128,10 +128,10 @@ export const getProfile = internalAction({
           success: true,
           // A provider payload without an id must not leave the profile with an
           // empty URN: downstream posts lookups gate on it.
-          profile: withLinkedInProfileUrnFallback(
-            result.profile,
-            args.urn ?? args.username
-          ),
+          profile: withLinkedInProfileUrnFallback(result.profile, [
+            args.urn,
+            args.username,
+          ]),
           contactInfo: result.contactInfo,
         };
       }
