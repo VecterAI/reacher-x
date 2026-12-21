@@ -13,6 +13,8 @@ import {
 import { isWorkspaceAccessibleForUser } from "./lib/workspaceEntitlements";
 import { buildProspectSummaryRecord } from "./lib/readModelHelpers";
 import { refreshUserPlanFromBilling } from "./lib/planTransitionCore";
+import { getOrCreateUserPlan } from "./lib/planCore";
+import { checkProspectLimit } from "./lib/prospectingHelpers";
 
 const modules = import.meta.glob("./**/*.ts");
 const NOW = Date.UTC(2026, 8, 7, 12);
@@ -563,4 +565,92 @@ describe("complimentary plan grants", () => {
     expect((await f.state()).grant).toBeNull();
     expect((await f.state()).plan?.tier).toBe("hobby");
   });
+
+  test("custom prospectsLimit persists across reads/gates and clears on paid upgrade or expiry", async () => {
+    const f = await fixture();
+    const granted = await f.t.mutation(
+      internal.testerPlans.grantTesterPlanByEmail,
+      {
+        email: f.email,
+        tier: "base",
+        durationDays: 7,
+        prospectsLimit: 150,
+      }
+    );
+    expect(granted).toMatchObject({
+      tier: "base",
+      workspacesLimit: 2,
+      prospectsLimit: 150,
+      complimentaryGrant: { tier: "base", prospectsLimit: 150 },
+    });
+
+    const workspaceId = await f.t.run((ctx) =>
+      ctx.db.insert("workspaces", {
+        userId: f.userId,
+        name: "Trial Workspace",
+        description: "Trial test",
+        isDefault: true,
+        updatedAt: NOW,
+      })
+    );
+    const readBack = await f.t.run(async (ctx) => ({
+      plan: await getOrCreateUserPlan(ctx, f.userId),
+      limitCheck: await checkProspectLimit(ctx, workspaceId, f.userId),
+    }));
+    expect(readBack.plan.prospectsLimit).toBe(150);
+    expect(readBack.plan.customProspectsLimit).toBe(150);
+    expect(readBack.limitCheck.limit).toBe(150);
+
+    // Paid Base subscription overrides the grant and clears customProspectsLimit.
+    await f.bill("base");
+    const paidState = await f.state();
+    expect(paidState.plan?.tier).toBe("base");
+    expect(paidState.plan?.prospectsLimit).toBe(
+      PLAN_LIMITS.base.prospectsLimit
+    );
+    expect(paidState.plan?.customProspectsLimit).toBeUndefined();
+
+    // A capped Pro grant on top of paid Base never reduces paid Base capacity.
+    await f.t.mutation(internal.testerPlans.grantTesterPlanByEmail, {
+      email: f.email,
+      tier: "pro",
+      durationDays: 7,
+      prospectsLimit: 150,
+    });
+    expect((await f.state()).plan).toMatchObject({
+      tier: "pro",
+      prospectsLimit: PLAN_LIMITS.base.prospectsLimit,
+    });
+
+    // Revoking or expiring a grant with custom limit resets cleanly back to free.
+    await f.bill("base", "canceled");
+    await f.t.mutation(internal.testerPlans.grantTesterPlanByEmail, {
+      email: f.email,
+      tier: "base",
+      durationDays: 7,
+      prospectsLimit: 120,
+    });
+    await f.advance(7 * DAY);
+    const expired = await f.state();
+    expect(expired.plan).toMatchObject({
+      tier: "free",
+      prospectsLimit: PLAN_LIMITS.free.prospectsLimit,
+    });
+    expect(expired.plan?.customProspectsLimit).toBeUndefined();
+  });
+
+  test.each([0, -5, 1.5, Number.NaN])(
+    "rejects invalid grant prospectsLimit %s",
+    async (badLimit) => {
+      const f = await fixture();
+      await expect(
+        f.t.mutation(internal.testerPlans.grantTesterPlanByEmail, {
+          email: f.email,
+          tier: "base",
+          durationDays: 7,
+          prospectsLimit: badLimit,
+        })
+      ).rejects.toThrow("prospectsLimit must be a positive whole number.");
+    }
+  );
 });

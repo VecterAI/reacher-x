@@ -1,7 +1,7 @@
 import { components, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
-import type { PlanTier } from "./planConstants";
+import { PLAN_LIMITS, type PlanTier } from "./planConstants";
 import type { PolarSubscriptionLike } from "./planCycleUtils";
 import { upgradePlan } from "./planCore";
 import { reconcilePlanUsageForUser } from "./planUsageCore";
@@ -62,6 +62,16 @@ export async function applyPlanTransition(
   const tier = grantActive
     ? getHigherPlanTier(args.tier, grant.tier)
     : args.tier;
+  const grantRaisesTier = Boolean(grantActive && tier !== args.tier);
+  const paidProspectsLimit = PLAN_LIMITS[args.tier].prospectsLimit;
+  const grantProspectsLimit = grant?.prospectsLimit;
+  // Never let a capped complimentary grant reduce a user's paid match allowance.
+  const customProspectsLimit =
+    grantRaisesTier && grantProspectsLimit !== undefined
+      ? paidProspectsLimit === -1
+        ? undefined
+        : Math.max(paidProspectsLimit, grantProspectsLimit)
+      : undefined;
   await upgradePlan(
     ctx,
     args.userId,
@@ -69,7 +79,8 @@ export async function applyPlanTransition(
     args.externalSubscriptionId,
     args.expiresAt,
     args.polarCustomerId,
-    args.tier
+    args.tier,
+    customProspectsLimit
   );
 
   await reconcilePlanUsageForUser(ctx, {
