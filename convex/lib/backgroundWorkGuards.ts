@@ -24,6 +24,10 @@ import { isWorkspaceAutomationActive } from "./workspaceSystem";
 import { checkProspectLimit } from "./prospectingHelpers";
 import { isParkedByBenchmarkMatchLimit } from "./benchmarkMatchLimit";
 import { isProviderCircuitStateUsable } from "./providerReliability";
+import {
+  resolveLinkedInDataProvider,
+  type LinkedInDataProvider,
+} from "../integrations/linkedin/providerConfig";
 import { getCurrentUTCTimestamp } from "../../shared/lib/utils/time/timeUtils";
 
 export const backgroundWorkBlockReasonValidator = v.union(
@@ -48,10 +52,11 @@ export function formatBlockedWorkMessage(
   return `Blocked by the background work gate: ${reasons.join(", ")}`;
 }
 
+/** The provider that serves reads for a platform, whose circuit gates its work. */
 export function getProviderForPlatform(
   platform: "twitter" | "linkedin"
-): "socialapi" | "linkdapi" {
-  return platform === "twitter" ? "socialapi" : "linkdapi";
+): "socialapi" | LinkedInDataProvider {
+  return platform === "twitter" ? "socialapi" : resolveLinkedInDataProvider();
 }
 
 async function getPlatformCircuitState(

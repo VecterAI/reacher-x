@@ -11,6 +11,7 @@ import {
   type LinkdApiPurpose,
 } from "./benchmarkLinkdApiCap";
 import { getSystemRuntimeConfig } from "./runtimeConfigHelpers";
+import type { LinkedInDataProvider } from "../integrations/linkedin/providerConfig";
 
 const internalLinkdApiBudget = (internal as any).linkdapiBudget;
 
@@ -26,9 +27,11 @@ export async function acquireLinkdApiBudget(
   requestContext?: Omit<ProviderRequestContext, "consumer" | "endpoint">,
   // Set only by enrichment's keyword post search, the one call the
   // development benchmark cap counts (see benchmarkLinkdApiCap.ts).
-  purpose?: LinkdApiPurpose
+  purpose?: LinkdApiPurpose,
+  // The provider that serves the call, so only its own circuit can refuse it.
+  provider: LinkedInDataProvider = LINKDAPI_PROVIDER
 ) {
-  await assertProviderRequestAllowed(ctx, "linkdapi", {
+  await assertProviderRequestAllowed(ctx, provider, {
     consumer,
     endpoint: consumer,
     ...requestContext,
@@ -41,7 +44,7 @@ export async function acquireLinkdApiBudget(
     // Development benchmark kill switch: refused the same way, so work that
     // is already running stops calling LinkedIn while its workspace stops.
     const refusal = new ProviderCircuitOpenError({
-      provider: "linkdapi",
+      provider,
       reason: "credits",
     });
     refusal.message = benchmarkHaltMessage(reservation.benchmarkHalted);
@@ -53,7 +56,7 @@ export async function acquireLinkdApiBudget(
     // degrades as it already does for an unavailable provider and the circuit
     // stays closed.
     const refusal = new ProviderCircuitOpenError({
-      provider: "linkdapi",
+      provider,
       reason: "credits",
     });
     refusal.message = keywordPostSearchCapMessage(

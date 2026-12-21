@@ -223,21 +223,21 @@ async function checkLinkedInProviderGuards(
 ) {
   if (purpose) {
     // Preserve benchmark keyword-post-search cap accounting when explicitly set.
-    await acquireLinkdApiBudget(ctx, consumer, undefined, purpose);
+    await acquireLinkdApiBudget(ctx, consumer, undefined, purpose, "treg");
     return;
   }
 
   const halted = benchmarkHaltedWorkspace();
   if (halted !== null) {
     const refusal = new ProviderCircuitOpenError({
-      provider: "linkdapi",
+      provider: "treg",
       reason: "credits",
     });
     refusal.message = benchmarkHaltMessage(halted);
     throw refusal;
   }
 
-  await assertProviderRequestAllowed(ctx, "linkdapi", {
+  await assertProviderRequestAllowed(ctx, "treg", {
     consumer,
     endpoint: consumer,
   });
@@ -246,7 +246,8 @@ async function checkLinkedInProviderGuards(
 async function executeSingleTregAttempt<T>(
   ctx: ActionCtx,
   attempt: TregCallAttempt<T>,
-  consumer: string
+  consumer: string,
+  hasMoreAttempts: boolean
 ): Promise<TregCallResult<T>> {
   const startedAt = getCurrentUTCTimestamp();
   const method = attempt.method ?? (attempt.body ? "POST" : "GET");
@@ -345,7 +346,7 @@ async function executeSingleTregAttempt<T>(
     try {
       await recordProviderRequestOutcome({
         ctx,
-        provider: "linkdapi",
+        provider: "treg",
         request: {
           consumer,
           endpoint: `treg:${servedBy}`,
@@ -374,7 +375,7 @@ async function executeSingleTregAttempt<T>(
     try {
       await recordProviderRequestOutcome({
         ctx,
-        provider: "linkdapi",
+        provider: "treg",
         request: {
           consumer,
           endpoint: `treg:${attempt.toolId}`,
@@ -388,6 +389,9 @@ async function executeSingleTregAttempt<T>(
             ? { billableUnits: 1, estimatedCostUsd: capturedCostUsd }
             : undefined,
         healthEvidence: isTregHealthEvidenceError(error, httpStatus),
+        // One vendor behind treg failing is not a treg outage while another
+        // can still answer, so it must not stop every other LinkedIn read.
+        affectsCircuit: !(hasMoreAttempts && shouldFailoverTregError(error)),
       });
     } catch {
       // Never mask the upstream error with a telemetry write failure.
@@ -431,7 +435,8 @@ export async function requestTregWithFallback<T>(
       const result = await executeSingleTregAttempt(
         ctx,
         attempt,
-        args.consumer
+        args.consumer,
+        hasMoreAttempts
       );
       if (attempt.isEmpty?.(result.data) && hasMoreAttempts) {
         lastEmptyResult = result;
