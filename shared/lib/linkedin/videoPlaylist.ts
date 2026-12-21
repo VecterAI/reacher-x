@@ -18,13 +18,16 @@ export function pickH264PlaylistUrl(
     return [
       {
         uri,
+        isAv1: /CODECS="[^"]*\bav01\./i.test(line),
         isH264: /CODECS="[^"]*\bavc[13]\./i.test(line),
         bandwidth: Number(/[:,]BANDWIDTH=(\d+)/.exec(line)?.[1] ?? 0),
       },
     ];
   });
   const h264 = versions.filter((version) => version.isH264);
-  if (h264.length === 0 || h264.length === versions.length) return null;
+  if (h264.length === 0 || !versions.some((version) => version.isAv1)) {
+    return null;
+  }
 
   const best = h264.reduce((a, b) => (b.bandwidth > a.bandwidth ? b : a));
   return new URL(best.uri, playlistUrl).toString();

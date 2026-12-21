@@ -141,9 +141,20 @@ describe("LinkedIn streaming playlists", () => {
 
   it.each([
     ["only H.264", playlist([H264, 300, "/small"], [H264, 900, "/large"])],
+    [
+      "H.264 plus audio-only AAC",
+      playlist([H264, 900, "/video"], ["mp4a.40.2", 128, "/audio"]),
+    ],
     ["only AV1", playlist([AV1, 900, "/av1"])],
     ["no versions", "#EXTM3U\n#EXTINF:6,\nsegment.ts"],
   ])("leaves a playlist with %s alone", (_case, body) => {
     expect(pickH264PlaylistUrl(body, PLAYLIST)).toBeNull();
+  });
+
+  it("resolves a relative rendition link against the final redirected URL", () => {
+    const mixed = playlist([AV1, 900, "av1.m3u8"], [H264, 900, "h264.m3u8"]);
+    expect(
+      pickH264PlaylistUrl(mixed, "https://cdn.example.com/nested/master.m3u8")
+    ).toBe("https://cdn.example.com/nested/h264.m3u8");
   });
 });

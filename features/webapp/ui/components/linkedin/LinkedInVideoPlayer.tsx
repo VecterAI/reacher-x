@@ -29,7 +29,10 @@ function usePlayablePlaylistUrl(url: string | undefined): string | undefined {
           signal: controller.signal,
         });
         if (response.ok) {
-          playable = pickH264PlaylistUrl(await response.text(), url);
+          playable = pickH264PlaylistUrl(
+            await response.text(),
+            response.url || url
+          );
         }
       } catch {
         // The player loads the original link and reports its own error.
