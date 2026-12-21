@@ -1,10 +1,7 @@
 import { SidebarHeader as SidebarHeaderBase } from "@/shared/ui/components/Sidebar";
 import { Button } from "@/shared/ui/components/Button";
 import { Skeleton } from "@/shared/ui/components/Skeleton";
-import {
-  FolderIcon,
-  KeyboardArrowDownIcon,
-} from "@/shared/ui/components/icons";
+import { ChevronDown, Folder } from "lucide-react";
 
 type SidebarHeaderSkeletonProps = {
   collapsed?: boolean;
@@ -42,10 +39,10 @@ export function SidebarHeaderSkeleton({
               aria-hidden="true"
             >
               <div className="flex min-w-0 flex-1 items-center gap-2">
-                <FolderIcon className="h-4 w-4 shrink-0 fill-current" />
+                <Folder className="h-4 w-4 shrink-0" />
                 <Skeleton className="h-4 flex-1 rounded-sm" />
               </div>
-              <KeyboardArrowDownIcon className="ml-2 h-4 w-4 shrink-0 fill-current opacity-50" />
+              <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
             </div>
           </div>
         ) : null}

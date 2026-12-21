@@ -24,10 +24,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/shared/ui/components/Collapsible";
-import {
-  ChevronRightIcon,
-  DeveloperGuideIcon,
-} from "@/shared/ui/components/icons";
+import { BookOpen, ChevronRight } from "lucide-react";
 
 export function SidebarResources() {
   return (
@@ -39,9 +36,9 @@ export function SidebarResources() {
             <Collapsible className="group/collapsible [&[data-state=open]>button>svg:last-child]:rotate-90">
               <CollapsibleTrigger asChild>
                 <SidebarMenuButton tooltip="Get started">
-                  <DeveloperGuideIcon className="fill-sidebar-foreground" />
+                  <BookOpen className="text-sidebar-foreground size-4" />
                   <span className="truncate">Get started</span>
-                  <ChevronRightIcon className="fill-sidebar-foreground ml-auto transition-transform" />
+                  <ChevronRight className="text-sidebar-foreground ml-auto size-4 transition-transform" />
                 </SidebarMenuButton>
               </CollapsibleTrigger>
               <CollapsibleContent>

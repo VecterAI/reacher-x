@@ -1105,7 +1105,10 @@ describe("enrichment waits for the workspace", () => {
         workspaceId: seeded.workspaceId,
         claimToken: "claim-token-2",
       })
-    ).toEqual({ workflowId: "" });
+    ).toEqual({
+      workflowId: "",
+      blockedReasons: ["workspace_inactive"],
+    });
     const prospect = await t.run((ctx) => ctx.db.get("prospects", prospectId));
     expect(prospect?.enrichmentWorkflowId).toBeUndefined();
   });

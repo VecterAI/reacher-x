@@ -21,7 +21,7 @@ import { BillingSection } from "./components/BillingSection";
 import { PlanSelector } from "./components/PlanSelector";
 import { Button } from "@/shared/ui/components/Button";
 import { cn } from "@/shared/lib/utils";
-import { ArrowBackIcon, CloseIcon } from "@/shared/ui/components/icons";
+import { ArrowLeft, X } from "lucide-react";
 import { parseAsStringLiteral, useQueryState } from "nuqs";
 import { PLANS_UPGRADE_VALUE } from "@/features/billing/lib/plansUpgradeUrl";
 import { useAvailablePlanOffers } from "@/features/billing/hooks/useAvailablePlanOffers";
@@ -232,7 +232,7 @@ export function PlansPage() {
               onClick={() => void setUpgradeParam(null)}
               aria-label="Close upgrade panel"
             >
-              <ArrowBackIcon className="fill-current" />
+              <ArrowLeft className="size-4" />
             </Button>
             <span className="text-sm font-medium">Upgrade</span>
           </div>
@@ -253,7 +253,7 @@ export function PlansPage() {
               onClick={() => void setUpgradeParam(null)}
               aria-label="Close upgrade panel"
             >
-              <CloseIcon className="size-4 fill-current" />
+              <X className="size-4" />
             </Button>
             <span className="text-sm font-medium">Upgrade</span>
           </div>

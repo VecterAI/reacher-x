@@ -8,7 +8,7 @@ import {
   AvatarImage,
 } from "@/shared/ui/components/Avatar";
 import { ProspectPlatformAvatar } from "@/shared/ui/components/ProspectPlatformAvatar";
-import { NewReleasesIcon } from "@/shared/ui/components/icons";
+import { BadgeCheck } from "lucide-react";
 
 /** Presentation shared by live conversations and offline demonstrations. */
 export function DmConversationHeader({
@@ -45,10 +45,7 @@ export function DmConversationHeader({
       }
       titleSuffix={
         platform === "twitter" && participant?.verified ? (
-          <NewReleasesIcon
-            className="mr-0.5 size-3 shrink-0 fill-current"
-            aria-hidden="true"
-          />
+          <BadgeCheck className="mr-0.5 size-3 shrink-0" aria-hidden="true" />
         ) : null
       }
       onBack={onBack}

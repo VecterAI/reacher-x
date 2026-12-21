@@ -2,7 +2,7 @@ import {
   getBackendStatusBannerMessage,
   isBackendStatusBannerEnabled,
 } from "@/shared/lib/backendStatusBanner";
-import { WarningIcon } from "@/shared/ui/components/icons";
+import { TriangleAlert } from "lucide-react";
 
 /**
  * Site-wide backend downtime notice. Visibility is controlled by
@@ -24,8 +24,8 @@ export function BackendStatusBanner() {
         className="fixed inset-x-0 top-0 z-[200] border-b border-amber-900/15 bg-amber-100 text-amber-950 dark:border-amber-100/10 dark:bg-amber-950 dark:text-amber-50"
       >
         <div className="mx-auto flex w-full max-w-[1288px] items-center justify-center gap-2 px-4 py-2.5 text-center text-sm leading-snug font-medium">
-          <WarningIcon
-            className="size-4 shrink-0 fill-current text-amber-800 dark:text-amber-200"
+          <TriangleAlert
+            className="size-4 shrink-0 text-amber-800 dark:text-amber-200"
             aria-hidden
           />
           <p>{message}</p>

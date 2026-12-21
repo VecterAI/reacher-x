@@ -17,7 +17,7 @@ import { ProfileProvider } from "@/features/profile/contexts/TwitterProfileConte
 import { PanelStackProvider } from "@/features/prospects/contexts/PanelStackContext";
 import { getProspectSuccessEmptyStateCopy } from "@/features/prospects/lib/prospectEmptyStateCopy";
 import { PillSelector } from "@/shared/ui/components/pill-navigation/PillSelector";
-import { AccountBoxIcon, ArchiveIcon } from "@/shared/ui/components/icons";
+import { Archive, UserCheck } from "lucide-react";
 import { getDemoUseCaseLabels } from "./demoLabels";
 import { DemoShellProvider, getDemoWorkspaces } from "./demoShellContext";
 import {
@@ -249,9 +249,7 @@ function UseCaseDemoAppSession({
             emptyState={{
               title: successEmptyStateCopy.title,
               description: successEmptyStateCopy.description,
-              icon: (
-                <AccountBoxIcon className="fill-muted-foreground size-12" />
-              ),
+              icon: <UserCheck className="text-muted-foreground size-12" />,
             }}
             entityLabelLower={successLabelLower}
           />
@@ -269,7 +267,7 @@ function UseCaseDemoAppSession({
             searchPlaceholder={`Search archived ${entityPluralLower}...`}
             emptyState={{
               title: `No archived ${entityPluralLower}`,
-              icon: <ArchiveIcon className="fill-muted-foreground size-12" />,
+              icon: <Archive className="text-muted-foreground size-12" />,
             }}
             entityLabelLower={`archived ${entityPluralLower}`}
           />

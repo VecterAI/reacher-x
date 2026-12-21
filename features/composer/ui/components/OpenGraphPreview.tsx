@@ -5,7 +5,7 @@ import { cn } from "@/shared/lib/utils";
 import { Skeleton } from "@/shared/ui/components/Skeleton";
 import { Button } from "@/shared/ui/components/Button";
 import { Toggle } from "@/shared/ui/components/Toggle";
-import { CloseIcon, LinkIcon, BarcodeIcon } from "@/shared/ui/components/icons";
+import { Barcode, Link2, X } from "lucide-react";
 import Image from "next/image";
 import { useOgPreview } from "@/shared/hooks/useOgPreview";
 import { logger } from "@/shared/lib/logger";
@@ -147,7 +147,7 @@ export function OpenGraphPreview({
             className="absolute top-2 right-2"
             aria-label="Remove preview"
           >
-            <CloseIcon className="fill-current" />
+            <X className="size-4" />
           </Button>
         )}
 
@@ -160,7 +160,7 @@ export function OpenGraphPreview({
           className="bg-background absolute bottom-2 left-2"
           aria-label="Toggle details"
         >
-          <BarcodeIcon className="fill-current" />
+          <Barcode className="size-4" />
         </Toggle>
       </div>
 
@@ -202,7 +202,7 @@ export function OpenGraphPreview({
                 priority={false}
               />
             ) : (
-              <LinkIcon className="h-4 w-4 fill-current" />
+              <Link2 className="h-4 w-4" />
             )}
             <span className="text-muted-foreground text-sm">
               {data.siteName || new URL(url).hostname}

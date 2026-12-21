@@ -12,7 +12,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/shared/ui/components/Popover";
-import { CalendarTodayIcon } from "./icons";
+import { Calendar as CalendarIcon } from "lucide-react";
 
 interface DateRangePickerProps {
   value?: DateRange;
@@ -70,7 +70,7 @@ export function DateRangePicker({
             )}
             disabled={disabled}
           >
-            <CalendarTodayIcon className="mr-2 fill-current" />
+            <CalendarIcon className="mr-2 size-4" />
             {safeValue?.from ? (
               safeValue.to ? (
                 <>

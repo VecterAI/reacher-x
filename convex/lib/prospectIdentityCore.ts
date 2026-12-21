@@ -63,6 +63,7 @@ export function extractAvatarUrl(data: unknown): string | undefined {
     getStringProperty(user, "profile_image_url"),
     getStringProperty(author, "profilePictureURL"),
     getStringProperty(author, "avatarUrl"),
+    getStringProperty(data, "profilePictureURL"),
     getStringProperty(data, "profileImage")
   );
 }

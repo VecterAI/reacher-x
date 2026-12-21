@@ -20,11 +20,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/shared/ui/components/DropdownMenu";
-import {
-  DeleteIcon,
-  EditIcon,
-  MoreHorizIcon,
-} from "@/shared/ui/components/icons";
+import { MoreHorizontal, Pencil } from "lucide-react";
+import { DeleteIcon } from "@/shared/ui/components/icons";
 
 interface PlanActionMenuProps {
   onEdit?: () => void;
@@ -82,7 +79,7 @@ export function PlanActionMenu({
             aria-label={ariaLabel}
             title={ariaLabel}
           >
-            <MoreHorizIcon className="fill-muted-foreground" />
+            <MoreHorizontal className="text-muted-foreground size-4" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align={align} className="min-w-44">
@@ -96,7 +93,7 @@ export function PlanActionMenu({
                 onEdit();
               }}
             >
-              <EditIcon className="fill-current" />
+              <Pencil className="size-4" />
               Edit
             </DropdownMenuItem>
           ) : null}

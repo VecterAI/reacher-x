@@ -13,7 +13,7 @@ import {
   type TwitterPostRef,
   type TwitterPostSummary,
 } from "@/shared/lib/twitter/contracts";
-import { CalendarClockIcon } from "@/shared/ui/components/icons";
+import { Clock } from "lucide-react";
 
 const STATUS_LABELS: Record<string, string> = {
   pending: "Pending",
@@ -326,8 +326,8 @@ export function TaskItem({
                   className="inline-flex items-center gap-1 text-xs"
                   role="status"
                 >
-                  <CalendarClockIcon
-                    className="text-muted-foreground size-3.5 shrink-0 fill-current"
+                  <Clock
+                    className="text-muted-foreground size-3.5 shrink-0"
                     aria-hidden
                   />
                   <span>{STATUS_LABELS[status] || status}</span>

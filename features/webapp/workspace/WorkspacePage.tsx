@@ -85,13 +85,8 @@ import {
   IdealCustomerProfileCard,
   IDEAL_CUSTOMER_PROFILE_LIST_CLASS_NAME,
 } from "@/features/prospects";
-import {
-  AddIcon,
-  ChangeHistoryIcon,
-  DeleteIcon,
-  EditIcon,
-  MoreHorizIcon,
-} from "@/shared/ui/components/icons";
+import { MoreHorizontal, Pencil, Plus, Triangle } from "lucide-react";
+import { DeleteIcon } from "@/shared/ui/components/icons";
 import { cn } from "@/shared/lib/utils";
 import {
   AGENT_GENERATED_PROFILE_LABEL,
@@ -634,7 +629,7 @@ export default function WorkspacePage() {
                       size="xs"
                       onClick={handleStartEditing}
                     >
-                      <EditIcon className="fill-current" />
+                      <Pencil className="size-4" />
                       Edit
                     </Button>
                     <DropdownMenu modal={false}>
@@ -644,7 +639,7 @@ export default function WorkspacePage() {
                           variant="outline"
                           aria-label="Workspace menu"
                         >
-                          <MoreHorizIcon className="fill-muted-foreground" />
+                          <MoreHorizontal className="text-muted-foreground size-4" />
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="min-w-48">
@@ -670,7 +665,7 @@ export default function WorkspacePage() {
                             }
                           }}
                         >
-                          <AddIcon className="fill-current" />
+                          <Plus className="size-4" />
                           New workspace
                         </DropdownMenuItem>
                       </DropdownMenuContent>
@@ -1046,7 +1041,7 @@ export default function WorkspacePage() {
                                 })
                               }
                             >
-                              <AddIcon className="fill-current" />
+                              <Plus className="size-4" />
                               Add profile
                             </Button>
                           </div>
@@ -1058,10 +1053,7 @@ export default function WorkspacePage() {
                       <section className="-mx-4">
                         <WorkspaceAgentSettingsRow
                           icon={
-                            <ChangeHistoryIcon
-                              className="size-4 fill-current"
-                              aria-hidden="true"
-                            />
+                            <Triangle className="size-4" aria-hidden="true" />
                           }
                           title="Ask before sending"
                           description={

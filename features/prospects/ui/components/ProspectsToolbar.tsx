@@ -9,7 +9,7 @@ import { SearchInput } from "@/features/search/ui/components/SearchInput";
 import { cn } from "@/shared/lib/utils";
 import { IconButtonWithIndicator } from "@/shared/ui/components/IconButtonWithIndicator";
 import { Tabs, TabsList, TabsTrigger } from "@/shared/ui/components/Tabs";
-import { FilterAltIcon, SwapVertIcon } from "@/shared/ui/components/icons";
+import { ArrowUpDown, Filter } from "lucide-react";
 
 export type ProspectsToolbarTab = "new" | "contacted" | "in_progress";
 export type ProspectsToolbarStageCounts = Record<ProspectsToolbarTab, number>;
@@ -124,7 +124,7 @@ export function ProspectsToolbar({
             size="xsIcon"
             className="shrink-0 md:h-9 md:w-9"
           >
-            <FilterAltIcon className="fill-current" />
+            <Filter className="size-4" />
           </IconButtonWithIndicator>
           <IconButtonWithIndicator
             aria-label="Open sort"
@@ -135,7 +135,7 @@ export function ProspectsToolbar({
             size="xsIcon"
             className="shrink-0 md:h-9 md:w-9"
           >
-            <SwapVertIcon className="h-4 w-4 fill-current" />
+            <ArrowUpDown className="h-4 w-4" />
           </IconButtonWithIndicator>
         </div>
       </nav>

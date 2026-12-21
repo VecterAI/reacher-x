@@ -31,7 +31,7 @@ import {
 } from "@/shared/lib/twitter/mediaVariants";
 
 import type { Media } from "@/features/threads/types";
-import { CloseIcon } from "@/shared/ui/components/icons";
+import { X } from "lucide-react";
 import { TransformWrapper, TransformComponent } from "react-zoom-pan-pinch";
 
 const ZoomPanImage: React.FC<{
@@ -204,7 +204,7 @@ const GalleryViewer: React.FC<GalleryViewerProps> = ({
               aria-label="Close"
               className="z-10"
             >
-              <CloseIcon className="fill-current" />
+              <X className="size-4" />
             </Button>
           </DrawerClose>
         </DrawerHeader>

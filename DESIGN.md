@@ -22,7 +22,7 @@ ReacherX is a networking and relationship platform built for everyday people, no
 When trade-offs compete, protect them in this order:
 
 1. Preserve real user flows, data accuracy, keyboard accessibility, and responsive layout on both desktop and mobile.
-2. Reuse existing page shells, semantic tokens (`app/globals.css`), shared UI primitives (`shared/ui/components/`), and icons (`@/shared/ui/components/icons`).
+2. Reuse existing page shells, semantic tokens (`app/globals.css`), shared UI primitives (`shared/ui/components/`), `lucide-react` UI icons, and custom/brand icons (`@/shared/ui/components/icons`).
 3. Make the primary task, state, or evidence immediately scannable with the least clutter.
 4. Match ReacherX's monochrome, border-defined, flat visual language in both light and dark themes.
 5. Polish spacing, alignment, empty/loading/error states, and subtle motion without adding visual noise.
@@ -53,7 +53,7 @@ ReacherX is monochrome-first in both themes.
 - **Flat surfaces by default:** Pass `className="shadow-none"` on `Card` for dashboard cards, metric strips, and inline panels (`Card` defaults to `shadow-xs`). Reserve subtle elevation only for floating layers (`Popover`, `DropdownMenu`, `Tooltip`, `Dialog`).
 - **Color is earned only by real meaning:**
   - **Destructive / attention / error:** `destructive` tokens (`text-destructive`, `border-destructive bg-destructive/10`) or `text-red-500` for negative trends and attention counts.
-  - **Positive trend:** `text-emerald-600`, always paired with a directional cue (`ArrowUpwardIcon`, `+` prefix), never color alone.
+  - **Positive trend:** `text-emerald-600`, always paired with a directional cue (`ArrowUp`, `+` prefix), never color alone.
   - **Platform identity:** `--platform-twitter-badge` and `--platform-linkedin-badge` via `ProspectPlatformAvatar` or platform badge tokens.
   - **Charts:** Monochrome grayscale ramp (`hsl(var(--chart-1))` through `hsl(var(--chart-5))`).
 - **Light and dark parity:** Every new view must have clean contrast and hierarchy in both light and dark themes without custom theme hacks.
@@ -111,9 +111,10 @@ Always check `shared/ui/components/` before creating a new component.
 
 ### Icons
 
-- Import icons exclusively from `@/shared/ui/components/icons` (`shared/ui/components/icons/index.tsx`).
-- Do **not** import `lucide-react` (it is not installed) or add third-party icon kits.
-- Apply `className="fill-current"` so icons inherit foreground/muted colors cleanly. Standard sizes: `size-4` in buttons and card headers, `size-3.5` in inline indicators, `size-3` in compact badges.
+- Import all standard UI icons directly from `lucide-react`.
+- Prefer minimal, clean Lucide silhouettes with low visual noise over detailed or multi-part icons (e.g., `MessageCircle` over `MessageSquareText`/`MessagesSquare`, `File` over `FileText`, `Clock` over `CalendarClock`, `SquarePlay` over `Video`, `Repeat` over `Repeat2`, `ChartColumn` over `BarChart2`, `CircleUserRound` over `UserCog`, `Route` for outreach plans).
+- Do **not** add `fill-current` on Lucide icons (they are stroke-based). Reserve `fill-current` strictly for intentionally solid active states (such as an active filled `Heart` or `ThumbsUp`, or solid stop `Square`). Standard sizes: `size-4` in buttons and card headers, `size-3.5` in inline indicators, `size-3` in compact badges.
+- Import custom/brand logos (`ReacherXIcon`, `XChatIcon`, `XIcon`, `LinkedinIcon`, `ConvexLogoIcon`, etc.) and `DeleteIcon` from `@/shared/ui/components/icons` (`shared/ui/components/icons/index.tsx`). Never add Material Symbols or generic UI icons to `shared/ui/components/icons/index.tsx`.
 
 ### Dialogs, Dropdown Menus & Action Chrome
 
@@ -140,7 +141,7 @@ Always check `shared/ui/components/` before creating a new component.
 - **Card and profile menu parity:** Any prospect action available in `ProspectCardMenu` (such as `Assign`, status updates, or `Archive`) must stay in parity inside `ProspectProfileHeader`'s `↳ Menu`.
 - **Notifications & inline draft editing (`NotificationsInbox`):**
   - All notifications belong inside the `Today | Yesterday | Older` tabs (never stacked above the tabs). Never apply `card-fade-bottom-mid` to real notification rows (it is reserved for loading skeletons only).
-  - Match `NotificationCard` anatomy: leading `ProspectPlatformAvatar`, primary action + unread dot (`bg-foreground mt-2 size-2 rounded-full`) + `xsIcon` `CloseIcon` dismiss button or `↳ Menu` (`MoreHorizIcon`) on the top right, and the relative timestamp **below** the content. Keep notification action buttons text-only without redundant leading icons.
+  - Match `NotificationCard` anatomy: leading `ProspectPlatformAvatar`, primary action + unread dot (`bg-foreground mt-2 size-2 rounded-full`) + `xsIcon` `X` dismiss button or `↳ Menu` (`MoreHorizontal`) on the top right, and the relative timestamp **below** the content. Keep notification action buttons text-only without redundant leading icons.
   - Whenever editing a message or draft inline, always reuse ReacherX's `DmComposer` / `BaseComposer` (so `@` mentions, inline autocomplete, and emoji/media tools work out of the box) instead of rendering a raw `<Textarea>`. Always pass the platform's character limit as `maxLength` (for example `X_DM_TEXT_MAX` or `LINKEDIN_DM_TEXT_MAX`), otherwise the composer defaults to 280 characters.
 
 ### Analytics & Data Surfaces
@@ -182,7 +183,7 @@ Never ship any of these patterns in ReacherX:
 - Decorative icons placed inside colored square or circle tiles.
 - Pills or badges used for ordinary metadata or plain text labels.
 - Generic centered hero blocks followed by a 3-column feature card grid inside the webapp.
-- Importing `lucide-react`, inline ad-hoc SVG icons that already exist in `@/shared/ui/components/icons`, or mixing icon styles.
+- Inline ad-hoc SVG icons that already exist in `lucide-react` or `@/shared/ui/components/icons`, adding new Material Symbols SVGs, or mixing icon styles.
 - Em dashes, technical jargon in error messages, or hardcoded sales jargon on workspace views.
 - Desktop-only grids, un-truncated header titles, or horizontal overflow on mobile screens.
 
@@ -197,7 +198,7 @@ Before building a new surface, inspect the closest reference file and match its 
 - **Analytics & data UI:** `app/(webapp)/analytics/page.tsx`, `features/analytics/ui/AnalyticsDashboard.tsx`, `features/analytics/ui/components/StatsOverview.tsx`, `features/analytics/ui/components/ChartCard.tsx`, `features/analytics/ui/components/DateRangeSelector.tsx`, `features/analytics/ui/components/PipelineFunnelChart.tsx`
 - **DM conversation & messaging UI:** `features/prospects/ui/components/DmConversationHeader.tsx`, `features/prospects/ui/components/conversation-message/ConversationMessageItem.tsx`, `features/prospects/ui/components/conversation-message/ConversationDaySeparator.tsx`, `shared/ui/components/MessageBubble.tsx`, `shared/ui/components/Bubble.tsx`, `features/composer/ui/dmComposerClasses.ts`
 - **Menus, dialogs & prospect cards:** `features/webapp/ui/components/WorkspaceSystemStatusDialog.tsx`, `features/prospects/ui/components/prospect-card/ProspectCardMenuView.tsx`, `features/prospects/ui/components/ProspectProfileHeader.tsx`, `features/webapp/ui/components/Header.tsx`
-- **Core primitives & error states:** `shared/ui/components/AppErrorState.tsx`, `shared/ui/components/Button.tsx`, `shared/ui/components/Card.tsx`, `shared/ui/components/Tabs.tsx`, `shared/ui/components/Badge.tsx`, `shared/ui/components/icons/index.tsx`
+- **Core primitives & error states:** `shared/ui/components/AppErrorState.tsx`, `shared/ui/components/Button.tsx`, `shared/ui/components/Card.tsx`, `shared/ui/components/Tabs.tsx`, `shared/ui/components/Badge.tsx`, `shared/ui/components/icons/index.tsx` (custom/brand logos & `DeleteIcon`)
 
 ---
 
@@ -208,7 +209,7 @@ Do not judge a UI only by reading JSX. When browser tooling is available, render
 Review in this order:
 
 1. **First read & squint test:** Is the primary action or information obvious immediately? Does one focal object lead while supporting elements recede?
-2. **Reuse:** Did I use `PageLayout`/`PageHeader`, `shared/ui/components/`, `@/shared/ui/components/icons`, and semantic tokens from `app/globals.css`?
+2. **Reuse:** Did I use `PageLayout`/`PageHeader`, `shared/ui/components/`, `lucide-react` UI icons, `@/shared/ui/components/icons` for custom/brand icons, and semantic tokens from `app/globals.css`?
 3. **Subtraction:** Can any card, border, shadow, badge, icon, wrapper, or line of copy be removed without losing clarity? If yes, remove it.
 4. **Hierarchy & spacing ownership:** Are font roles, weights, `tabular-nums`, spacing (`p-4`, `gap-4`), and dividers aligned with the golden references, with one gap owner per container?
 5. **Themes & responsive reflow:** Is contrast clean (WCAG AA) in both light and dark mode? Does mobile reflow cleanly with `min-w-0` safety and zero horizontal overflow or clipped actions?

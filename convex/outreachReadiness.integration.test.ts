@@ -347,7 +347,10 @@ test("enrichment stays paused at the cap before enqueueing", async () => {
       prospectId,
       workspaceId,
     })
-  ).toEqual({ workflowId: "" });
+  ).toEqual({
+    workflowId: "",
+    blockedReasons: ["prospect_limit_reached"],
+  });
   expect(await t.run((ctx) => ctx.db.get(prospectId))).not.toHaveProperty(
     "enrichmentWorkflowId"
   );

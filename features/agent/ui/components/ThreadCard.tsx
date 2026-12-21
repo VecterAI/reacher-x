@@ -10,7 +10,8 @@ import { formatRelativeTime } from "@/shared/lib/utils";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/components/Button";
 import { Badge } from "@/shared/ui/components/Badge";
-import { DeleteIcon, QuickPhrasesIcon } from "@/shared/ui/components/icons";
+import { MessageCircle } from "lucide-react";
+import { DeleteIcon } from "@/shared/ui/components/icons";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -81,8 +82,8 @@ export function ThreadCard({
           isActive && "bg-foreground"
         )}
       >
-        <QuickPhrasesIcon
-          className={cn("fill-current", isActive && "text-background")}
+        <MessageCircle
+          className={cn("size-4", isActive && "text-background")}
         />
       </span>
 

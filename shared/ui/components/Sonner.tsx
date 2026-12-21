@@ -2,11 +2,7 @@
 
 import { useTheme } from "next-themes";
 import { Toaster as Sonner } from "sonner";
-import {
-  CheckCircleIcon,
-  ErrorIcon,
-  InfoIcon,
-} from "@/shared/ui/components/icons";
+import { CheckCircle2, CircleAlert, Info } from "lucide-react";
 
 type ToasterProps = React.ComponentProps<typeof Sonner>;
 
@@ -19,13 +15,9 @@ const Toaster = ({ ...props }: ToasterProps) => {
       position="bottom-right"
       className="toaster group"
       icons={{
-        success: (
-          <CheckCircleIcon className="mt-0.5 shrink-0 self-start fill-current" />
-        ),
-        error: (
-          <ErrorIcon className="mt-0.5 shrink-0 self-start fill-current" />
-        ),
-        info: <InfoIcon className="mt-0.5 shrink-0 self-start fill-current" />,
+        success: <CheckCircle2 className="mt-0.5 size-4 shrink-0 self-start" />,
+        error: <CircleAlert className="mt-0.5 size-4 shrink-0 self-start" />,
+        info: <Info className="mt-0.5 size-4 shrink-0 self-start" />,
       }}
       toastOptions={{
         classNames: {

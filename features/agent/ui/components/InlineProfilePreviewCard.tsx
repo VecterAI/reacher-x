@@ -14,14 +14,14 @@ import { Button } from "@/shared/ui/components/Button";
 import { InlineFeatureStrip } from "@/shared/ui/components/InlineFeatureStrip";
 import { ProspectPlatformAvatar } from "@/shared/ui/components/ProspectPlatformAvatar";
 import {
-  ChangeHistoryIcon,
-  EventIcon,
-  GroupIcon,
-  LinkIcon,
-  LocationOnIcon,
-  NewReleasesIcon,
-  OpenInNewIcon,
-} from "@/shared/ui/components/icons";
+  BadgeCheck,
+  Calendar,
+  ExternalLink,
+  Link2,
+  MapPin,
+  Triangle,
+  Users,
+} from "lucide-react";
 import { cn, formatLargeNumber } from "@/shared/lib/utils";
 import {
   formatUrlDisplayText,
@@ -412,7 +412,7 @@ export function InlineProfilePreviewCard({
             leading={
               <>
                 <div className="border-border rounded-md border p-1">
-                  <ChangeHistoryIcon className="text-foreground size-4 fill-current" />
+                  <Triangle className="text-foreground size-4" />
                 </div>
                 <span className="truncate text-sm font-medium">
                   {(label ?? "Profile").trim()} →
@@ -427,7 +427,7 @@ export function InlineProfilePreviewCard({
                 onClick={handleOpenProfilePanel}
                 aria-label={`Open ${(label ?? "profile").trim()}`}
               >
-                <OpenInNewIcon className="fill-current" />
+                <ExternalLink className="size-4" />
               </Button>
             }
           />
@@ -492,7 +492,7 @@ export function InlineProfilePreviewCard({
                       {displayName}
                     </span>
                     {verified ? (
-                      <NewReleasesIcon className="size-3.5 shrink-0 fill-current" />
+                      <BadgeCheck className="size-3.5 shrink-0" />
                     ) : null}
                     {!showMutualRelationship && relationshipText ? (
                       <span className="text-muted-foreground text-sm">
@@ -582,7 +582,7 @@ export function InlineProfilePreviewCard({
 
             {websiteHref ? (
               <div className="flex items-center gap-2 text-sm">
-                <LinkIcon className="text-muted-foreground size-4 fill-current" />
+                <Link2 className="text-muted-foreground size-4" />
                 <span className="truncate font-medium">
                   {websiteDisplayText}
                 </span>
@@ -591,7 +591,7 @@ export function InlineProfilePreviewCard({
 
             {showMutualRelationship ? (
               <div className="flex items-center gap-2 text-sm font-medium">
-                <GroupIcon className="text-muted-foreground size-4 fill-current" />
+                <Users className="text-muted-foreground size-4" />
                 <span>{relationshipText}</span>
               </div>
             ) : null}
@@ -600,7 +600,7 @@ export function InlineProfilePreviewCard({
               <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
                 {location ? (
                   <span className="flex items-center gap-1">
-                    <LocationOnIcon className="size-4 fill-current" />
+                    <MapPin className="size-4" />
                     <span>{location}</span>
                   </span>
                 ) : null}
@@ -609,7 +609,7 @@ export function InlineProfilePreviewCard({
                     dateTime={joinedAt ?? undefined}
                     className="flex items-center gap-1"
                   >
-                    <EventIcon className="size-4 fill-current" />
+                    <Calendar className="size-4" />
                     <span>{formattedJoinedAt}</span>
                   </time>
                 ) : null}
@@ -628,7 +628,7 @@ export function InlineProfilePreviewCard({
           leading={
             <>
               <div className="border-border rounded-md border p-1">
-                <ChangeHistoryIcon className="text-foreground size-4 fill-current" />
+                <Triangle className="text-foreground size-4" />
               </div>
               <span className="truncate text-sm font-medium">
                 {(label ?? "Profile").trim()} →
@@ -643,7 +643,7 @@ export function InlineProfilePreviewCard({
               onClick={handleOpenProfilePanel}
               aria-label={`Open ${(label ?? "profile").trim()}`}
             >
-              <OpenInNewIcon className="fill-current" />
+              <ExternalLink className="size-4" />
             </Button>
           }
         />

@@ -117,6 +117,7 @@ function getUnavailableLinkedInProfilePostsPage(
 
 import type { LinkedInProfilePost } from "./integrations/linkedin/getProfilePosts";
 import { requestLinkdApiData } from "./integrations/linkedin/linkdapiClient";
+import { extractAvatarUrl } from "./lib/prospectIdentityCore";
 import { isTregLinkedInProvider } from "./integrations/linkedin/providerConfig";
 import {
   fetchTregLinkedInCompanyPosts,
@@ -1126,9 +1127,7 @@ function getProspectLinkedInIdentity(prospect: any) {
       undefined,
     avatarUrl:
       (typeof prospect?.avatarUrl === "string" && prospect.avatarUrl) ||
-      (typeof author?.profilePictureURL === "string"
-        ? author.profilePictureURL
-        : undefined),
+      extractAvatarUrl(prospect?.data),
     profileUrl,
     username,
     providerId,
@@ -3597,6 +3596,7 @@ export const getLinkedInProfile = action({
       prospectIdentity,
       profile: profileResult.profile,
       contactInfo: profileResult.contactInfo,
+      overview: profileResult.overview,
       viewerConnectionStatus: toConnectionStatus(storedAccount),
       recentPosts: [],
       recentPostsCursor: null,
@@ -3672,6 +3672,7 @@ export const getLinkedInIdentityProfile = action({
       },
       profile: profileResult.profile,
       contactInfo: profileResult.contactInfo,
+      overview: profileResult.overview,
       viewerConnectionStatus: toConnectionStatus(storedAccount),
       recentPosts: [],
       recentPostsCursor: null,

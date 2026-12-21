@@ -2,7 +2,7 @@
 
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/components/Button";
-import { CloseIcon } from "@/shared/ui/components/icons";
+import { X } from "lucide-react";
 import { TextShimmer } from "@/shared/ui/components/TextShimmer";
 
 export type HighLoadNoticeState = "queued" | "slow";
@@ -85,7 +85,7 @@ export function HighLoadNotice({
           disabled={dismissing}
           onClick={onDismiss}
         >
-          <CloseIcon className="size-4 fill-current" />
+          <X className="size-4" />
         </Button>
       ) : null}
     </aside>

@@ -33,30 +33,30 @@ import {
 import { Button } from "@/shared/ui/components/Button";
 import { Badge } from "@/shared/ui/components/Badge";
 import {
-  AccountBoxIcon,
-  ActivityZoneIcon,
-  AddIcon,
-  ArchiveIcon,
-  BidLandscapeIcon,
-  ChangeCircleIcon,
-  ChangeHistoryIcon,
-  CheckIcon,
-  ContrastIcon,
-  CreditCardIcon,
-  DarkModeIcon,
-  DataUsageIcon,
-  FolderCopyIcon,
-  FolderIcon,
-  FramePersonIcon,
-  HomeIcon,
-  LightModeIcon,
-  LogoutIcon,
-  MailIcon,
-  ManageAccountsIcon,
-  LockIcon,
-  NotificationsIcon,
-  UpgradeIcon,
-} from "@/shared/ui/components/icons";
+  Activity,
+  Archive,
+  BarChart3,
+  Bell,
+  Check,
+  CircleArrowUp,
+  CircleUserRound,
+  Contrast,
+  CreditCard,
+  Folder,
+  Folders,
+  Home,
+  Lock,
+  LogOut,
+  Mail,
+  Moon,
+  PieChart,
+  Plus,
+  RefreshCw,
+  Sun,
+  Triangle,
+  UserCheck,
+  UserSquare2,
+} from "lucide-react";
 import AnimatedNumber from "@/shared/ui/components/AnimatedNumber";
 import { SidebarTrigger } from "@/shared/ui/components/Sidebar";
 import {
@@ -383,13 +383,13 @@ export function Header({
       onValueChange={(val) => val && setTheme(val)}
     >
       <ToggleGroupItem value="system" size="xsIcon">
-        <ChangeCircleIcon className="fill-current" aria-hidden="true" />
+        <RefreshCw className="size-4" aria-hidden="true" />
       </ToggleGroupItem>
       <ToggleGroupItem value="light" size="xsIcon">
-        <LightModeIcon className="fill-current" aria-hidden="true" />
+        <Sun className="size-4" aria-hidden="true" />
       </ToggleGroupItem>
       <ToggleGroupItem value="dark" size="xsIcon">
-        <DarkModeIcon className="fill-current" aria-hidden="true" />
+        <Moon className="size-4" aria-hidden="true" />
       </ToggleGroupItem>
     </ToggleGroup>
   );
@@ -505,10 +505,7 @@ export function Header({
             >
               {locked ? (
                 <>
-                  <NotificationsIcon
-                    className="fill-current"
-                    aria-hidden="true"
-                  />
+                  <Bell className="size-4" aria-hidden="true" />
                   {pendingNotificationCount > 0 && (
                     <Badge
                       variant="secondary"
@@ -530,10 +527,7 @@ export function Header({
                 </>
               ) : (
                 <Link href="/notifications">
-                  <NotificationsIcon
-                    className="fill-current"
-                    aria-hidden="true"
-                  />
+                  <Bell className="size-4" aria-hidden="true" />
                   {pendingNotificationCount > 0 && (
                     <Badge
                       variant="secondary"
@@ -584,7 +578,7 @@ export function Header({
                       router.push(getPlansUpgradeHref());
                     }}
                   >
-                    <UpgradeIcon className="fill-current" aria-hidden="true" />
+                    <CircleArrowUp className="size-4" aria-hidden="true" />
                     Upgrade plan
                   </DropdownMenuItem>
                 )}
@@ -598,18 +592,12 @@ export function Header({
                   <DropdownMenuItem disabled={locked} asChild={!locked}>
                     {locked ? (
                       <>
-                        <FramePersonIcon
-                          className="fill-current"
-                          aria-hidden="true"
-                        />
+                        <UserSquare2 className="size-4" aria-hidden="true" />
                         {pageLabels.entities}
                       </>
                     ) : (
                       <Link href="/">
-                        <FramePersonIcon
-                          className="fill-current"
-                          aria-hidden="true"
-                        />
+                        <UserSquare2 className="size-4" aria-hidden="true" />
                         {pageLabels.entities}
                       </Link>
                     )}
@@ -617,18 +605,12 @@ export function Header({
                   <DropdownMenuItem disabled={locked} asChild={!locked}>
                     {locked ? (
                       <>
-                        <AccountBoxIcon
-                          className="fill-current"
-                          aria-hidden="true"
-                        />
+                        <UserCheck className="size-4" aria-hidden="true" />
                         {pageLabels.converts}
                       </>
                     ) : (
                       <Link href={routes.successHref}>
-                        <AccountBoxIcon
-                          className="fill-current"
-                          aria-hidden="true"
-                        />
+                        <UserCheck className="size-4" aria-hidden="true" />
                         {pageLabels.converts}
                       </Link>
                     )}
@@ -636,18 +618,12 @@ export function Header({
                   <DropdownMenuItem disabled={locked} asChild={!locked}>
                     {locked ? (
                       <>
-                        <ArchiveIcon
-                          className="fill-current"
-                          aria-hidden="true"
-                        />
+                        <Archive className="size-4" aria-hidden="true" />
                         {pageLabels.archives}
                       </>
                     ) : (
                       <Link href="/archives">
-                        <ArchiveIcon
-                          className="fill-current"
-                          aria-hidden="true"
-                        />
+                        <Archive className="size-4" aria-hidden="true" />
                         {pageLabels.archives}
                       </Link>
                     )}
@@ -663,18 +639,12 @@ export function Header({
                   <DropdownMenuItem disabled={locked} asChild={!locked}>
                     {locked ? (
                       <>
-                        <ChangeHistoryIcon
-                          className="fill-current"
-                          aria-hidden="true"
-                        />
+                        <Triangle className="size-4" aria-hidden="true" />
                         Agent
                       </>
                     ) : (
                       <Link href="/agent">
-                        <ChangeHistoryIcon
-                          className="fill-current"
-                          aria-hidden="true"
-                        />
+                        <Triangle className="size-4" aria-hidden="true" />
                         Agent
                       </Link>
                     )}
@@ -682,18 +652,12 @@ export function Header({
                   <DropdownMenuItem disabled={locked} asChild={!locked}>
                     {locked ? (
                       <>
-                        <ActivityZoneIcon
-                          className="fill-current"
-                          aria-hidden="true"
-                        />
+                        <Activity className="size-4" aria-hidden="true" />
                         Agent observability
                       </>
                     ) : (
                       <Link href="/agent-ops">
-                        <ActivityZoneIcon
-                          className="fill-current"
-                          aria-hidden="true"
-                        />
+                        <Activity className="size-4" aria-hidden="true" />
                         Agent observability
                       </Link>
                     )}
@@ -709,18 +673,12 @@ export function Header({
                   <DropdownMenuItem disabled={locked} asChild={!locked}>
                     {locked ? (
                       <>
-                        <BidLandscapeIcon
-                          className="fill-current"
-                          aria-hidden="true"
-                        />
+                        <BarChart3 className="size-4" aria-hidden="true" />
                         {pageLabels.analytics}
                       </>
                     ) : (
                       <Link href="/analytics">
-                        <BidLandscapeIcon
-                          className="fill-current"
-                          aria-hidden="true"
-                        />
+                        <BarChart3 className="size-4" aria-hidden="true" />
                         {pageLabels.analytics}
                       </Link>
                     )}
@@ -736,18 +694,12 @@ export function Header({
                   <DropdownMenuItem disabled={locked} asChild={!locked}>
                     {locked ? (
                       <>
-                        <CreditCardIcon
-                          className="fill-current"
-                          aria-hidden="true"
-                        />
+                        <CreditCard className="size-4" aria-hidden="true" />
                         Plans
                       </>
                     ) : (
                       <Link href="/plans">
-                        <CreditCardIcon
-                          className="fill-current"
-                          aria-hidden="true"
-                        />
+                        <CreditCard className="size-4" aria-hidden="true" />
                         Plans
                       </Link>
                     )}
@@ -755,18 +707,12 @@ export function Header({
                   <DropdownMenuItem disabled={locked} asChild={!locked}>
                     {locked ? (
                       <>
-                        <DataUsageIcon
-                          className="fill-current"
-                          aria-hidden="true"
-                        />
+                        <PieChart className="size-4" aria-hidden="true" />
                         Usage
                       </>
                     ) : (
                       <Link href="/usage">
-                        <DataUsageIcon
-                          className="fill-current"
-                          aria-hidden="true"
-                        />
+                        <PieChart className="size-4" aria-hidden="true" />
                         Usage
                       </Link>
                     )}
@@ -774,16 +720,16 @@ export function Header({
                   <DropdownMenuItem disabled={locked} asChild={!locked}>
                     {locked ? (
                       <>
-                        <ManageAccountsIcon
-                          className="fill-current"
+                        <CircleUserRound
+                          className="size-4"
                           aria-hidden="true"
                         />
                         Connected accounts
                       </>
                     ) : (
                       <Link href="/settings/connected-accounts">
-                        <ManageAccountsIcon
-                          className="fill-current"
+                        <CircleUserRound
+                          className="size-4"
                           aria-hidden="true"
                         />
                         Connected accounts
@@ -801,18 +747,12 @@ export function Header({
                   <DropdownMenuItem disabled={locked} asChild={!locked}>
                     {locked ? (
                       <>
-                        <FolderIcon
-                          className="fill-current"
-                          aria-hidden="true"
-                        />
+                        <Folder className="size-4" aria-hidden="true" />
                         <span className="truncate">{workspaceName}</span>
                       </>
                     ) : (
                       <Link href="/workspace">
-                        <FolderIcon
-                          className="fill-current"
-                          aria-hidden="true"
-                        />
+                        <Folder className="size-4" aria-hidden="true" />
                         <span className="truncate">{workspaceName}</span>
                       </Link>
                     )}
@@ -821,10 +761,7 @@ export function Header({
                   {hasMultipleWorkspaces ? (
                     <DropdownMenuSub>
                       <DropdownMenuSubTrigger>
-                        <FolderCopyIcon
-                          className="fill-current"
-                          aria-hidden="true"
-                        />
+                        <Folders className="size-4" aria-hidden="true" />
                         Workspaces
                       </DropdownMenuSubTrigger>
                       <DropdownMenuPortal>
@@ -843,15 +780,9 @@ export function Header({
                               }}
                             >
                               {ws.locked ? (
-                                <LockIcon
-                                  className="fill-current"
-                                  aria-hidden="true"
-                                />
+                                <Lock className="size-4" aria-hidden="true" />
                               ) : ws.isActive ? (
-                                <CheckIcon
-                                  className="fill-current"
-                                  aria-hidden="true"
-                                />
+                                <Check className="size-4" aria-hidden="true" />
                               ) : (
                                 <span className="size-4 shrink-0" />
                               )}
@@ -867,10 +798,7 @@ export function Header({
                                   router.push(getPlansUpgradeHref());
                                 }}
                               >
-                                <LockIcon
-                                  className="fill-current"
-                                  aria-hidden="true"
-                                />
+                                <Lock className="size-4" aria-hidden="true" />
                                 {shellState?.unlockCtaLabel ??
                                   "Unlock workspaces"}
                               </DropdownMenuItem>
@@ -882,10 +810,7 @@ export function Header({
                                 disabled={locked}
                                 onClick={() => void requestNewWorkspace()}
                               >
-                                <AddIcon
-                                  className="fill-current"
-                                  aria-hidden="true"
-                                />
+                                <Plus className="size-4" aria-hidden="true" />
                                 New workspace
                               </DropdownMenuItem>
                             </>
@@ -902,10 +827,7 @@ export function Header({
                                   router.push(getPlansUpgradeHref());
                                 }}
                               >
-                                <AddIcon
-                                  className="fill-current"
-                                  aria-hidden="true"
-                                />
+                                <Plus className="size-4" aria-hidden="true" />
                                 New workspace
                               </DropdownMenuItem>
                             </>
@@ -913,10 +835,7 @@ export function Header({
                             <>
                               <DropdownMenuSeparator />
                               <DropdownMenuItem disabled>
-                                <AddIcon
-                                  className="fill-current"
-                                  aria-hidden="true"
-                                />
+                                <Plus className="size-4" aria-hidden="true" />
                                 New workspace
                               </DropdownMenuItem>
                             </>
@@ -931,7 +850,7 @@ export function Header({
                         router.push(getPlansUpgradeHref());
                       }}
                     >
-                      <LockIcon className="fill-current" aria-hidden="true" />
+                      <Lock className="size-4" aria-hidden="true" />
                       {shellState?.unlockCtaLabel ?? "Unlock workspaces"}
                     </DropdownMenuItem>
                   ) : canCreateWorkspace && !isSwitchingWorkspace ? (
@@ -939,7 +858,7 @@ export function Header({
                       disabled={locked}
                       onClick={() => void requestNewWorkspace()}
                     >
-                      <AddIcon className="fill-current" aria-hidden="true" />
+                      <Plus className="size-4" aria-hidden="true" />
                       New workspace
                     </DropdownMenuItem>
                   ) : !isHighestTier && !canCreateWorkspace ? (
@@ -953,12 +872,12 @@ export function Header({
                         router.push(getPlansUpgradeHref());
                       }}
                     >
-                      <AddIcon className="fill-current" aria-hidden="true" />
+                      <Plus className="size-4" aria-hidden="true" />
                       New workspace
                     </DropdownMenuItem>
                   ) : isHighestTier && !canCreateWorkspace ? (
                     <DropdownMenuItem disabled>
-                      <AddIcon className="fill-current" aria-hidden="true" />
+                      <Plus className="size-4" aria-hidden="true" />
                       New workspace
                     </DropdownMenuItem>
                   ) : null}
@@ -968,7 +887,7 @@ export function Header({
 
                 {/* Theme */}
                 <DropdownMenuItem onSelect={(e) => e.preventDefault()}>
-                  <ContrastIcon className="fill-current" aria-hidden="true" />
+                  <Contrast className="size-4" aria-hidden="true" />
                   Theme
                   <span className="ml-auto">{themeToggle}</span>
                 </DropdownMenuItem>
@@ -976,7 +895,7 @@ export function Header({
                 {/* Reach out/feedback */}
                 <DropdownMenuItem asChild>
                   <a href="mailto:creativecoder.crco@gmail.com">
-                    <MailIcon className="fill-current" aria-hidden="true" />
+                    <Mail className="size-4" aria-hidden="true" />
                     Reach out/feedback
                   </a>
                 </DropdownMenuItem>
@@ -984,7 +903,7 @@ export function Header({
                 {/* Home page */}
                 <DropdownMenuItem asChild>
                   <Link href="/home">
-                    <HomeIcon className="fill-current" aria-hidden="true" />
+                    <Home className="size-4" aria-hidden="true" />
                     Home page
                   </Link>
                 </DropdownMenuItem>
@@ -995,7 +914,7 @@ export function Header({
                     void logout();
                   }}
                 >
-                  <LogoutIcon className="fill-current" aria-hidden="true" />
+                  <LogOut className="size-4" aria-hidden="true" />
                   Log out
                 </DropdownMenuItem>
               </DropdownMenuContent>

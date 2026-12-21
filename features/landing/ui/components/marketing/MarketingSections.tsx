@@ -3,7 +3,7 @@
 import { MARKETING_COPY } from "@/features/landing/lib/marketingContentHelpers";
 
 import Link from "next/link";
-import { ArrowOutwardIcon, FireCheckIcon } from "@/shared/ui/components/icons";
+import { ArrowUpRight, CircleCheck } from "lucide-react";
 import { LandingPrimaryCta } from "../LandingPrimaryCta";
 import { marketingButton as buttonVariants } from "./MarketingLayout";
 import {
@@ -38,7 +38,7 @@ export function MarketingWorkflow() {
           className={buttonVariants({ variant: "outline", className: "mt-8" })}
         >
           See the setup guide
-          <ArrowOutwardIcon className="size-4 shrink-0 fill-current" />
+          <ArrowUpRight className="size-4 shrink-0" />
         </Link>
       </MarketingFeature>
       <MarketingFeature
@@ -46,7 +46,7 @@ export function MarketingWorkflow() {
         title={
           <>
             See every{" "}
-            <FireCheckIcon
+            <CircleCheck
               className="inline size-[0.72em] align-[-0.06em]"
               aria-hidden="true"
             />{" "}
@@ -70,7 +70,7 @@ export function MarketingWorkflow() {
           className={buttonVariants({ variant: "outline", className: "mt-8" })}
         >
           How qualification works
-          <ArrowOutwardIcon className="size-4 shrink-0 fill-current" />
+          <ArrowUpRight className="size-4 shrink-0" />
         </Link>
       </MarketingFeature>
       <MarketingFeature
@@ -97,7 +97,7 @@ export function MarketingWorkflow() {
           className={buttonVariants({ variant: "outline", className: "mt-8" })}
         >
           See the automation controls
-          <ArrowOutwardIcon className="size-4 shrink-0 fill-current" />
+          <ArrowUpRight className="size-4 shrink-0" />
         </Link>
       </MarketingFeature>
     </>
