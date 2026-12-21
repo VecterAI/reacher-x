@@ -123,4 +123,46 @@ describe("fetchTregLinkedInProfilePosts empty-page failover", () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(result.posts).toHaveLength(0);
   });
+
+  test("preserves an empty first page when a fallback returns HTTP 400", async () => {
+    process.env.TREG_API_KEY = "test-token";
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(okResponse({ posts: [] }))
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 400,
+        headers: new Headers(),
+        text: vi.fn().mockResolvedValue(JSON.stringify({ message: "bad url" })),
+      });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const result = await fetchTregLinkedInProfilePosts(makeMockCtx(), {
+      profileUrn: "asad-malik",
+      maxPosts: 20,
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result.posts).toHaveLength(0);
+  });
+
+  test("still tries the url-only provider for vanity handles starting with acoa", async () => {
+    process.env.TREG_API_KEY = "test-token";
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(okResponse({ posts: [] }))
+      .mockResolvedValueOnce(okResponse(onePost));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const result = await fetchTregLinkedInProfilePosts(makeMockCtx(), {
+      profileUrn: "acoach",
+      maxPosts: 20,
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[1][0])).toContain(
+      "treg.linkedin.user.posts"
+    );
+    expect(result.posts).toHaveLength(1);
+  });
 });
