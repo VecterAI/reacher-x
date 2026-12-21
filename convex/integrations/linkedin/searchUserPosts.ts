@@ -41,6 +41,8 @@ const linkedInSearchUserPostsLogger = logger.withScope(
 // ============================================================================
 
 export interface LinkedInPost {
+  header?: string;
+  resharedPostContent?: LinkedInPost;
   urn: string;
   postID: string;
   postURL: string;
@@ -122,6 +124,9 @@ function toUserLinkedInPost(post: LinkedInSearchPost): LinkedInPost {
       repostsCount: post.engagements.repostsCount,
       reactions: post.engagements.reactions ?? undefined,
     },
+    resharedPostContent: post.resharedPostContent
+      ? toUserLinkedInPost(post.resharedPostContent)
+      : undefined,
   };
 }
 
