@@ -29,7 +29,7 @@ import {
 } from "./tregNormalizers";
 
 function isRawProfileUrnId(value: string): boolean {
-  return /^ACoA/i.test(value) || value.startsWith("urn:li:");
+  return /^ACoA[A-Za-z0-9_-]{8,}$/.test(value) || value.startsWith("urn:li:");
 }
 
 function toLinkedInProfileUrl(identifier: string): string {
@@ -461,51 +461,77 @@ export async function fetchTregLinkedInProfilePosts(
   nextCursor: string | null;
 }> {
   const count = Math.min(Math.max(args.maxPosts ?? 20, 1), 50);
+  const identifier = args.profileUrn.trim();
+  // A first page that parses to zero posts is a thin vendor response, not proof
+  // that the member never posted. Fail it over so the panel cannot render "no
+  // posts" while another provider has them. Later pages are left alone: an
+  // empty cursor page legitimately means the feed ended.
+  const failOverOnEmpty = args.cursor
+    ? undefined
+    : (page: { posts: LinkedInProfilePost[] }) => page.posts.length === 0;
+  // `linkedin_url` only accepts a public handle/URL; a raw ACoAA…/urn id is only
+  // usable on the providers that take a profile id, so skip the wasted call.
+  const profileUrl = isRawProfileUrnId(identifier)
+    ? null
+    : toLinkedInProfileUrl(identifier);
+
+  const attempts: TregCallAttempt<{
+    posts: LinkedInProfilePost[];
+    nextCursor: string | null;
+  }>[] = [
+    {
+      toolId: "fetchinio.linkedin.user.posts",
+      method: "GET",
+      query: {
+        profileUrlOrUrn: args.profileUrn,
+        count,
+        paginationToken: args.cursor,
+      },
+      parse: (raw) =>
+        normalizeTregProfilePostsPage(raw, {
+          maxPosts: args.maxPosts,
+          previousCursor: args.cursor,
+        }),
+      isEmpty: failOverOnEmpty,
+    },
+  ];
+
+  if (profileUrl) {
+    attempts.push({
+      toolId: "treg.linkedin.user.posts",
+      method: "POST",
+      body: {
+        linkedin_url: profileUrl,
+        ...(args.cursor ? { cursor: args.cursor } : {}),
+      },
+      parse: (raw) =>
+        normalizeTregProfilePostsPage(raw, {
+          maxPosts: args.maxPosts,
+          previousCursor: args.cursor,
+        }),
+      isEmpty: failOverOnEmpty,
+    });
+  }
+
+  attempts.push({
+    toolId: "harvestapi.linkedin.user.posts",
+    method: "GET",
+    query: {
+      profileId: args.profileUrn.replace(/^urn:li:fsd_profile:/i, ""),
+      page: 1,
+      paginationToken: args.cursor,
+    },
+    parse: (raw) =>
+      normalizeTregProfilePostsPage(raw, {
+        maxPosts: args.maxPosts,
+        previousCursor: args.cursor,
+      }),
+    isEmpty: failOverOnEmpty,
+  });
+
   const result = await requestTregWithFallback(ctx, {
     consumer: `linkedin.getProfilePosts:${args.profileUrn}:${args.cursor ?? "first"}`,
-    attempts: [
-      {
-        toolId: "fetchinio.linkedin.user.posts",
-        method: "GET",
-        query: {
-          profileUrlOrUrn: args.profileUrn,
-          count,
-          paginationToken: args.cursor,
-        },
-        parse: (raw) =>
-          normalizeTregProfilePostsPage(raw, {
-            maxPosts: args.maxPosts,
-            previousCursor: args.cursor,
-          }),
-      },
-      {
-        toolId: "treg.linkedin.user.posts",
-        method: "POST",
-        body: {
-          linkedin_url: toLinkedInProfileUrl(args.profileUrn),
-          ...(args.cursor ? { cursor: args.cursor } : {}),
-        },
-        parse: (raw) =>
-          normalizeTregProfilePostsPage(raw, {
-            maxPosts: args.maxPosts,
-            previousCursor: args.cursor,
-          }),
-      },
-      {
-        toolId: "harvestapi.linkedin.user.posts",
-        method: "GET",
-        query: {
-          profileId: args.profileUrn.replace(/^urn:li:fsd_profile:/i, ""),
-          page: 1,
-          paginationToken: args.cursor,
-        },
-        parse: (raw) =>
-          normalizeTregProfilePostsPage(raw, {
-            maxPosts: args.maxPosts,
-            previousCursor: args.cursor,
-          }),
-      },
-    ],
+    attempts,
   });
   return result.data;
 }

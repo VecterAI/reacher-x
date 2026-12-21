@@ -9,6 +9,7 @@ import { logger } from "../../../shared/lib/logger";
 import { extractLinkedInUsername } from "../../../shared/lib/utils/url/socialProfiles";
 import { requestLinkdApiData } from "./linkdapiClient";
 import { isTregLinkedInProvider } from "./providerConfig";
+import { withLinkedInProfileUrnFallback } from "./profileIdentity";
 import {
   fetchTregLinkedInContactInfo,
   fetchTregLinkedInProfile,
@@ -125,7 +126,12 @@ export const getProfile = internalAction({
         });
         return {
           success: true,
-          profile: result.profile,
+          // A provider payload without an id must not leave the profile with an
+          // empty URN: downstream posts lookups gate on it.
+          profile: withLinkedInProfileUrnFallback(result.profile, [
+            args.urn,
+            args.username,
+          ]),
           contactInfo: result.contactInfo,
         };
       }
