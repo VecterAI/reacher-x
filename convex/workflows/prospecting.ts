@@ -95,6 +95,7 @@ import {
   resolveQueryMetadata,
   type QueryMetadataRecord,
 } from "../lib/queryPrioritizationCore";
+import { resolveQualificationChecksPerCycle } from "../lib/qualificationCycleBudget";
 import { getAllowedDiscoveryStages } from "../lib/targetingSpecCore";
 
 type LinkedInQueueItem = {
@@ -1107,6 +1108,38 @@ export const updateWorkflowStatus = internalMutation({
         lastMeaningfulActivityAt: args.lastMeaningfulActivityAt,
       }),
     });
+
+    if (args.status === "running") {
+      const checkLimit = resolveQualificationChecksPerCycle();
+      if (checkLimit !== null) {
+        const scanLimit = Math.min(checkLimit * 4, 500);
+        const pendingProspects = await ctx.db
+          .query("prospects")
+          .withIndex("by_workspace_qualification", (q) =>
+            q
+              .eq("workspaceId", args.workspaceId)
+              .eq("qualificationStatus", "pending")
+          )
+          .take(scanLimit);
+        const eligibleProspects = pendingProspects
+          .filter(
+            (prospect) =>
+              !prospect.qualificationWorkflowId &&
+              prospect.status !== "archived"
+          )
+          .slice(0, checkLimit);
+        for (const prospect of eligibleProspects) {
+          await ctx.scheduler.runAfter(
+            0,
+            internal.workflows.qualification.startQualification,
+            {
+              prospectId: prospect._id,
+              workspaceId: args.workspaceId,
+            }
+          );
+        }
+      }
+    }
   },
 });
 

@@ -18,6 +18,10 @@ import {
   qualifyGatheredEvidence,
 } from "../lib/qualificationEvaluationCore";
 import { isMatchLimitConfigured } from "../lib/benchmarkMatchLimit";
+import {
+  computeNextCycleCheckBudgetState,
+  resolveQualificationChecksPerCycle,
+} from "../lib/qualificationCycleBudget";
 import { indexEvidencePosts, type EvidencePost } from "../lib/ragIndexing";
 import {
   prospectPlatformValidator,
@@ -1082,6 +1086,18 @@ export const startQualificationWorkflowAtomically = internalMutation({
     if (prospect.qualificationWorkflowId) {
       return { workflowId: prospect.qualificationWorkflowId };
     }
+    const checkLimit = resolveQualificationChecksPerCycle();
+    const cycleBudget =
+      checkLimit !== null
+        ? computeNextCycleCheckBudgetState({
+            workspace,
+            prospect,
+            limit: checkLimit,
+          })
+        : null;
+    if (cycleBudget && !cycleBudget.allowed) {
+      return { workflowId: "" };
+    }
     const workflowId = await workflow.start(
       ctx,
       internal.workflows.qualification.qualificationWorkflow,
@@ -1093,9 +1109,18 @@ export const startQualificationWorkflowAtomically = internalMutation({
         context: { prospectId: args.prospectId, tenantJobId: args.tenantJobId },
       }
     );
+    if (cycleBudget?.shouldIncrement) {
+      await ctx.db.patch(workspace._id, {
+        qualificationChecksCycleStartedAt: cycleBudget.cycleStartedAt,
+        qualificationChecksCount: cycleBudget.nextCount,
+      });
+    }
     await ctx.db.patch(prospect._id, {
       qualificationWorkflowId: String(workflowId),
       qualificationStatus: "pending",
+      ...(cycleBudget?.shouldIncrement
+        ? { qualificationCheckCountedCycleAt: cycleBudget.cycleStartedAt }
+        : {}),
       updatedAt: getCurrentUTCTimestamp(),
     });
     return { workflowId: String(workflowId) };

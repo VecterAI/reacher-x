@@ -94,6 +94,7 @@ const app = defineApp({
     LINKDAPI_OCC_RETRY_BASE_MS: v.optional(v.string()),
     LINKDAPI_OCC_RETRY_JITTER_MS: v.optional(v.string()),
     QUALIFICATION_MAX_PARALLELISM: v.optional(v.string()),
+    QUALIFICATION_CHECKS_PER_CYCLE: v.optional(v.string()),
     QUALIFICATION_RETRY_MAX_ATTEMPTS: v.optional(v.string()),
     QUALIFICATION_RETRY_INITIAL_BACKOFF_MS: v.optional(v.string()),
     ENRICHMENT_MAX_PARALLELISM: v.optional(v.string()),
