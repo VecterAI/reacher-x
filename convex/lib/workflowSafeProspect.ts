@@ -476,7 +476,9 @@ export function sanitizeLinkedInProfileForWorkflow(
     description: asString(value.description),
     website: asString(value.website),
     profilePictureURL:
-      asString(value.profilePictureURL) ?? asString(value.avatarUrl),
+      asString(value.profilePictureURL) ??
+      asString(value.profilePicture) ??
+      asString(value.avatarUrl),
     geo:
       geo && asString(geo.full)
         ? {

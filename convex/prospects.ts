@@ -112,7 +112,10 @@ import {
 import { logger } from "../shared/lib/logger";
 import { hydrateTwitterProfileLinkMetadata } from "./lib/twitterProfileLinkResolver";
 import { reconcileDisqualifiedProspectOutreach } from "./lib/disqualificationOutreachCore";
-import { extractDisplayName } from "./lib/prospectIdentityCore";
+import {
+  extractAvatarUrl,
+  extractDisplayName,
+} from "./lib/prospectIdentityCore";
 import {
   normalizeTwitterUrlEntities,
   type TwitterUrlEntity,
@@ -3888,7 +3891,12 @@ export const saveQualificationDiscoveryEvidenceInternal = internalMutation({
         args.expectedTargetingFingerprint
     )
       return null;
+    // People search often has no photo, and lists and cards read it from here.
+    const photoUrl = extractAvatarUrl(args.profileData);
     await ctx.db.patch(args.prospectId, {
+      ...(photoUrl && !extractAvatarUrl(prospect.data)
+        ? { data: { ...prospect.data, profilePictureURL: photoUrl } }
+        : {}),
       qualificationProfileData: args.profileData,
       qualificationEvidenceFetchedAt: getCurrentUTCTimestamp(),
       evidencePosts: mergeEvidencePosts(

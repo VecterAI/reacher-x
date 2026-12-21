@@ -81,6 +81,12 @@ export interface ProfileResult {
   success: boolean;
   profile?: LinkedInProfile;
   contactInfo?: LinkedInContactInfo;
+  /** LinkdAPI has these on its own overview endpoint instead. */
+  overview?: {
+    backgroundImageURL?: string;
+    connectionsCount?: number;
+    followerCount?: number;
+  };
   error?: string;
 }
 
@@ -133,6 +139,11 @@ export const getProfile = internalAction({
             args.username,
           ]),
           contactInfo: result.contactInfo,
+          overview: {
+            backgroundImageURL: result.supplemental.backgroundImageUrl,
+            connectionsCount: result.supplemental.connectionsCount,
+            followerCount: result.supplemental.followerCount,
+          },
         };
       }
 
