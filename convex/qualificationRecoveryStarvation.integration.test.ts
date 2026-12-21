@@ -175,6 +175,31 @@ describe("qualification recovery queue", () => {
     expect(await list()).toHaveLength(0);
   });
 
+  test("does not re-mark a prospect whose recovery marker changed mid-check", async () => {
+    const t = setup();
+    const [prospectId] = await seedPending(
+      t,
+      await seedWorkspace(t, "marker-race"),
+      { count: 1, ageMs: HOUR }
+    );
+    await t.run((ctx) =>
+      ctx.db.patch(prospectId, { qualificationRecoveryCheckedAt: undefined })
+    );
+
+    await t.mutation(
+      internal.prospects.markQualificationRecoveryCheckedInternal,
+      {
+        prospectId,
+        expectedUpdatedAt: now - HOUR,
+        expectedCheckedAt: now - 2 * HOUR,
+        now,
+      }
+    );
+
+    const prospect = await t.run((ctx) => ctx.db.get(prospectId));
+    expect(prospect?.qualificationRecoveryCheckedAt).toBeUndefined();
+  });
+
   test("a held back prospect is picked up by itself once it can run", async () => {
     const t = setup();
     const workspace = await seedWorkspace(t, "resumed", { paused: true });

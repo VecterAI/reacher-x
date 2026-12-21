@@ -3576,6 +3576,7 @@ export const listStalePendingQualificationCandidatesInternal = internalQuery({
       workspaceId: v.id("workspaces"),
       qualificationWorkflowId: v.optional(v.string()),
       qualificationLastFailure: v.optional(qualificationFailureValidator),
+      qualificationRecoveryCheckedAt: v.optional(v.number()),
       updatedAt: v.number(),
     })
   ),
@@ -3589,10 +3590,15 @@ export const listStalePendingQualificationCandidatesInternal = internalQuery({
       "converted",
     ] as const;
     const listRows = async (checked: boolean, count: number) => {
+      // Bound reads on checked rows so recently edited prospects cannot cause
+      // an unbounded scan inside a single Convex query transaction.
+      const scanLimit = checked
+        ? Math.min(Math.max(count * 4, 50), 100)
+        : count;
       const pages = await Promise.all(
         origins.flatMap((origin) =>
-          activeStatuses.map((status) =>
-            ctx.db
+          activeStatuses.map(async (status) => {
+            const candidates = await ctx.db
               .query("prospects")
               .withIndex("by_qualification_recovery_queue", (q) => {
                 const queue = q
@@ -3608,10 +3614,14 @@ export const listStalePendingQualificationCandidatesInternal = internalQuery({
                       .lte("updatedAt", args.cutoff);
               })
               .order("asc")
-              // Skips recently edited prospects without spending a slot on them.
-              .filter((q) => q.lte(q.field("updatedAt"), args.cutoff))
-              .take(count)
-          )
+              .take(scanLimit);
+            // Skips recently edited checked prospects without spending a slot.
+            return checked
+              ? candidates
+                  .filter((prospect) => prospect.updatedAt <= args.cutoff)
+                  .slice(0, count)
+              : candidates;
+          })
         )
       );
       return pages
@@ -3638,6 +3648,7 @@ export const listStalePendingQualificationCandidatesInternal = internalQuery({
       workspaceId: prospect.workspaceId,
       qualificationWorkflowId: prospect.qualificationWorkflowId,
       qualificationLastFailure: prospect.qualificationLastFailure,
+      qualificationRecoveryCheckedAt: prospect.qualificationRecoveryCheckedAt,
       updatedAt: prospect.updatedAt,
     }));
   },
@@ -3754,12 +3765,16 @@ export const markQualificationRecoveryCheckedInternal = internalMutation({
   args: {
     prospectId: v.id("prospects"),
     expectedUpdatedAt: v.number(),
+    expectedCheckedAt: v.optional(v.number()),
     now: v.number(),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
     const prospect = await ctx.db.get(args.prospectId);
-    if (prospect?.updatedAt === args.expectedUpdatedAt) {
+    if (
+      prospect?.updatedAt === args.expectedUpdatedAt &&
+      prospect.qualificationRecoveryCheckedAt === args.expectedCheckedAt
+    ) {
       await ctx.db.patch(args.prospectId, {
         qualificationRecoveryCheckedAt: args.now,
       });

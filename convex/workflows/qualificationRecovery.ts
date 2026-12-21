@@ -96,6 +96,7 @@ async function recoverStalePendingQualifications(
           {
             prospectId: candidate.prospectId,
             expectedUpdatedAt: candidate.updatedAt,
+            expectedCheckedAt: candidate.qualificationRecoveryCheckedAt,
             now,
           }
         );
