@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { ActionCtx } from "../../_generated/server";
 import { ProviderCircuitOpenError } from "../../lib/providerReliability";
+import {
+  fetchTregLinkedInCompany,
+  normalizeHarvestProfileLanguage,
+  searchTregLinkedInPeoplePage,
+  searchTregLinkedInPostsPage,
+} from "./tregOperations";
+import { hasConfiguredLinkdApiKey } from "./providerConfig";
 import { getContactLookupErrorMessage } from "./getProfile";
 import { LinkdApiRequestError } from "./linkdapiClient";
 import {
@@ -761,5 +768,147 @@ describe("getContactLookupErrorMessage", () => {
         new LinkdApiRequestError({ message: "Rate limited", status: 429 })
       )
     ).toBe("Contact lookup is busy right now. Try again in a few minutes.");
+  });
+});
+
+describe("routed treg primary (#229) and language/exclusion search", () => {
+  const makeCtx = () =>
+    ({
+      runQuery: vi.fn().mockResolvedValue({ allowed: true }),
+      runMutation: vi.fn().mockResolvedValue({ allowed: true }),
+      runAction: vi.fn().mockResolvedValue(null),
+    }) as unknown as ActionCtx;
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  test("normalizes ISO language codes to HarvestAPI keys and checks LinkdAPI key", () => {
+    expect(normalizeHarvestProfileLanguage("ru")).toBe("ru");
+    expect(normalizeHarvestProfileLanguage("en-US")).toBe("en");
+    expect(normalizeHarvestProfileLanguage("id")).toBe("in");
+    expect(hasConfiguredLinkdApiKey({ LINKDAPI_API_KEY: "key" })).toBe(true);
+    expect(hasConfiguredLinkdApiKey({ LINKDAPI_API_KEY: "  " })).toBe(false);
+  });
+
+  test("routes filtered people searches to harvestapi.linkedin.leads.search without dropping filters", async () => {
+    vi.stubEnv("TREG_API_KEY", "test-token");
+    const fetchMock = vi.fn().mockResolvedValue(
+      Response.json({
+        elements: [
+          {
+            id: "ACoAA999",
+            name: "Elena K",
+            position: "Senior Growth PM",
+            location: { linkedinText: "Warsaw, Poland" },
+            publicIdentifier: "elena-k",
+          },
+        ],
+        pagination: { totalElements: 1, totalPages: 1, pageNumber: 1 },
+      })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const page = await searchTregLinkedInPeoplePage(makeCtx(), {
+      query: "Growth Product Manager",
+      searchMode: "title",
+      profileLanguage: "ru",
+      excludeLocations: ["Russia", "Belarus"],
+      start: 0,
+      count: 10,
+    });
+
+    expect(page.people).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const url = new URL(String(fetchMock.mock.calls[0]?.[0]));
+    expect(url.pathname).toBe("/call/harvestapi.linkedin.leads.search");
+    expect(url.searchParams.get("currentJobTitles")).toBe(
+      "Growth Product Manager"
+    );
+    expect(url.searchParams.get("profileLanguages")).toBe("ru");
+    expect(url.searchParams.get("excludeLocations")).toBe("Russia,Belarus");
+  });
+
+  test("uses treg.people.search for unfiltered people searches", async () => {
+    vi.stubEnv("TREG_API_KEY", "test-token");
+    const fetchMock = vi.fn().mockResolvedValue(
+      Response.json({
+        output: {
+          people: [
+            {
+              name: "Alex",
+              title: "Engineer",
+              profile_url: "https://linkedin.com/in/alex",
+            },
+          ],
+          count: 1,
+        },
+      })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await searchTregLinkedInPeoplePage(makeCtx(), {
+      query: "Engineer",
+      searchMode: "title",
+      start: 0,
+      count: 10,
+    });
+
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain(
+      "/call/treg.people.search"
+    );
+  });
+
+  test("calls routed treg ids first for company profile and post search", async () => {
+    vi.stubEnv("TREG_API_KEY", "test-token");
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({ output: { name: "Acme", linkedin_handle: "acme" } })
+      )
+      .mockResolvedValueOnce(
+        Response.json({ output: { posts: [], next_cursor: null } })
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await fetchTregLinkedInCompany(makeCtx(), { name: "acme" });
+    await searchTregLinkedInPostsPage(makeCtx(), {
+      query: "growth pm",
+      start: 0,
+      datePosted: "past-week",
+      sortBy: "date_posted",
+    });
+
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain(
+      "/call/treg.linkedin.company.profile"
+    );
+    expect(String(fetchMock.mock.calls[1]?.[0])).toContain(
+      "/call/treg.linkedin.search.posts"
+    );
+    const body = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body));
+    expect(body).toMatchObject({
+      q: "growth pm",
+      date_posted: "last-week",
+      sort: "date",
+    });
+  });
+
+  test("skips routed post search on tokenless page-2 continuation", async () => {
+    vi.stubEnv("TREG_API_KEY", "test-token");
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ elements: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await searchTregLinkedInPostsPage(makeCtx(), {
+      query: "growth pm",
+      start: 50,
+      pageNumber: 2,
+    });
+
+    const url = String(fetchMock.mock.calls[0]?.[0]);
+    expect(url).toContain("/call/harvestapi.linkedin.post.search");
+    expect(url).toContain("page=2");
   });
 });

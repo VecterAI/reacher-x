@@ -27,11 +27,17 @@ export function isTregLinkedInProvider(
   return resolveLinkedInDataProvider(env) === "treg";
 }
 
+export function hasConfiguredLinkdApiKey(
+  env: ProviderEnv = process.env
+): boolean {
+  return Boolean(env.LINKDAPI_API_KEY?.trim());
+}
+
 /** True when the active LinkedIn read provider has its API key configured. */
 export function hasConfiguredLinkedInDataProvider(
   env: ProviderEnv = process.env
 ): boolean {
   return resolveLinkedInDataProvider(env) === "treg"
     ? Boolean(env.TREG_API_KEY?.trim())
-    : Boolean(env.LINKDAPI_API_KEY?.trim());
+    : hasConfiguredLinkdApiKey(env);
 }
