@@ -4084,23 +4084,27 @@ async function fetchAndCacheLinkedInProspectContactInfo(
     ?.find((site) => typeof site.url === "string" && site.url.trim().length > 0)
     ?.url?.trim();
 
-  const emailSource: ProspectContactSource | undefined = normalizedEmail
+  // Treg asks contact data vendors, so the details are not from the person's
+  // LinkedIn page and nobody has checked them.
+  const contactSource: ProspectContactSource = isTregLinkedInProvider()
     ? {
+        sourceType: "contact_lookup",
+        sourceLabel: "Contact database",
+        confidence: 0.5,
+      }
+    : {
         sourceType: "linkedin_contact_info",
         sourceLabel: "LinkedIn contact info",
         confidence: 0.99,
         sourceUrl: profileUrl,
-      }
-    : undefined;
-  const phoneSource: ProspectContactSource | undefined = normalizedPhone
-    ? {
-        sourceType: "linkedin_contact_info",
-        sourceLabel: "LinkedIn contact info",
-        confidence: 0.99,
-        sourceUrl: profileUrl,
-      }
-    : undefined;
-  const fetchedAt = getCurrentUTCTimestamp();
+      };
+  const emailSource = normalizedEmail ? contactSource : undefined;
+  const phoneSource = normalizedPhone ? contactSource : undefined;
+  // Left empty when 1 lookup failed, so the person is not saved as checked and
+  // outreach can still look for a missing email.
+  const fetchedAt = contactResult.contactInfo?.incomplete
+    ? undefined
+    : getCurrentUTCTimestamp();
 
   await ctx.runMutation(internal.prospects.saveProspectContactInfoInternal, {
     prospectId: prospect._id,

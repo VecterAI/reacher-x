@@ -70,7 +70,7 @@ export interface ProspectDetailsCardProps {
   canLoadContactInfo?: boolean;
   /** Whether an on-demand contact lookup is currently running */
   isLoadingContactInfo?: boolean;
-  /** Whether contact details were already checked and none were listed */
+  /** Whether contact details were already checked and none were found */
   contactInfoChecked?: boolean;
   /** User-friendly inline error from a failed contact lookup */
   contactInfoError?: string | null;
@@ -223,7 +223,10 @@ function ContactSourceMeta({ source }: { source?: ProspectContactSource }) {
     return null;
   }
 
-  const confidenceLabel = `${Math.round(source.confidence * 100)}% confidence`;
+  const confidenceLabel =
+    source.sourceType === "contact_lookup"
+      ? "Not verified"
+      : `${Math.round(source.confidence * 100)}% confidence`;
 
   return (
     <div className="text-muted-foreground mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
@@ -404,7 +407,10 @@ export function ProspectDetailsCard({
         </DetailRow>
       ) : null}
 
-      {!email && !phone && canLoadContactInfo && onLoadContactInfo ? (
+      {!email &&
+      !phone &&
+      (canLoadContactInfo || contactInfoChecked) &&
+      onLoadContactInfo ? (
         <DetailRow
           icon={<Mail className="size-4" />}
           label="Contact"
@@ -412,6 +418,7 @@ export function ProspectDetailsCard({
           valueClassName="text-muted-foreground overflow-visible whitespace-normal"
         >
           <div className="space-y-1.5">
+            {contactInfoChecked ? <p>Not found</p> : null}
             <Button
               type="button"
               variant="outline"
@@ -423,7 +430,9 @@ export function ProspectDetailsCard({
                 ? "Checking..."
                 : contactInfoError
                   ? "Try again"
-                  : "Load contact info"}
+                  : contactInfoChecked
+                    ? "Check again"
+                    : "Load contact info"}
             </Button>
             {contactInfoError ? (
               <p className="text-destructive text-xs leading-5">
@@ -434,7 +443,7 @@ export function ProspectDetailsCard({
         </DetailRow>
       ) : !email && !phone && contactInfoChecked ? (
         <DetailRow icon={<Mail className="size-4" />} label="Contact">
-          <span>Not listed</span>
+          <span>Not found</span>
         </DetailRow>
       ) : null}
 

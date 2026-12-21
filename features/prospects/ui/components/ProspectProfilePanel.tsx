@@ -634,6 +634,7 @@ function LiveProspectDetailsCard({
     try {
       const result = await getProspectContactInfo({
         prospectId: prospect.id as Id<"prospects">,
+        force: contactInfoChecked,
       });
 
       if (requestGenerationRef.current !== requestGeneration) {
@@ -641,9 +642,7 @@ function LiveProspectDetailsCard({
       }
 
       if (result?.error) {
-        setContactInfoError(
-          "Couldn't load contact details right now. Try again."
-        );
+        setContactInfoError(result.error);
       }
     } catch {
       if (requestGenerationRef.current === requestGeneration) {
@@ -656,7 +655,12 @@ function LiveProspectDetailsCard({
         setIsLoadingContactInfo(false);
       }
     }
-  }, [getProspectContactInfo, isLoadingContactInfo, prospect.id]);
+  }, [
+    contactInfoChecked,
+    getProspectContactInfo,
+    isLoadingContactInfo,
+    prospect.id,
+  ]);
 
   return (
     <ProspectDetailsCard

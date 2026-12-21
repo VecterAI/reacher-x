@@ -131,7 +131,30 @@ describe("match presentation for existing records", () => {
     const emptyHtml = renderToStaticMarkup(
       <ProspectDetailsCard contactInfoChecked />
     );
-    expect(emptyHtml).toContain("Not listed");
+    expect(emptyHtml).toContain("Not found");
+
+    const recheckHtml = renderToStaticMarkup(
+      <ProspectDetailsCard
+        contactInfoChecked
+        onLoadContactInfo={() => undefined}
+      />
+    );
+    expect(recheckHtml).toContain("Not found");
+    expect(recheckHtml).toContain("Check again");
+
+    const lookupHtml = renderToStaticMarkup(
+      <ProspectDetailsCard
+        email="ada@example.com"
+        emailSource={{
+          sourceType: "contact_lookup",
+          sourceLabel: "Contact database",
+          confidence: 0.5,
+        }}
+      />
+    );
+    expect(lookupHtml).toContain("Contact database");
+    expect(lookupHtml).toContain("Not verified");
+    expect(lookupHtml).not.toContain("% confidence");
 
     const cachedHtml = renderToStaticMarkup(
       <ProspectDetailsCard
