@@ -29,7 +29,7 @@ import {
 } from "./tregNormalizers";
 
 function isRawProfileUrnId(value: string): boolean {
-  return /^ACoA/i.test(value) || value.startsWith("urn:li:");
+  return /^ACoA[A-Za-z0-9_-]{8,}$/.test(value) || value.startsWith("urn:li:");
 }
 
 function toLinkedInProfileUrl(identifier: string): string {
