@@ -16,12 +16,12 @@ import {
   useTransform,
 } from "motion/react";
 import {
-  PauseCircleIcon as Pause,
-  PlayCircleIcon as Play,
-  OpenInNewIcon as Expand,
-  CloseIcon as Close,
-  RefreshIcon as Replay,
-} from "@/shared/ui/components/icons";
+  CirclePause,
+  CirclePlay,
+  ExternalLink,
+  RefreshCw,
+  X,
+} from "lucide-react";
 import { isRecord } from "@/convex/lib/typeGuards";
 import {
   DEMO_DESIGN_WIDTH,
@@ -784,7 +784,11 @@ function BlogAppDemoPlayer({
               playback === "playing" ? pause() : error ? restart() : resume()
             }
           >
-            {playback === "playing" ? <Pause /> : <Play />}
+            {playback === "playing" ? (
+              <CirclePause className="size-4" />
+            ) : (
+              <CirclePlay className="size-4" />
+            )}
           </button>
           <input
             ref={progress}
@@ -827,14 +831,18 @@ function BlogAppDemoPlayer({
           />
           <>
             <button type="button" aria-label="Replay demo" onClick={restart}>
-              <Replay />
+              <RefreshCw className="size-4" />
             </button>
             <button
               type="button"
               aria-label={expanded ? "Exit fullscreen demo" : "Expand demo"}
               onClick={() => setExpanded((value) => !value)}
             >
-              {expanded ? <Close /> : <Expand />}
+              {expanded ? (
+                <X className="size-4" />
+              ) : (
+                <ExternalLink className="size-4" />
+              )}
             </button>
           </>
         </div>

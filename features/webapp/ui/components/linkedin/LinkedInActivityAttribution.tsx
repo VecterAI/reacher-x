@@ -2,7 +2,7 @@
 
 import type { UnifiedPostActivity } from "@/shared/lib/platforms/types";
 import { cn } from "@/shared/lib/utils";
-import { RepeatIcon, ThumbUpIcon } from "@/shared/ui/components/icons";
+import { Repeat, ThumbsUp } from "lucide-react";
 import {
   Avatar,
   AvatarFallback,
@@ -62,15 +62,9 @@ export function LinkedInActivityAttribution({
       </p>
 
       {activity.type === "like" ? (
-        <ThumbUpIcon
-          className="size-4 shrink-0 fill-current"
-          aria-hidden="true"
-        />
+        <ThumbsUp className="size-4 shrink-0" aria-hidden="true" />
       ) : (
-        <RepeatIcon
-          className="size-4 shrink-0 fill-current"
-          aria-hidden="true"
-        />
+        <Repeat className="size-4 shrink-0" aria-hidden="true" />
       )}
     </div>
   );

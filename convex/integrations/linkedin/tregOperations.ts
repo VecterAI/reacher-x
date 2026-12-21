@@ -29,7 +29,7 @@ import {
 } from "./tregNormalizers";
 
 function isRawProfileUrnId(value: string): boolean {
-  return /^ACoA/i.test(value) || value.startsWith("urn:li:");
+  return /^ACoA[A-Za-z0-9_-]{8,}$/.test(value) || value.startsWith("urn:li:");
 }
 
 function toLinkedInProfileUrl(identifier: string): string {
@@ -368,7 +368,7 @@ export async function fetchTregLinkedInContactInfo(
 
 /**
  * Fetch full LinkedIn user profile (plus overview fields and websites in 1 call)
- * via fetchinio with routed treg and harvestapi fallbacks.
+ * via fetchinio with harvestapi and routed treg fallbacks.
  */
 export async function fetchTregLinkedInProfile(
   ctx: ActionCtx,
@@ -384,6 +384,8 @@ export async function fetchTregLinkedInProfile(
 }> {
   const identifier = args.username?.trim() || args.urn?.trim() || "";
   const profileUrl = toLinkedInProfileUrl(identifier);
+  const isEmpty = ({ profile }: { profile: LinkedInProfile }) =>
+    !profile.firstName && !profile.username;
 
   const attempts: TregCallAttempt<{
     profile: LinkedInProfile;
@@ -394,13 +396,10 @@ export async function fetchTregLinkedInProfile(
       method: "GET",
       query: { profileUrlOrUrn: identifier },
       parse: normalizeTregUserProfile,
+      isEmpty,
     },
-    {
-      toolId: "treg.linkedin.user.profile",
-      method: "POST",
-      body: { linkedin_url: profileUrl },
-      parse: normalizeTregUserProfile,
-    },
+    // Before the routed call, which can pick a vendor without banner, headline
+    // or profile id.
     {
       toolId: "harvestapi.linkedin.user.profile",
       method: "GET",
@@ -408,6 +407,14 @@ export async function fetchTregLinkedInProfile(
         ? { publicIdentifier: args.username }
         : { profileId: identifier.replace(/^urn:li:fsd_profile:/i, "") },
       parse: normalizeTregUserProfile,
+      isEmpty,
+    },
+    {
+      toolId: "treg.linkedin.user.profile",
+      method: "POST",
+      body: { linkedin_url: profileUrl },
+      parse: normalizeTregUserProfile,
+      isEmpty,
     },
   ];
 
@@ -461,51 +468,77 @@ export async function fetchTregLinkedInProfilePosts(
   nextCursor: string | null;
 }> {
   const count = Math.min(Math.max(args.maxPosts ?? 20, 1), 50);
+  const identifier = args.profileUrn.trim();
+  // A first page that parses to zero posts is a thin vendor response, not proof
+  // that the member never posted. Fail it over so the panel cannot render "no
+  // posts" while another provider has them. Later pages are left alone: an
+  // empty cursor page legitimately means the feed ended.
+  const failOverOnEmpty = args.cursor
+    ? undefined
+    : (page: { posts: LinkedInProfilePost[] }) => page.posts.length === 0;
+  // `linkedin_url` only accepts a public handle/URL; a raw ACoAA…/urn id is only
+  // usable on the providers that take a profile id, so skip the wasted call.
+  const profileUrl = isRawProfileUrnId(identifier)
+    ? null
+    : toLinkedInProfileUrl(identifier);
+
+  const attempts: TregCallAttempt<{
+    posts: LinkedInProfilePost[];
+    nextCursor: string | null;
+  }>[] = [
+    {
+      toolId: "fetchinio.linkedin.user.posts",
+      method: "GET",
+      query: {
+        profileUrlOrUrn: args.profileUrn,
+        count,
+        paginationToken: args.cursor,
+      },
+      parse: (raw) =>
+        normalizeTregProfilePostsPage(raw, {
+          maxPosts: args.maxPosts,
+          previousCursor: args.cursor,
+        }),
+      isEmpty: failOverOnEmpty,
+    },
+  ];
+
+  if (profileUrl) {
+    attempts.push({
+      toolId: "treg.linkedin.user.posts",
+      method: "POST",
+      body: {
+        linkedin_url: profileUrl,
+        ...(args.cursor ? { cursor: args.cursor } : {}),
+      },
+      parse: (raw) =>
+        normalizeTregProfilePostsPage(raw, {
+          maxPosts: args.maxPosts,
+          previousCursor: args.cursor,
+        }),
+      isEmpty: failOverOnEmpty,
+    });
+  }
+
+  attempts.push({
+    toolId: "harvestapi.linkedin.user.posts",
+    method: "GET",
+    query: {
+      profileId: args.profileUrn.replace(/^urn:li:fsd_profile:/i, ""),
+      page: 1,
+      paginationToken: args.cursor,
+    },
+    parse: (raw) =>
+      normalizeTregProfilePostsPage(raw, {
+        maxPosts: args.maxPosts,
+        previousCursor: args.cursor,
+      }),
+    isEmpty: failOverOnEmpty,
+  });
+
   const result = await requestTregWithFallback(ctx, {
     consumer: `linkedin.getProfilePosts:${args.profileUrn}:${args.cursor ?? "first"}`,
-    attempts: [
-      {
-        toolId: "fetchinio.linkedin.user.posts",
-        method: "GET",
-        query: {
-          profileUrlOrUrn: args.profileUrn,
-          count,
-          paginationToken: args.cursor,
-        },
-        parse: (raw) =>
-          normalizeTregProfilePostsPage(raw, {
-            maxPosts: args.maxPosts,
-            previousCursor: args.cursor,
-          }),
-      },
-      {
-        toolId: "treg.linkedin.user.posts",
-        method: "POST",
-        body: {
-          linkedin_url: toLinkedInProfileUrl(args.profileUrn),
-          ...(args.cursor ? { cursor: args.cursor } : {}),
-        },
-        parse: (raw) =>
-          normalizeTregProfilePostsPage(raw, {
-            maxPosts: args.maxPosts,
-            previousCursor: args.cursor,
-          }),
-      },
-      {
-        toolId: "harvestapi.linkedin.user.posts",
-        method: "GET",
-        query: {
-          profileId: args.profileUrn.replace(/^urn:li:fsd_profile:/i, ""),
-          page: 1,
-          paginationToken: args.cursor,
-        },
-        parse: (raw) =>
-          normalizeTregProfilePostsPage(raw, {
-            maxPosts: args.maxPosts,
-            previousCursor: args.cursor,
-          }),
-      },
-    ],
+    attempts,
   });
   return result.data;
 }

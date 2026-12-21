@@ -5,10 +5,7 @@ import { AnimatedElapsedTimer } from "@/shared/ui/components/AnimatedElapsedTime
 import AnimatedNumber from "@/shared/ui/components/AnimatedNumber";
 import { AsciiSpinnerText } from "@/shared/ui/components/AsciiSpinnerText";
 import { buttonVariants } from "@/shared/ui/components/Button";
-import {
-  ChangeHistoryIcon,
-  ChevronRightIcon,
-} from "@/shared/ui/components/icons";
+import { ChevronRight, Triangle } from "lucide-react";
 import { useActiveUseCaseLabels } from "@/shared/hooks";
 import { cn } from "@/shared/lib/utils";
 import { getWorkspaceSystemStatusDotClassName } from "@/features/webapp/lib/workspaceSystemStatusTone";
@@ -96,7 +93,7 @@ export function WorkspaceSystemStatusFeedBar({
       >
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
           <div className="border-border relative shrink-0 rounded-md border p-1">
-            <ChangeHistoryIcon className="text-foreground size-4 fill-current" />
+            <Triangle className="text-foreground size-4" />
             <span className="ring-background absolute top-0 right-0 size-2 translate-x-1/4 -translate-y-1/4 rounded-full ring-2">
               <span
                 className={cn("block size-full rounded-full", dotClassName)}
@@ -161,7 +158,7 @@ export function WorkspaceSystemStatusFeedBar({
               "text-foreground shrink-0"
             )}
           >
-            <ChevronRightIcon className="size-4 fill-current" aria-hidden />
+            <ChevronRight className="size-4" aria-hidden />
           </span>
         </div>
       </button>

@@ -4,7 +4,7 @@ import { useCallback, useState, type KeyboardEvent } from "react";
 import { Button } from "@/shared/ui/components/Button";
 import { Badge } from "@/shared/ui/components/Badge";
 import { Input } from "@/shared/ui/components/Input";
-import { AddIcon, CloseIcon } from "@/shared/ui/components/icons";
+import { Plus, X } from "lucide-react";
 import { cn } from "@/shared/lib/utils";
 import {
   Dialog,
@@ -89,7 +89,7 @@ export function WorkspaceIcpPainPointsField({
                   aria-label={`Remove ${p}`}
                   onClick={() => removeAt(i)}
                 >
-                  <CloseIcon className="size-2.5 fill-current" />
+                  <X className="size-2.5" />
                 </Button>
               </Badge>
             ))}
@@ -102,7 +102,7 @@ export function WorkspaceIcpPainPointsField({
           size="xs"
           onClick={() => setOpen(true)}
         >
-          <AddIcon className="fill-current" />
+          <Plus className="size-4" />
           Add
         </Button>
       </div>

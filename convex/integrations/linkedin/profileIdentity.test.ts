@@ -4,6 +4,7 @@ import {
   normalizeLinkedInProfileQueryUrn,
   requireLinkedInProfileQueryUrn,
   resolveLinkedInProspectProfileIdentifiers,
+  withLinkedInProfileUrnFallback,
 } from "./profileIdentity";
 
 describe("LinkedIn profile query URNs", () => {
@@ -45,6 +46,20 @@ describe("LinkedIn profile query URNs", () => {
     });
   });
 
+  test("prefers a real profile id over a bare numeric vendor id", () => {
+    expect(
+      resolveLinkedInProspectProfileIdentifiers({
+        linkedinUserUrn: "546552",
+        data: { author: { id: "urn:li:fsd_profile:ACoAA-author" } },
+      }).profileUrn
+    ).toBe("ACoAA-author");
+    // Still the only id we know, so callers keep what they had before.
+    expect(
+      resolveLinkedInProspectProfileIdentifiers({ linkedinUserUrn: "546552" })
+        .profileUrn
+    ).toBe("546552");
+  });
+
   test("builds unique canonical profile URN candidates", () => {
     expect(
       buildLinkedInProfileQueryUrnCandidates([
@@ -55,5 +70,50 @@ describe("LinkedIn profile query URNs", () => {
         undefined,
       ])
     ).toEqual(["ACoAA-live", "ACoAA-stored"]);
+  });
+});
+
+describe("LinkedIn profile URN fallback", () => {
+  // Fixture shape: a treg profile payload that came back without any id, so the
+  // normalizer left `urn` empty while the prospect still knew the identifier.
+  const profileWithoutUrn = {
+    id: 0,
+    urn: "",
+    username: "louie-example",
+    firstName: "Louie",
+    lastName: "Example",
+  };
+
+  test("fills an empty URN from the identifier we looked the profile up with", () => {
+    expect(
+      withLinkedInProfileUrnFallback(profileWithoutUrn, [
+        "urn:li:fsd_profile:ACoAAAAIVvgBExample",
+      ]).urn
+    ).toBe("ACoAAAAIVvgBExample");
+  });
+
+  test("skips a bare numeric vendor id, which posts lookups reject", () => {
+    expect(
+      withLinkedInProfileUrnFallback(profileWithoutUrn, [
+        "546552",
+        "ACoAAAAIVvgBExample",
+      ]).urn
+    ).toBe("ACoAAAAIVvgBExample");
+    expect(
+      withLinkedInProfileUrnFallback(profileWithoutUrn, ["546552"]).urn
+    ).toBe("");
+  });
+
+  test("keeps the payload URN and never mutates the input", () => {
+    const profile = { ...profileWithoutUrn, urn: "ACoAA-from-payload" };
+    const result = withLinkedInProfileUrnFallback(profile, ["ACoAA-stored"]);
+    expect(result.urn).toBe("ACoAA-from-payload");
+    expect(profileWithoutUrn.urn).toBe("");
+  });
+
+  test("returns the profile untouched when there is nothing to fall back to", () => {
+    expect(
+      withLinkedInProfileUrnFallback(profileWithoutUrn, [undefined, "  "]).urn
+    ).toBe("");
   });
 });

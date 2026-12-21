@@ -13,7 +13,7 @@ import {
 import { GITHUB_REPO_ISSUES_URL } from "@/features/landing/lib/github";
 import { cn } from "@/shared/lib/utils";
 import { marketingPageWidth } from "./MarketingLayout";
-import { KeyboardArrowDownIcon } from "@/shared/ui/components/icons";
+import { ChevronDown } from "lucide-react";
 
 type NavigationLink = {
   href: string;
@@ -206,7 +206,7 @@ export function MarketingNavigation() {
                 )}
               >
                 {group.label}
-                <KeyboardArrowDownIcon className="size-4 fill-current transition-transform group-data-[state=open]:rotate-180" />
+                <ChevronDown className="size-4 transition-transform group-data-[state=open]:rotate-180" />
               </NavigationMenu.Trigger>
               {/* Full-bleed panel anchored to the sticky header: no shadow, no
                 radius, aligned with the page container like Vercel's menus. */}

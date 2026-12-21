@@ -21,10 +21,7 @@ import {
 } from "@/shared/ui/components/Timeline";
 import { Button } from "@/shared/ui/components/Button";
 import { useActiveUseCaseLabels } from "@/shared/hooks";
-import {
-  ChevronLeftIcon,
-  ChevronRightIcon,
-} from "@/shared/ui/components/icons";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 
 export type PipelineStage =
   | "new"
@@ -107,7 +104,7 @@ export function PipelineTimeline({
             onClick={handleScrollLeft}
             aria-label="Scroll left"
           >
-            <ChevronLeftIcon className="size-4" />
+            <ChevronLeft className="size-4" />
           </Button>
           <Button
             variant="ghost"
@@ -115,7 +112,7 @@ export function PipelineTimeline({
             onClick={handleScrollRight}
             aria-label="Scroll right"
           >
-            <ChevronRightIcon className="size-4 fill-current" />
+            <ChevronRight className="size-4" />
           </Button>
         </div>
       </div>

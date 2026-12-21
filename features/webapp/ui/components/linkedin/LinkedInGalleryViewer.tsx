@@ -24,7 +24,7 @@ import { Button } from "@/shared/ui/components/Button";
 import { useIsMobile } from "@/shared/ui/hooks/useMobile";
 import VideoPlayer from "@/features/landing/ui/components/VideoPlayer";
 import type { AvailableUnifiedMedia } from "@/shared/lib/platforms/types";
-import { CloseIcon } from "@/shared/ui/components/icons";
+import { X } from "lucide-react";
 import { TransformWrapper, TransformComponent } from "react-zoom-pan-pinch";
 
 const ZoomPanImage: React.FC<{
@@ -182,7 +182,7 @@ const LinkedInGalleryViewer: React.FC<LinkedInGalleryViewerProps> = ({
               aria-label="Close"
               className="z-10"
             >
-              <CloseIcon className="fill-current" />
+              <X className="size-4" />
             </Button>
           </DrawerClose>
         </DrawerHeader>

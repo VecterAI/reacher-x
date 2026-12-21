@@ -1,27 +1,24 @@
-import type { FC, SVGProps } from "react";
-import type { WorkspaceUseCaseKey } from "@/shared/lib/workspaceUseCases";
+import type { LucideIcon } from "lucide-react";
 import {
-  LeadsCustomersUsersIcon,
-  PartnershipsIcon,
-  InvestorsIcon,
-  CandidatesIcon,
-  CommunityMembersIcon,
-  CreatorsIcon,
-  PodcastGuestsIcon,
-  ResearchParticipantsIcon,
-} from "./index";
+  FlaskConical,
+  Handshake,
+  Landmark,
+  MessageCircle,
+  Mic,
+  Sparkles,
+  UserSearch,
+  Users,
+} from "lucide-react";
+import type { WorkspaceUseCaseKey } from "@/shared/lib/workspaceUseCases";
 
-export const workspaceUseCaseIcons: Record<
-  WorkspaceUseCaseKey,
-  FC<SVGProps<SVGSVGElement>>
-> = {
-  customer_prospecting: LeadsCustomersUsersIcon,
-  recruiting: CandidatesIcon,
-  partnership_outreach: PartnershipsIcon,
-  investor_outreach: InvestorsIcon,
-  user_research_recruitment: ResearchParticipantsIcon,
-  creator_outreach: CreatorsIcon,
-  community_growth: CommunityMembersIcon,
-  podcast_speaker_sourcing: PodcastGuestsIcon,
-  general_outreach: LeadsCustomersUsersIcon,
+export const workspaceUseCaseIcons: Record<WorkspaceUseCaseKey, LucideIcon> = {
+  customer_prospecting: Users,
+  recruiting: UserSearch,
+  partnership_outreach: Handshake,
+  investor_outreach: Landmark,
+  user_research_recruitment: FlaskConical,
+  creator_outreach: Sparkles,
+  community_growth: MessageCircle,
+  podcast_speaker_sourcing: Mic,
+  general_outreach: Users,
 };

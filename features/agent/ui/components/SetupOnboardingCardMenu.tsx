@@ -20,11 +20,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/shared/ui/components/AlertDialog";
-import {
-  DeleteIcon,
-  MoreHorizIcon,
-  RefreshIcon,
-} from "@/shared/ui/components/icons";
+import { MoreHorizontal, RefreshCw } from "lucide-react";
+import { DeleteIcon } from "@/shared/ui/components/icons";
 
 type SetupOnboardingCardMenuProps = {
   onConfirmReset: () => void | Promise<void>;
@@ -74,7 +71,10 @@ export function SetupOnboardingCardMenu({
             className={className}
             aria-label="Setup actions"
           >
-            <MoreHorizIcon className="fill-muted-foreground" aria-hidden />
+            <MoreHorizontal
+              className="text-muted-foreground size-4"
+              aria-hidden
+            />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-44">
@@ -86,7 +86,7 @@ export function SetupOnboardingCardMenu({
               deferDialogOpen("reset");
             }}
           >
-            <RefreshIcon className="fill-current" aria-hidden />
+            <RefreshCw className="size-4" aria-hidden />
             Reset
           </DropdownMenuItem>
           <DropdownMenuSeparator />

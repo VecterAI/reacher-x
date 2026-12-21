@@ -6,7 +6,7 @@ import {
   getRecoveringWorkspaceStatusCopy,
 } from "@/shared/lib/workspaceStatusCopyHelpers";
 import { getWorkspaceDiscoveryVerb } from "@/shared/lib/workspaceUseCases";
-import { CloseIcon } from "@/shared/ui/components/icons";
+import { X } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { useActiveUseCaseLabels, useQueryWithStatus } from "@/shared/hooks";
@@ -328,7 +328,7 @@ export function OnboardingProgressCard({
               onClick={onClose}
               aria-label="Close dialog"
             >
-              <CloseIcon className="size-4 fill-current" />
+              <X className="size-4" />
             </Button>
           ) : isStarting ? (
             <div className="w-8 shrink-0" />

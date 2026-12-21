@@ -4,12 +4,7 @@ import * as React from "react";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/components/Button";
 import Link from "next/link";
-import {
-  QuickPhrasesIcon,
-  RepeatIcon,
-  FavoriteIcon,
-  InsertChartIcon,
-} from "@/shared/ui/components/icons";
+import { ChartColumn, Heart, MessageCircle, Repeat } from "lucide-react";
 
 export interface ThreadFooterProps {
   replies?: string | number;
@@ -44,7 +39,7 @@ function Metric({
           className="relative z-20"
           onClick={(e) => e.stopPropagation()}
         >
-          <Icon className="fill-muted-foreground" />
+          <Icon className="text-muted-foreground size-4" />
           <span className="sr-only">{ariaLabel}</span>
           <span className="text-muted-foreground font-mono">{count}</span>
         </Link>
@@ -54,7 +49,7 @@ function Metric({
           className="relative z-20"
           onClick={(e) => e.preventDefault()}
         >
-          <Icon className="fill-muted-foreground" />
+          <Icon className="text-muted-foreground size-4" />
           <span className="sr-only">{ariaLabel}</span>
           <span className="text-muted-foreground font-mono">{count}</span>
         </a>
@@ -91,25 +86,25 @@ export function ThreadFooter({
   return (
     <div className={cn("flex justify-between", className)}>
       <Metric
-        icon={QuickPhrasesIcon}
+        icon={MessageCircle}
         count={replies}
         ariaLabel="View replies"
         href={tweetUrl}
       />
       <Metric
-        icon={RepeatIcon}
+        icon={Repeat}
         count={repeats}
         ariaLabel="View retweets and quotes"
         href={tweetUrl}
       />
       <Metric
-        icon={FavoriteIcon}
+        icon={Heart}
         count={likes}
         ariaLabel="View likes"
         href={tweetUrl}
       />
       <Metric
-        icon={InsertChartIcon}
+        icon={ChartColumn}
         count={views}
         ariaLabel="View impressions"
         href={tweetUrl}

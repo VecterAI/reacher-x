@@ -10,12 +10,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/shared/ui/components/DropdownMenu";
-import {
-  DownloadIcon,
-  MoodIcon,
-  MoreHorizIcon,
-  QuickPhrasesIcon,
-} from "@/shared/ui/components/icons/index";
+import { Download, MessageCircle, MoreHorizontal, Smile } from "lucide-react";
 import type {
   ConversationMessagePlatform,
   ConversationReaction,
@@ -99,7 +94,7 @@ function DownloadMenuItems({ actions }: { actions: DownloadAction[] }) {
       onSelect={action.onDownload}
       aria-label={`Download ${action.label}`}
     >
-      <DownloadIcon aria-hidden="true" />
+      <Download className="size-4" aria-hidden="true" />
       <span className="truncate">{action.label}</span>
     </DropdownMenuItem>
   ));
@@ -134,10 +129,7 @@ export function ConversationMessageActions({
             onClick={onReply}
             aria-label="Reply to message"
           >
-            <QuickPhrasesIcon
-              className="size-3.5 fill-current"
-              aria-hidden="true"
-            />
+            <MessageCircle className="size-3.5" aria-hidden="true" />
           </Button>
         ) : null}
         {onReact ? (
@@ -152,10 +144,7 @@ export function ConversationMessageActions({
                 aria-busy={isReacting}
                 disabled={isReacting}
               >
-                <MoodIcon
-                  className="size-3.5 fill-current"
-                  aria-hidden="true"
-                />
+                <Smile className="size-3.5" aria-hidden="true" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="center" className="min-w-0 p-1.5">
@@ -179,7 +168,7 @@ export function ConversationMessageActions({
             aria-busy={singleDownload.isLoading}
             aria-label={`Download ${singleDownload.label}`}
           >
-            <DownloadIcon className="size-3.5" aria-hidden="true" />
+            <Download className="size-3.5" aria-hidden="true" />
           </Button>
         ) : downloadActions.length > 1 ? (
           <DropdownMenu>
@@ -191,7 +180,7 @@ export function ConversationMessageActions({
                 className="rounded-full"
                 aria-label="Download attachment"
               >
-                <DownloadIcon className="size-3.5" aria-hidden="true" />
+                <Download className="size-3.5" aria-hidden="true" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="center" className="max-w-64 min-w-44">
@@ -211,16 +200,13 @@ export function ConversationMessageActions({
             className="bg-background/96 hidden rounded-full [@media(pointer:coarse)]:inline-flex"
             aria-label="Message actions"
           >
-            <MoreHorizIcon
-              className="size-3.5 fill-current"
-              aria-hidden="true"
-            />
+            <MoreHorizontal className="size-3.5" aria-hidden="true" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="center" className="max-w-64 min-w-44">
           {onReply ? (
             <DropdownMenuItem onSelect={onReply}>
-              <QuickPhrasesIcon className="fill-current" aria-hidden="true" />
+              <MessageCircle className="size-4" aria-hidden="true" />
               Reply
             </DropdownMenuItem>
           ) : null}

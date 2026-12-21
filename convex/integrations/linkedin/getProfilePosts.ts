@@ -42,6 +42,7 @@ export interface LinkedInProfilePost {
   mediaContent?: Array<{
     type?: string;
     url?: string;
+    posterUrl?: string;
   }>;
   resharedPostContent?: LinkedInProfilePost;
 }

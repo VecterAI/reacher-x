@@ -1,11 +1,11 @@
 import type { SVGProps } from "react";
+import { LoaderCircle } from "lucide-react";
 import { cn } from "@/shared/lib/utils";
-import { ProgressActivityIcon } from "@/shared/ui/components/icons";
 
 type SpinnerVariantProps = Omit<SpinnerProps, "variant">;
 
 const Default = ({ className, size, ...props }: SpinnerVariantProps) => (
-  <ProgressActivityIcon
+  <LoaderCircle
     className={cn("animate-spin", className)}
     width={size ?? 16}
     height={size ?? 16}
@@ -14,7 +14,7 @@ const Default = ({ className, size, ...props }: SpinnerVariantProps) => (
 );
 
 const Circle = ({ className, size, ...props }: SpinnerVariantProps) => (
-  <ProgressActivityIcon
+  <LoaderCircle
     className={cn(className, "text-primary animate-spin")}
     width={size ?? 16}
     height={size ?? 16}
@@ -23,7 +23,7 @@ const Circle = ({ className, size, ...props }: SpinnerVariantProps) => (
 );
 
 const Pinwheel = ({ className, size, ...props }: SpinnerVariantProps) => (
-  <ProgressActivityIcon
+  <LoaderCircle
     className={cn("animate-spin", className)}
     width={size ?? 16}
     height={size ?? 16}
@@ -38,14 +38,14 @@ const CircleFilled = ({
 }: SpinnerVariantProps) => (
   <div className="relative" style={{ width: size, height: size }}>
     <div className="absolute inset-0 rotate-180">
-      <ProgressActivityIcon
+      <LoaderCircle
         className={cn("animate-spin", className, "text-foreground opacity-20")}
         width={size}
         height={size}
         {...props}
       />
     </div>
-    <ProgressActivityIcon
+    <LoaderCircle
       className={cn("relative animate-spin", className)}
       width={size}
       height={size}

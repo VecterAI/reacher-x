@@ -12,7 +12,7 @@ import {
 import { Button } from "@/shared/ui/components/Button";
 import { Badge } from "@/shared/ui/components/Badge";
 import { Spinner } from "@/shared/ui/components/Spinner";
-import { KeyboardArrowDownIcon } from "@/shared/ui/components/icons";
+import { ChevronDown } from "lucide-react";
 import { cn } from "@/shared/lib/utils";
 import {
   INITIAL_CONVERSATION_HISTORY_PAGE_BUDGET,
@@ -338,7 +338,7 @@ function ConversationMessageViewportSession({
             variant="outline"
             aria-label="Scroll to latest message"
           >
-            <KeyboardArrowDownIcon className="size-4 fill-current" />
+            <ChevronDown className="size-4" />
             <span className="sr-only">Scroll to latest message</span>
           </MessageScrollerButton>
         )}

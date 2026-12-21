@@ -75,7 +75,7 @@ test("X/Twitter DM eligibility blocks every composer mode and uses recipient-spe
   );
   assert.match(panel, /<XDmEligibilityAlert/);
   assert.match(eligibilityAlert, /<Alert className="mt-2">/);
-  assert.match(eligibilityAlert, /<WarningIcon/);
+  assert.match(eligibilityAlert, /<TriangleAlert/);
   assert.match(eligibilityAlert, /highlightTextMultiple/);
   assert.match(
     eligibilityAlert,
@@ -290,8 +290,8 @@ test("DM media polish uses the house primitives", () => {
   assert.match(voiceNote, /<AnimatedNumber/);
   assert.doesNotMatch(voiceNote, /w-10 shrink-0/);
   assert.doesNotMatch(voiceNote, /justify-end text-right/);
-  assert.match(uploads, /DescriptionIcon/);
-  assert.doesNotMatch(uploads, /lucide-react/);
+  assert.match(uploads, /\bFile\b/);
+  assert.match(uploads, /from "lucide-react"/);
 });
 
 test("X DM videos remount when decrypted blob URLs rotate", () => {
@@ -370,14 +370,14 @@ test("attachment downloads live in the message action pill, not fullscreen viewe
     "features/webapp/ui/components/linkedin/LinkedInGalleryViewer.tsx"
   );
 
-  assert.match(actions, /DownloadIcon/);
+  assert.match(actions, /Download/);
   assert.match(actions, /downloadActions/);
   assert.match(actions, /aria-label={`Download \${singleDownload\.label}`}/);
   assert.match(message, /useConversationMessageDownloads/);
   assert.match(message, /downloadActions={downloadActions}/);
   assert.doesNotMatch(fileAttachment, /download=/);
-  assert.doesNotMatch(xViewer, /DownloadIcon/);
-  assert.doesNotMatch(linkedInViewer, /DownloadIcon/);
+  assert.doesNotMatch(xViewer, /<Download\b/);
+  assert.doesNotMatch(linkedInViewer, /<Download\b/);
 });
 
 test("LinkedIn attachment failures keep the compact shell and expose retry", () => {
@@ -506,16 +506,16 @@ test("reply UI uses the minimal message surface and shared attachment family", (
   assert.match(reply, /<AttachmentAction/);
   assert.match(reply, /getConversationAttachmentKind/);
   assert.match(reply, /previewUrl && kind === "image"/);
-  assert.match(reply, /PlayCircleIcon/);
-  assert.match(reply, /MicIcon/);
-  assert.doesNotMatch(reply, /AudioFileIcon/);
+  assert.match(reply, /CirclePlay/);
+  assert.match(reply, /Mic/);
+  assert.doesNotMatch(reply, /FileAudio/);
   assert.match(reply, /FileVisualIcon/);
-  assert.doesNotMatch(reply, /DescriptionIcon/);
+  assert.doesNotMatch(reply, /FileText/);
   assert.doesNotMatch(reply, /bg-muted\/60/);
   assert.doesNotMatch(reply, /ConversationRichAttachments/);
   assert.match(message, /<ConversationReplyQuote/);
-  assert.match(actions, /QuickPhrasesIcon/);
-  assert.doesNotMatch(actions, /ReplyIcon/);
+  assert.match(actions, /MessageCircle/);
+  assert.doesNotMatch(actions, /<Reply\b/);
   assert.match(linkedInPanel, /<ConversationComposerReplyTarget/);
   assert.match(linkedInPanel, /enrichLinkedInReplyTargetFromAttachmentCache/);
   assert.match(linkedInPanel, /const replyTarget = replyingTo/);
@@ -610,7 +610,7 @@ test("DM media preserves intrinsic geometry and compact post behavior", () => {
   assert.doesNotMatch(attachments, /AttachmentSendingIndicator/);
   assert.doesNotMatch(fileAttachment, /isSending|<Spinner|"Sending"/);
   assert.match(fileAttachment, /FileVisualIcon/);
-  assert.doesNotMatch(fileAttachment, /DescriptionIcon/);
+  assert.doesNotMatch(fileAttachment, /FileText/);
   assert.match(tweetMedia, /getMediaAspectRatio/);
   assert.match(tweetMedia, /aspectRatio=\{computeMediaAspect\(item\)\}/);
   assert.match(attachments, /ConversationLinkPreviewFallback/);

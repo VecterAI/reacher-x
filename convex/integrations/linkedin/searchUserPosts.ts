@@ -12,7 +12,10 @@ import { logger } from "../../../shared/lib/logger";
 import { getCurrentUTCTimestamp } from "../../../shared/lib/utils/time/timeUtils";
 import { requestLinkdApiData } from "./linkdapiClient";
 import { isTregLinkedInProvider } from "./providerConfig";
-import type { LinkedInPost as LinkedInSearchPost } from "./searchPosts";
+import type {
+  LinkedInMediaContent,
+  LinkedInPost as LinkedInSearchPost,
+} from "./searchPosts";
 import { filterLinkedInPostsByKeyword } from "./tregNormalizers";
 import { searchTregLinkedInUserPosts } from "./tregOperations";
 import {
@@ -38,6 +41,8 @@ const linkedInSearchUserPostsLogger = logger.withScope(
 // ============================================================================
 
 export interface LinkedInPost {
+  header?: string;
+  resharedPostContent?: LinkedInPost;
   urn: string;
   postID: string;
   postURL: string;
@@ -64,10 +69,7 @@ export interface LinkedInPost {
       reactionCount: number;
     }>;
   };
-  mediaContent?: Array<{
-    type: string;
-    url: string;
-  }>;
+  mediaContent?: LinkedInMediaContent[];
 }
 
 export interface UserPostsSearchResult {
@@ -122,6 +124,9 @@ function toUserLinkedInPost(post: LinkedInSearchPost): LinkedInPost {
       repostsCount: post.engagements.repostsCount,
       reactions: post.engagements.reactions ?? undefined,
     },
+    resharedPostContent: post.resharedPostContent
+      ? toUserLinkedInPost(post.resharedPostContent)
+      : undefined,
   };
 }
 
