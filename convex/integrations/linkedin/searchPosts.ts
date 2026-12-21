@@ -68,7 +68,9 @@ export interface LinkedInEngagements {
 /** LinkedIn media content */
 export interface LinkedInMediaContent {
   type: string;
-  url: string;
+  /** Missing when the provider only gave a video's thumbnail. */
+  url?: string;
+  posterUrl?: string;
 }
 
 /** LinkedIn post from linkdapi.com search */

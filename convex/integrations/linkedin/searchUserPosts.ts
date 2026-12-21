@@ -12,7 +12,10 @@ import { logger } from "../../../shared/lib/logger";
 import { getCurrentUTCTimestamp } from "../../../shared/lib/utils/time/timeUtils";
 import { requestLinkdApiData } from "./linkdapiClient";
 import { isTregLinkedInProvider } from "./providerConfig";
-import type { LinkedInPost as LinkedInSearchPost } from "./searchPosts";
+import type {
+  LinkedInMediaContent,
+  LinkedInPost as LinkedInSearchPost,
+} from "./searchPosts";
 import { filterLinkedInPostsByKeyword } from "./tregNormalizers";
 import { searchTregLinkedInUserPosts } from "./tregOperations";
 import {
@@ -64,10 +67,7 @@ export interface LinkedInPost {
       reactionCount: number;
     }>;
   };
-  mediaContent?: Array<{
-    type: string;
-    url: string;
-  }>;
+  mediaContent?: LinkedInMediaContent[];
 }
 
 export interface UserPostsSearchResult {

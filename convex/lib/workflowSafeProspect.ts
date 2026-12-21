@@ -360,6 +360,10 @@ function sanitizeLinkedInPostForWorkflow(
 
       const rawType = asString(mediaRecord.type);
       const url = asString(mediaRecord.url);
+      const posterUrl = asString(mediaRecord.posterUrl);
+      if (!url && rawType === "video" && posterUrl) {
+        return { type: "video", unavailable: true, posterUrl };
+      }
       const normalizedType = normalizeLinkedInMediaType(rawType, url);
       if (!normalizedType || !url) {
         return null;
@@ -368,7 +372,7 @@ function sanitizeLinkedInPostForWorkflow(
       return compactObject({
         type: normalizedType,
         url,
-        posterUrl: asString(mediaRecord.posterUrl),
+        posterUrl,
         title: asString(mediaRecord.title),
         description: asString(mediaRecord.description),
         faviconUrl: asString(mediaRecord.faviconUrl),
