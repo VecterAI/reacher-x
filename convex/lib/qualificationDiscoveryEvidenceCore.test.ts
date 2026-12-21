@@ -1,9 +1,13 @@
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { ActionCtx } from "../_generated/server";
 import type { Doc } from "../_generated/dataModel";
 import {
+  buildQualificationPositions,
   collectQualificationDiscoveryEvidence,
+  computeQualificationExperienceSummary,
+  formatQualificationPositionDate,
   getQualificationProfileText,
+  normalizeQualificationPositionDate,
 } from "./qualificationDiscoveryEvidenceCore";
 import { prepareQualificationCandidates } from "./qualificationEvidenceCore";
 
@@ -231,4 +235,148 @@ test("a known username remains usable when the provider returns only the matchin
     prospect
   );
   expect(result?.profileData.url).toBe("https://www.linkedin.com/in/educator");
+});
+
+describe("LinkedIn role dates and experience summary (#161)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test("normalizes valid dates and treats zero/missing years and months safely", () => {
+    expect(
+      normalizeQualificationPositionDate({ year: 2018, month: 3, day: 1 })
+    ).toEqual({ year: 2018, month: 3 });
+    expect(
+      normalizeQualificationPositionDate({ year: 2015, month: 0, day: 0 })
+    ).toEqual({ year: 2015 });
+    expect(
+      normalizeQualificationPositionDate({ year: 0, month: 5 })
+    ).toBeUndefined();
+    expect(normalizeQualificationPositionDate(undefined)).toBeUndefined();
+    expect(formatQualificationPositionDate({ year: 2018, month: 3 })).toBe(
+      "Mar 2018"
+    );
+    expect(formatQualificationPositionDate({ year: 2015 })).toBe("2015");
+  });
+
+  test("prefers fullPositions over position, keeps 10 dated roles, and caps descriptions to first 5", () => {
+    const fullPositions = Array.from({ length: 12 }, (_, idx) => ({
+      title: `Role ${idx + 1}`,
+      companyName: `Company ${idx + 1}`,
+      description: `Description ${idx + 1} ${"x".repeat(4100)}`,
+      start: { year: 2026 - idx, month: idx === 1 ? 0 : 3, day: 0 },
+      ...(idx === 0
+        ? { end: { year: 0, month: 0, day: 0 } }
+        : { end: { year: 2027 - idx, month: 2, day: 0 } }),
+    }));
+    const positions = buildQualificationPositions({
+      fullPositions,
+      position: [{ title: "Fallback", companyName: "OldCo" }],
+    });
+
+    expect(positions).toHaveLength(10);
+    expect(positions[0]).toMatchObject({
+      title: "Role 1",
+      companyName: "Company 1",
+      start: { year: 2026, month: 3 },
+      isCurrent: true,
+    });
+    expect(positions[0].end).toBeUndefined();
+    expect(positions[0].description).toHaveLength(4000);
+    expect(positions[1].start).toEqual({ year: 2025 });
+    expect(positions[4].description).toBeDefined();
+    expect(positions[5].description).toBeUndefined();
+    expect(positions[9].start).toEqual({ year: 2017, month: 3 });
+  });
+
+  test("falls back to position when fullPositions is empty and omits experienceSummary when undated", () => {
+    const positions = buildQualificationPositions({
+      fullPositions: [],
+      position: [{ title: "Instructor", companyName: "Courses" }],
+    });
+    expect(positions).toHaveLength(1);
+    expect(positions[0].title).toBe("Instructor");
+    expect(computeQualificationExperienceSummary(positions)).toBeUndefined();
+  });
+
+  test("collectQualificationDiscoveryEvidence stores dated roles, experienceSummary, and citable profile text", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.UTC(2026, 11, 22));
+    const datedProfile = {
+      ...profile,
+      fullPositions: [
+        {
+          title: "Senior Software Engineer",
+          companyName: "Acme",
+          description: "Leads platform systems.",
+          start: { year: 2023, month: 1, day: 0 },
+          end: { year: 0, month: 0, day: 0 },
+        },
+        {
+          title: "Software Engineer",
+          companyName: "Beta",
+          description: "Built backend APIs.",
+          start: { year: 2018, month: 3, day: 0 },
+          end: { year: 2022, month: 12, day: 0 },
+        },
+      ],
+    };
+    const mock = context();
+    mock.runAction
+      .mockReset()
+      .mockResolvedValueOnce({ success: true, profile: datedProfile })
+      .mockResolvedValueOnce({ posts: [] });
+
+    const result = await collectQualificationDiscoveryEvidence(
+      mock.ctx,
+      prospect
+    );
+    expect(result?.profileData.experienceSummary).toEqual({
+      yearsSinceFirstRole: 8.8,
+      yearsInCurrentRole: 4,
+    });
+
+    const profileText = getQualificationProfileText(result!.profileData);
+    expect(profileText).toContain(
+      "Experience summary: 8.8 years since first role, 4 years in current role"
+    );
+    expect(profileText).toContain(
+      "Senior Software Engineer, Acme (Jan 2023 to present)"
+    );
+    expect(profileText).toContain(
+      "Software Engineer, Beta (Mar 2018 to Dec 2022)"
+    );
+  });
+
+  test("computes yearsSinceFirstRole across roles beyond the 10-role display cap", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.UTC(2026, 11, 22));
+    const longHistoryProfile = {
+      ...profile,
+      fullPositions: Array.from({ length: 12 }, (_, idx) => ({
+        title: `Role ${idx + 1}`,
+        companyName: `Company ${idx + 1}`,
+        start: { year: 2026 - idx, month: 1, day: 0 },
+        ...(idx === 0
+          ? { end: { year: 0, month: 0, day: 0 } }
+          : { end: { year: 2027 - idx, month: 1, day: 0 } }),
+      })),
+    };
+    const mock = context();
+    mock.runAction
+      .mockReset()
+      .mockResolvedValueOnce({ success: true, profile: longHistoryProfile })
+      .mockResolvedValueOnce({ posts: [] });
+
+    const result = await collectQualificationDiscoveryEvidence(
+      mock.ctx,
+      prospect
+    );
+    expect(result?.profileData.position).toHaveLength(10);
+    // Earliest role started Jan 2015 (~12 years before Dec 2026), not Jan 2017.
+    expect(result?.profileData.experienceSummary).toEqual({
+      yearsSinceFirstRole: 12,
+      yearsInCurrentRole: 1,
+    });
+  });
 });
