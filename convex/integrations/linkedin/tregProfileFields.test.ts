@@ -241,6 +241,28 @@ describe("LinkedIn profile fields from treg", () => {
     );
   });
 
+  it("keeps routed fields when the vendor sends empty strings or arrays", () => {
+    const { profile } = normalizeTregUserProfile(
+      routed(
+        {
+          element: {
+            firstName: "Vendor",
+            headline: "   ",
+            experience: [],
+          },
+        },
+        {
+          experience: [{ title: "Founder", company_name: "Test Company" }],
+        }
+      )
+    );
+    expect(profile).toMatchObject({
+      firstName: "Vendor",
+      headline: "Building made-up things",
+      position: [{ title: "Founder", companyName: "Test Company" }],
+    });
+  });
+
   it("keeps routed company fields the vendor's answer lacks", () => {
     expect(
       normalizeTregCompany({

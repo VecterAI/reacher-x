@@ -114,6 +114,15 @@ function readEntity(raw: unknown): LooseRecord {
   return overlay(asRecord(toCamelCaseKeys(root.output)), vendor);
 }
 
+function isEmptyOverlayValue(value: unknown): boolean {
+  return (
+    value === null ||
+    value === undefined ||
+    (typeof value === "string" && value.trim().length === 0) ||
+    (Array.isArray(value) && value.length === 0)
+  );
+}
+
 /** Puts `top` over `base`, but an empty field never hides a filled one. */
 function overlay(
   base: LooseRecord | null,
@@ -121,7 +130,7 @@ function overlay(
 ): LooseRecord {
   const merged = { ...base };
   for (const [key, value] of Object.entries(top ?? {})) {
-    if (value !== null && value !== undefined) merged[key] = value;
+    if (!isEmptyOverlayValue(value)) merged[key] = value;
   }
   return merged;
 }
