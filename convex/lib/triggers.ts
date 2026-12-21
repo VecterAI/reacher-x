@@ -56,6 +56,7 @@ type TargetedWorkspaceStatsContribution = {
 const PROSPECT_WORKFLOW_BOOKKEEPING_FIELDS = new Set([
   "qualificationWorkflowId",
   "enrichmentWorkflowId",
+  "qualificationRecoveryCheckedAt",
   "updatedAt",
 ]);
 

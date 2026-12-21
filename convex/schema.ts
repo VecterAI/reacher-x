@@ -737,6 +737,9 @@ export default defineSchema({
       v.array(qualificationCriterionResultValidator)
     ),
     qualificationLastFailure: v.optional(qualificationFailureValidator),
+    // When the recovery cron last looked at this prospect and left it alone.
+    // Checked prospects queue behind unchecked ones.
+    qualificationRecoveryCheckedAt: v.optional(v.number()),
     qualificationProfileData: v.optional(v.any()),
     qualificationEvidenceFetchedAt: v.optional(v.number()),
     // When enrichment performed a live LinkedIn recent-posts read (separate from
@@ -892,10 +895,12 @@ export default defineSchema({
     .index("by_external_id", ["workspaceId", "platform", "externalId"])
     .index("by_setup_session", ["setupSessionId"])
     .index("by_setup_session_revision", ["setupSessionId", "setupRevision"])
-    .index("by_qualification_status_and_origin_and_status_and_updated_at", [
+    // Short name: listing every field would pass Convex's 64-character limit.
+    .index("by_qualification_recovery_queue", [
       "qualificationStatus",
       "origin",
       "status",
+      "qualificationRecoveryCheckedAt",
       "updatedAt",
     ])
     .index("by_workspace_qualification", ["workspaceId", "qualificationStatus"])

@@ -10,7 +10,7 @@ import * as React from "react";
 import { useAction } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { cn, parseText } from "@/shared/lib/utils";
+import { cn } from "@/shared/lib/utils";
 import {
   PageLayout,
   PageHeader,
@@ -25,12 +25,12 @@ import {
 } from "@/shared/ui/components/Tabs";
 import { Separator } from "@/shared/ui/components/Separator";
 import { Skeleton } from "@/shared/ui/components/Skeleton";
-import { Button } from "@/shared/ui/components/Button";
 import { usePanelStack } from "../../contexts/PanelStackContext";
 import {
   ProspectProfileHeader,
   type ProspectProfileHeaderProps,
 } from "./ProspectProfileHeader";
+import { BriefIntro } from "./BriefIntro";
 import { PipelineTimeline, type PipelineStage } from "./PipelineTimeline";
 import { ProspectDetailsCard } from "./ProspectDetailsCard";
 import type { ProspectContactSource } from "@/shared/lib/utils/contact/contactUtils";
@@ -162,7 +162,6 @@ export function ProspectProfilePanel({
   const { popPanel, pushPanel } = usePanelStack();
   const { openProfile } = useTwitterProfileNavigation();
   const [activeTab, setActiveTab] = React.useState<ProfileTab>(initialTab);
-  const [showFullIntro, setShowFullIntro] = React.useState(false);
   const isMobile = useIsMobile();
   const isUiPreview = mode === "ui_preview";
   const isReadOnlyPreview = mode !== "default";
@@ -423,33 +422,14 @@ export function ProspectProfilePanel({
                   <TabsContent value="overview" className="mt-0">
                     {/* Brief Intro */}
                     {prospect.briefIntro && (
-                      <section className="space-y-2 p-4">
-                        <h3 className="text-sm font-medium">Brief intro</h3>
-                        <p
-                          className={cn(
-                            "text-foreground [&_a]:text-muted-foreground text-sm whitespace-pre-line [&_a]:hover:underline",
-                            !showFullIntro && "line-clamp-3"
-                          )}
-                        >
-                          {parseText(
-                            prospect.briefIntro,
-                            { urls: prospect.bioUrlEntities },
-                            {
-                              onMentionClick: (username) =>
-                                void openProfile({ username }),
-                            }
-                          )}
-                        </p>
-                        {prospect.briefIntro.length > 150 && (
-                          <Button
-                            variant="outline"
-                            size="xs"
-                            onClick={() => setShowFullIntro((prev) => !prev)}
-                          >
-                            {showFullIntro ? "Show less" : "Show more"}
-                          </Button>
-                        )}
-                      </section>
+                      <BriefIntro
+                        key={prospect.id}
+                        text={prospect.briefIntro}
+                        urls={prospect.bioUrlEntities}
+                        onMentionClick={(username) =>
+                          void openProfile({ username })
+                        }
+                      />
                     )}
 
                     <Separator orientation="horizontal" className="my-0" />

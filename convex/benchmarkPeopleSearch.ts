@@ -20,6 +20,7 @@ import {
 } from "./lib/functionBuilders";
 import { generateInitialSetupDraft } from "./lib/setupGenerationCore";
 import { areAutonomousJobsPaused } from "./lib/autonomousJobHelpers";
+import { getProviderForPlatform } from "./lib/backgroundWorkGuards";
 import { getSystemRuntimeConfig } from "./lib/runtimeConfigHelpers";
 import { markWorkspaceProfilesAsAiGenerated } from "./lib/workspaceProfileChangeCore";
 import { listWorkspaceIcpSignalMissingIndices } from "./lib/workspaceIcpSignalsCore";
@@ -480,7 +481,9 @@ export const linkdApiUnitsSince = internalQuery({
     const events = await ctx.db
       .query("providerRequestEvents")
       .withIndex("by_provider_recorded_at", (q) =>
-        q.eq("provider", "linkdapi").gte("recordedAt", since)
+        q
+          .eq("provider", getProviderForPlatform("linkedin"))
+          .gte("recordedAt", since)
       )
       .take(MAX_COST_EVENTS_READ);
     let billableUnits = 0;
@@ -1190,7 +1193,9 @@ export const resetLinkdApiCircuit = internalMutation({
   handler: async (ctx) => {
     const state = await ctx.db
       .query("providerCircuitStates")
-      .withIndex("by_provider", (q) => q.eq("provider", "linkdapi"))
+      .withIndex("by_provider", (q) =>
+        q.eq("provider", getProviderForPlatform("linkedin"))
+      )
       .first();
     if (!state || state.status === "closed") return { reset: false };
     await ctx.db.patch(state._id, {

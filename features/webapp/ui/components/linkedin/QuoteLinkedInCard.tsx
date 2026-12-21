@@ -103,7 +103,11 @@ export const QuoteLinkedInCard: React.FC<QuoteLinkedInCardProps> = ({
           />
         </div>
       )}
-      <LinkedInMediaGrid media={post.media} className="mt-2" />
+      <LinkedInMediaGrid
+        media={post.media}
+        postUrl={post.url}
+        className="mt-2"
+      />
     </div>
   );
 };

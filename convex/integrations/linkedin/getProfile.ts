@@ -10,6 +10,7 @@ import { extractLinkedInUsername } from "../../../shared/lib/utils/url/socialPro
 import { LinkdApiRequestError, requestLinkdApiData } from "./linkdapiClient";
 import { ProviderCircuitOpenError } from "../../lib/providerReliability";
 import { isTregLinkedInProvider } from "./providerConfig";
+import { withLinkedInProfileUrnFallback } from "./profileIdentity";
 import { TregRequestError } from "./tregClient";
 import {
   fetchTregLinkedInContactInfo,
@@ -84,6 +85,12 @@ export interface ProfileResult {
   success: boolean;
   profile?: LinkedInProfile;
   contactInfo?: LinkedInContactInfo;
+  /** LinkdAPI has these on its own overview endpoint instead. */
+  overview?: {
+    backgroundImageURL?: string;
+    connectionsCount?: number;
+    followerCount?: number;
+  };
   error?: string;
 }
 
@@ -129,8 +136,18 @@ export const getProfile = internalAction({
         });
         return {
           success: true,
-          profile: result.profile,
+          // A provider payload without an id must not leave the profile with an
+          // empty URN: downstream posts lookups gate on it.
+          profile: withLinkedInProfileUrnFallback(result.profile, [
+            args.urn,
+            args.username,
+          ]),
           contactInfo: result.contactInfo,
+          overview: {
+            backgroundImageURL: result.supplemental.backgroundImageUrl,
+            connectionsCount: result.supplemental.connectionsCount,
+            followerCount: result.supplemental.followerCount,
+          },
         };
       }
 

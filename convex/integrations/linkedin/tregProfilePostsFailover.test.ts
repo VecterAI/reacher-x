@@ -1,0 +1,190 @@
+import { afterEach, describe, expect, test, vi } from "vitest";
+import type { ActionCtx } from "../../_generated/server";
+import { fetchTregLinkedInProfilePosts } from "./tregOperations";
+
+describe("fetchTregLinkedInProfilePosts empty-page failover", () => {
+  const originalFetch = globalThis.fetch;
+  const originalToken = process.env.TREG_API_KEY;
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    if (originalToken === undefined) {
+      delete process.env.TREG_API_KEY;
+    } else {
+      process.env.TREG_API_KEY = originalToken;
+    }
+    vi.restoreAllMocks();
+  });
+
+  function makeMockCtx(): ActionCtx {
+    let mutationCall = 0;
+    const runQuery = vi.fn().mockResolvedValue({ status: "closed" });
+    const runMutation = vi.fn().mockImplementation(async () => {
+      mutationCall += 1;
+      // First mutation call is assertProviderRequestAllowed; later calls are telemetry writes.
+      if (mutationCall === 1) {
+        return { allowed: true };
+      }
+      return null;
+    });
+    return { runQuery, runMutation } as unknown as ActionCtx;
+  }
+
+  function okResponse(payload: unknown): unknown {
+    return {
+      ok: true,
+      status: 200,
+      headers: new Headers({ "x-treg-cost-micro": "0" }),
+      text: vi.fn().mockResolvedValue(JSON.stringify(payload)),
+    };
+  }
+
+  const onePost = {
+    posts: [
+      {
+        urn: "urn:li:activity:7111111111111111111",
+        text: "Shipping the thing",
+        postedAt: 1_700_000_000_000,
+      },
+    ],
+  };
+
+  test("fails over to the next provider when the first page comes back empty", async () => {
+    process.env.TREG_API_KEY = "test-token";
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(okResponse({ posts: [] }))
+      .mockResolvedValueOnce(okResponse(onePost));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const result = await fetchTregLinkedInProfilePosts(makeMockCtx(), {
+      profileUrn: "asad-malik",
+      maxPosts: 20,
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[0][0])).toContain(
+      "fetchinio.linkedin.user.posts"
+    );
+    expect(String(fetchMock.mock.calls[1][0])).toContain(
+      "treg.linkedin.user.posts"
+    );
+    expect(result.posts).toHaveLength(1);
+  });
+
+  test("skips the url-only provider for a raw profile id and uses the id provider", async () => {
+    process.env.TREG_API_KEY = "test-token";
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(okResponse({ posts: [] }))
+      .mockResolvedValueOnce(okResponse(onePost));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const result = await fetchTregLinkedInProfilePosts(makeMockCtx(), {
+      profileUrn: "ACoAAAAIVvgBxxxxxxxx",
+      maxPosts: 20,
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[1][0])).toContain(
+      "harvestapi.linkedin.user.posts"
+    );
+    expect(String(fetchMock.mock.calls[1][0])).not.toContain(
+      "treg.linkedin.user.posts"
+    );
+    expect(result.posts).toHaveLength(1);
+  });
+
+  test("keeps an empty later page without spending extra calls", async () => {
+    process.env.TREG_API_KEY = "test-token";
+    const fetchMock = vi.fn().mockResolvedValueOnce(okResponse({ posts: [] }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const result = await fetchTregLinkedInProfilePosts(makeMockCtx(), {
+      profileUrn: "asad-malik",
+      cursor: "page-2",
+      maxPosts: 20,
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(result.posts).toHaveLength(0);
+  });
+
+  test("keeps the empty page when the next provider does not know the profile", async () => {
+    process.env.TREG_API_KEY = "test-token";
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(okResponse({ posts: [] }))
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        headers: new Headers(),
+        text: vi.fn().mockResolvedValue("{}"),
+      });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const result = await fetchTregLinkedInProfilePosts(makeMockCtx(), {
+      profileUrn: "ACoAAAAIVvgBxxxxxxxx",
+      maxPosts: 20,
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result.posts).toHaveLength(0);
+  });
+
+  test("returns the empty page when every provider is empty", async () => {
+    process.env.TREG_API_KEY = "test-token";
+    const fetchMock = vi.fn().mockResolvedValue(okResponse({ posts: [] }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const result = await fetchTregLinkedInProfilePosts(makeMockCtx(), {
+      profileUrn: "asad-malik",
+      maxPosts: 20,
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(result.posts).toHaveLength(0);
+  });
+
+  test("preserves an empty first page when a fallback returns HTTP 400", async () => {
+    process.env.TREG_API_KEY = "test-token";
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(okResponse({ posts: [] }))
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 400,
+        headers: new Headers(),
+        text: vi.fn().mockResolvedValue(JSON.stringify({ message: "bad url" })),
+      });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const result = await fetchTregLinkedInProfilePosts(makeMockCtx(), {
+      profileUrn: "asad-malik",
+      maxPosts: 20,
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result.posts).toHaveLength(0);
+  });
+
+  test("still tries the url-only provider for vanity handles starting with acoa", async () => {
+    process.env.TREG_API_KEY = "test-token";
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(okResponse({ posts: [] }))
+      .mockResolvedValueOnce(okResponse(onePost));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const result = await fetchTregLinkedInProfilePosts(makeMockCtx(), {
+      profileUrn: "acoach",
+      maxPosts: 20,
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[1][0])).toContain(
+      "treg.linkedin.user.posts"
+    );
+    expect(result.posts).toHaveLength(1);
+  });
+});

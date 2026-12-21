@@ -33,6 +33,7 @@ import {
 import { sanitizeProspectEvidencePostsForWorkflow } from "../lib/workflowSafeProspect";
 import { resolveWorkspaceUseCaseKey } from "../../shared/lib/workspaceUseCases";
 import { getCurrentUTCTimestamp } from "../../shared/lib/utils/time/timeUtils";
+import { getProviderForPlatform } from "../lib/backgroundWorkGuards";
 import {
   qualificationAuditItemResultValidator,
   qualificationAuditOutcomeValidator,
@@ -308,8 +309,7 @@ async function refetchProspectEvidence(
       success: false,
       failure: {
         stage: "evidence_fetch",
-        provider:
-          args.prospect.platform === "twitter" ? "socialapi" : "linkdapi",
+        provider: getProviderForPlatform(args.prospect.platform),
         code: "missing_provider_identity",
         message: "Missing provider profile identity",
         failedAt,
@@ -353,8 +353,7 @@ async function refetchProspectEvidence(
         success: false,
         failure: {
           stage: "evidence_fetch",
-          provider:
-            args.prospect.platform === "twitter" ? "socialapi" : "linkdapi",
+          provider: getProviderForPlatform(args.prospect.platform),
           code: "provider_search_failed",
           message: result.error ?? "Provider search failed",
           failedAt,
@@ -374,8 +373,7 @@ async function refetchProspectEvidence(
       success: false,
       failure: {
         stage: "evidence_fetch",
-        provider:
-          args.prospect.platform === "twitter" ? "socialapi" : "linkdapi",
+        provider: getProviderForPlatform(args.prospect.platform),
         code: "provider_search_threw",
         message:
           error instanceof Error ? error.message : "Provider search failed",

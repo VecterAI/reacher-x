@@ -2846,6 +2846,7 @@ export const autoPlanFailureCodeValidator = v.union(
 export const providerNameValidator = v.union(
   v.literal("socialapi"),
   v.literal("linkdapi"),
+  v.literal("treg"),
   v.literal("exa")
 );
 
