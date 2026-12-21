@@ -441,13 +441,14 @@ export async function requestTregWithFallback<T>(
     } catch (error) {
       lastError = error;
       if (!shouldFailoverTregError(error)) {
-        // A provider that does not know this input does not undo the valid
-        // empty result an earlier provider already returned.
-        if (
-          lastEmptyResult &&
+        // Keep a valid empty page when a fallback only fails on this profile
+        // (400/404/422), while still surfacing account errors (401/402/403).
+        const isProfileScopedError =
           error instanceof TregRequestError &&
-          error.status === 404
-        ) {
+          (error.status === 400 ||
+            error.status === 404 ||
+            error.status === 422);
+        if (lastEmptyResult && isProfileScopedError) {
           return lastEmptyResult;
         }
         throw error;
