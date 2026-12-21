@@ -1,5 +1,6 @@
 import { isLinkedInCdnImageUrl } from "../../../shared/lib/linkedin/media";
 import { getLinkedInActivityTimestamp } from "../../../shared/lib/linkedin/post";
+import { longestText } from "../../../shared/lib/utils/text/longestText";
 import { extractLinkedInUsername } from "../../../shared/lib/utils/url/socialProfiles";
 import { getCurrentUTCTimestamp } from "../../../shared/lib/utils/time/timeUtils";
 import type {
@@ -911,11 +912,8 @@ export function normalizeTregUserProfile(raw: unknown): {
         root.image,
         root.profilePic
       ) ?? "",
-    summary:
-      asString(root.description) ??
-      asString(root.about) ??
-      asString(root.summary) ??
-      "",
+    // `description` can be a short tagline while `about` has the full bio.
+    summary: longestText(root.description, root.about, root.summary) ?? "",
     // Brightdata calls the headline `position` and fetchinio calls it `title`,
     // which is the job title elsewhere.
     headline:
