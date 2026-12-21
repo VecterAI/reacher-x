@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { ActionCtx } from "../../_generated/server";
 import { ProviderCircuitOpenError } from "../../lib/providerReliability";
+import { getContactLookupErrorMessage } from "./getProfile";
+import { LinkdApiRequestError } from "./linkdapiClient";
 import {
   hasConfiguredLinkedInDataProvider,
   isTregLinkedInProvider,
@@ -721,5 +723,20 @@ describe("requestTregWithFallback behavior", () => {
     ).rejects.toMatchObject({ status: 402 });
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("getContactLookupErrorMessage", () => {
+  test("maps LinkdApiRequestError statuses to user-facing messages", () => {
+    expect(
+      getContactLookupErrorMessage(
+        new LinkdApiRequestError({ message: "Unauthorized", status: 401 })
+      )
+    ).toBe("Contact lookup is paused on our side. Please contact support.");
+    expect(
+      getContactLookupErrorMessage(
+        new LinkdApiRequestError({ message: "Rate limited", status: 429 })
+      )
+    ).toBe("Contact lookup is busy right now. Try again in a few minutes.");
   });
 });

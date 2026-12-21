@@ -7,7 +7,7 @@ import { internalAction } from "../../lib/functionBuilders";
 import { v } from "convex/values";
 import { logger } from "../../../shared/lib/logger";
 import { extractLinkedInUsername } from "../../../shared/lib/utils/url/socialProfiles";
-import { requestLinkdApiData } from "./linkdapiClient";
+import { LinkdApiRequestError, requestLinkdApiData } from "./linkdapiClient";
 import { ProviderCircuitOpenError } from "../../lib/providerReliability";
 import { isTregLinkedInProvider } from "./providerConfig";
 import { TregRequestError } from "./tregClient";
@@ -190,7 +190,10 @@ export const getProfile = internalAction({
 
 /** Says in plain words why a contact lookup failed, for the profile panel. */
 export function getContactLookupErrorMessage(error: unknown): string {
-  const status = error instanceof TregRequestError ? error.status : undefined;
+  const status =
+    error instanceof TregRequestError || error instanceof LinkdApiRequestError
+      ? error.status
+      : undefined;
   if (error instanceof ProviderCircuitOpenError || status === 429) {
     return "Contact lookup is busy right now. Try again in a few minutes.";
   }
