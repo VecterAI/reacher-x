@@ -425,17 +425,39 @@ export const qualificationWorkflow = workflow.define({
       ? prospect.discoveryContext.matchedQueries
       : [];
 
-    // Jev pre-filter shadow measurement: logs what the decision model would
-    // have done before paid qualification. Off by default; never gates
-    // qualification (the action never throws).
+    // Jev pre-filter: off by default. In shadow mode it only records what it
+    // would decide. In enforce mode it disqualifies high-confidence hard fails
+    // before the paid qualification step runs (setup previews stay unchecked).
+    const targetingSpec =
+      workspace.targetingSpec ??
+      buildLegacyWorkspaceTargetingSpec({
+        description: workspace.description,
+        profiles: workspace.icps ?? [],
+      });
     const prefilterMode = await step.runQuery(
       internal.jevPrefilterStore.getJevPrefilterModeInternal,
       {}
     );
-    if (prefilterMode === "shadow") {
+    if (prefilterMode === "shadow" || prefilterMode === "enforce") {
       // Platform-level step rejections must never block paid qualification.
+      let prefilterResult:
+        | {
+            ok: boolean;
+            skipped?: boolean;
+            decision?: "would_kill" | "would_pass" | "skipped";
+            reasonCodes?: string[];
+            reasons?: Array<{
+              kind: "exclusion_match" | "required_miss" | "likely_bot";
+              criterionId?: string;
+              probability: number;
+            }>;
+            model?: string;
+            botProbability?: number;
+            candidateCount?: number;
+          }
+        | undefined;
       try {
-        await step.runAction(
+        prefilterResult = await step.runAction(
           internal.jevPrefilterShadow.runJevPrefilterShadowInternal,
           {
             workspaceId: args.workspaceId,
@@ -445,10 +467,118 @@ export const qualificationWorkflow = workflow.define({
         );
       } catch (error) {
         console.warn(
-          `[JevPrefilter] Shadow step failed for prospect ${args.prospectId}: ${
+          `[JevPrefilter] ${prefilterMode} step failed for prospect ${args.prospectId}: ${
             error instanceof Error ? error.message : String(error)
           }`
         );
+      }
+
+      const reasonCodes = prefilterResult?.reasonCodes ?? [];
+      if (
+        prefilterMode === "enforce" &&
+        prospect.origin !== "setup_preview" &&
+        prefilterResult?.ok &&
+        prefilterResult.decision === "would_kill" &&
+        reasonCodes.length > 0
+      ) {
+        const now = getCurrentUTCTimestamp();
+        const reasonsByCriterionId = new Map(
+          (prefilterResult.reasons ?? []).flatMap((reason) =>
+            reason.criterionId ? [[reason.criterionId, reason] as const] : []
+          )
+        );
+        const criterionResults = targetingSpec.criteria.map((criterion) => {
+          const hit = reasonsByCriterionId.get(criterion.id);
+          if (!hit) {
+            return {
+              criterionId: criterion.id,
+              verdict: "unknown" as const,
+              confidence: 0,
+              rationale: "",
+              sourceIds: [],
+            };
+          }
+          return {
+            criterionId: criterion.id,
+            verdict:
+              hit.kind === "exclusion_match"
+                ? ("matched" as const)
+                : ("not_matched" as const),
+            confidence: hit.probability,
+            rationale: `Pre-filtered before full evaluation (${hit.kind === "exclusion_match" ? "exclusion" : "required"}:${criterion.id}@${hit.probability.toFixed(2)})`,
+            sourceIds: [],
+          };
+        });
+        const isLikelyBot = (prefilterResult.reasons ?? []).some(
+          (reason) => reason.kind === "likely_bot"
+        );
+        const reasoning = `Filtered out early because this profile clearly did not meet the requirements or matched an exclusion (${reasonCodes.join(", ")}).`;
+
+        const prefilterUpdate = await step.runMutation(
+          internal.prospects.updateProspectQualification,
+          {
+            prospectId: args.prospectId,
+            expectedTargetingFingerprint:
+              getLearningTargetingFingerprint(workspace),
+            qualificationStatus: "disqualified",
+            qualificationReasoning: reasoning,
+            qualificationScore: 0,
+            qualificationScoreBreakdown: {
+              profileFit: 0,
+              signalQuality: 0,
+              intentStrength: 0,
+              recency: 0,
+              total: 0,
+            },
+            qualificationCriteriaVersion: 1,
+            qualificationCriterionResults: criterionResults,
+            qualifiedAt: now,
+            qualificationKeywords: discoveryQueries,
+            qualificationSources: [],
+            qualificationVerification: {
+              version: 1,
+              status: "failed",
+              validatedAt: now,
+              candidateSourceCount: prefilterResult.candidateCount ?? 0,
+              supportedSourceCount: 0,
+              discoveryQueries,
+            },
+            authenticity: {
+              isLikelyBot,
+              ...(isLikelyBot
+                ? {
+                    flags: [
+                      `prefilter:bot@${(prefilterResult.botProbability ?? 0).toFixed(2)}`,
+                    ],
+                  }
+                : {}),
+            },
+          }
+        );
+
+        if (!prefilterUpdate.skipped) {
+          await step.runMutation(internal.outreach.logActivity, {
+            prospectId: args.prospectId,
+            workspaceId: args.workspaceId,
+            type: "qualified",
+            title: "Not a match · Filtered early",
+            description: `Did not pass initial screening (${reasonCodes.join(", ")}).`,
+          });
+        }
+
+        await step.runMutation(
+          internal.prospects.clearQualificationWorkflowIdIfMatchesInternal,
+          {
+            prospectId: args.prospectId,
+            workflowId: String(step.workflowId),
+          }
+        );
+        return {
+          success: true,
+          qualified: false,
+          score: 0,
+          skipped: prefilterUpdate.skipped ?? false,
+        };
       }
     }
 
@@ -477,12 +607,6 @@ export const qualificationWorkflow = workflow.define({
           .slice(0, 5),
       }
     );
-    const targetingSpec =
-      workspace.targetingSpec ??
-      buildLegacyWorkspaceTargetingSpec({
-        description: workspace.description,
-        profiles: workspace.icps ?? [],
-      });
 
     // Re-check the gate right before the paid LLM evaluation: queued
     // workflows that started while the workspace was active must stop here

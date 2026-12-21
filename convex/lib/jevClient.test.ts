@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { callJevDecisions, JevClientError } from "./jevClient";
+import { callJevDecisions, getJevModel, JevClientError } from "./jevClient";
 
 const previousApiKey = process.env.OPENROUTER_API_KEY;
 
 const validPayload = {
   id: "resp-1",
-  model: "typesafe/jev-1.13",
+  model: "typesafe/jev-1.16",
   provider: "typesafe",
   answers: {
     q1: { type: "choice", choice: "matched", confidence: 0.9 },
@@ -74,5 +74,26 @@ describe("callJevDecisions transport retries", () => {
       })
     ).rejects.toThrow(JevClientError);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test("calls OpenRouter v1 decisions endpoint with typesafe/jev-1.16 by default", async () => {
+    process.env.OPENROUTER_API_KEY = "test-key";
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(validPayload));
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect(getJevModel()).toBe("typesafe/jev-1.16");
+    await callJevDecisions({
+      state: { ok: true },
+      questions: { q1: { type: "choice", instructions: "x", criteria: {} } },
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://openrouter.ai/api/v1/decisions",
+      expect.objectContaining({
+        method: "POST",
+      })
+    );
+    const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+    expect(body.model).toBe("typesafe/jev-1.16");
   });
 });

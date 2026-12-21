@@ -3,8 +3,15 @@ import type { JevAnswer } from "./jevClient";
 import type { WorkspaceTargetingSpec } from "./targetingSpecCore";
 import {
   evaluateJevHardFailSignals,
+  isJevPrefilterCriterionEligible,
+  isTenureOrExperienceCriterion,
   JEV_PREFILTER_HARD_FAIL_CONFIDENCE,
 } from "./jevPrefilterCore";
+import {
+  buildJevQualificationQuestions,
+  hasSubstantiveProfileData,
+} from "./jevEvalCore";
+import { resolveJevPrefilterMode } from "../jevPrefilterStore";
 
 const spec: WorkspaceTargetingSpec = {
   version: 1,
@@ -152,5 +159,134 @@ describe("evaluateJevHardFailSignals", () => {
     expect(decision.decision).toBe("would_pass");
     expect(decision.reasons).toEqual([]);
     expect(decision.botProbability).toBe(0);
+  });
+
+  test("skips activity-only criteria when no posts are available", () => {
+    const decision = evaluateJevHardFailSignals({
+      targetingSpec: spec,
+      hasPosts: false,
+      answers: {
+        criterion_competitor_fit: choice("not_matched", { confidence: 0.99 }),
+        likely_bot: noul(0.05),
+      },
+    });
+    expect(decision.decision).toBe("would_pass");
+    expect(decision.reasons).toEqual([]);
+
+    const profileQuestions = buildJevQualificationQuestions({
+      targetingSpec: spec,
+      candidates: [],
+      includeActivityCriteria: false,
+    });
+    expect(profileQuestions.criterion_target_role).toBeDefined();
+    expect(profileQuestions.criterion_competitor_employee).toBeDefined();
+    expect(profileQuestions.criterion_competitor_fit).toBeUndefined();
+    expect(profileQuestions.likely_bot).toBeDefined();
+  });
+
+  test("never kills on tenure or years-of-experience criteria", () => {
+    const experienceSpec: WorkspaceTargetingSpec = {
+      ...spec,
+      criteria: [
+        {
+          id: "years_exp",
+          label: "Experience",
+          description: "At least 5 years of experience in backend engineering.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["5 years"],
+        },
+        {
+          id: "russian_lang",
+          label: "Russian language",
+          description: "Russian-speaking candidate required.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["russian"],
+        },
+        {
+          id: "five_year_min",
+          label: "5-year minimum",
+          description:
+            "Must have worked in engineering for at least five years.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["five years"],
+        },
+        {
+          id: "b2b_exp",
+          label: "B2B background",
+          description: "B2B experience is required.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["b2b"],
+        },
+      ],
+    };
+    expect(isTenureOrExperienceCriterion(experienceSpec.criteria[0])).toBe(
+      true
+    );
+    expect(isTenureOrExperienceCriterion(experienceSpec.criteria[2])).toBe(
+      true
+    );
+    expect(isTenureOrExperienceCriterion(experienceSpec.criteria[3])).toBe(
+      false
+    );
+    expect(
+      isJevPrefilterCriterionEligible(experienceSpec.criteria[0], true)
+    ).toBe(false);
+    expect(
+      isJevPrefilterCriterionEligible(experienceSpec.criteria[2], true)
+    ).toBe(false);
+    expect(
+      isJevPrefilterCriterionEligible(experienceSpec.criteria[1], false)
+    ).toBe(true);
+    expect(
+      isJevPrefilterCriterionEligible(experienceSpec.criteria[3], false)
+    ).toBe(true);
+
+    const decision = evaluateJevHardFailSignals({
+      targetingSpec: experienceSpec,
+      hasPosts: false,
+      answers: {
+        criterion_years_exp: choice("not_matched", { confidence: 0.99 }),
+        criterion_five_year_min: choice("not_matched", { confidence: 0.99 }),
+        likely_bot: noul(0.02),
+      },
+    });
+    expect(decision.decision).toBe("would_pass");
+    expect(decision.reasons).toEqual([]);
+  });
+
+  test("detects substantive profile data for profile-only pre-filtering", () => {
+    expect(hasSubstantiveProfileData({ id: "123", name: "Alice" })).toBe(false);
+    expect(
+      hasSubstantiveProfileData({
+        id: "123",
+        headline: "Senior Growth Product Manager",
+      })
+    ).toBe(true);
+    expect(
+      hasSubstantiveProfileData({
+        id: "123",
+        geo: { full: "Warsaw, Poland" },
+      })
+    ).toBe(true);
+  });
+
+  test("resolves off, shadow, and enforce modes safely", () => {
+    expect(resolveJevPrefilterMode(undefined)).toBe("off");
+    expect(resolveJevPrefilterMode("off")).toBe("off");
+    expect(resolveJevPrefilterMode("shadow")).toBe("shadow");
+    expect(resolveJevPrefilterMode(" enforce ")).toBe("enforce");
+    expect(resolveJevPrefilterMode("unknown")).toBe("off");
   });
 });
