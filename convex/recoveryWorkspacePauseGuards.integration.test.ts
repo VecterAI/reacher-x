@@ -258,6 +258,11 @@ describe("recovery work respects workspace pause status", () => {
     await t.run((ctx) =>
       ctx.db.patch(seeded.workspaceId, { prospectingWorkflowStatus: "running" })
     );
+    // Same call a manual resume makes: it puts the prospect back in the queue.
+    await t.mutation(
+      internal.prospects.resetQualificationFailureForWorkspaceInternal,
+      { workspaceId: seeded.workspaceId }
+    );
 
     const runningRecovery = await t.action(
       internal.workflows.qualificationRecovery
