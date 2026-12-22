@@ -21,6 +21,10 @@ import {
   getNamespaceKindForQueryCandidate,
 } from "./memoryHelpers";
 import { logger } from "../../shared/lib/logger";
+import {
+  getWorkspaceUseCase,
+  type WorkspaceUseCaseKey,
+} from "../../shared/lib/workspaceUseCases";
 
 // ============================================================================
 // Types
@@ -187,13 +191,16 @@ export async function indexEvidencePosts(
 export async function indexPainPoints(
   ctx: ActionCtx,
   prospectId: string,
-  painPoints: PainPointForRag[]
+  painPoints: PainPointForRag[],
+  useCaseKey?: WorkspaceUseCaseKey
 ): Promise<{ indexed: number }> {
   if (painPoints.length === 0) {
     return { indexed: 0 };
   }
 
   const namespace = getProspectNamespace(prospectId);
+  const { signalColumnLabel, fitColumnLabel } =
+    getWorkspaceUseCase(useCaseKey).profileSignals;
   let indexed = 0;
 
   for (const pp of painPoints) {
@@ -201,10 +208,10 @@ export async function indexPainPoints(
       continue;
     }
 
-    // Create a combined text with pain + solution for better context
-    let text = `Pain point: ${pp.pain}`;
+    // Create a combined text with signal + fit note for better context
+    let text = `${signalColumnLabel}: ${pp.pain}`;
     if (pp.solution) {
-      text += `\nHow we help: ${pp.solution}`;
+      text += `\n${fitColumnLabel}: ${pp.solution}`;
     }
 
     try {

@@ -9,6 +9,10 @@ import * as React from "react";
 import { cn } from "@/shared/lib/utils";
 import { useExpandableClamp } from "@/shared/hooks/useExpandableClamp";
 import { Button } from "@/shared/ui/components/Button";
+import {
+  DEFAULT_WORKSPACE_USE_CASE_KEY,
+  getWorkspaceUseCase,
+} from "@/shared/lib/workspaceUseCases";
 
 export interface PainPoint {
   pain: string;
@@ -17,15 +21,22 @@ export interface PainPoint {
 }
 
 export interface PainSolutionGridProps {
-  /** List of pain points with solutions */
+  /** List of extracted profile signals and fit notes */
   painPoints: PainPoint[];
-  /** Handler when a pain point is clicked (opens evidence panel) */
+  /** Label for the left column (defaults to customer prospecting label) */
+  signalLabel?: string;
+  /** Label for the right column (defaults to customer prospecting label) */
+  fitLabel?: string;
+  /** Handler when a signal row is clicked (opens evidence panel) */
   onPainClick?: (painPoint: PainPoint, index: number) => void;
   /** Additional className */
   className?: string;
 }
 
 const DEFAULT_VISIBLE_COUNT = 2;
+const DEFAULT_PROFILE_SIGNALS = getWorkspaceUseCase(
+  DEFAULT_WORKSPACE_USE_CASE_KEY
+).profileSignals;
 
 function ExpandableClampText({
   text,
@@ -78,6 +89,8 @@ function ExpandableClampText({
 
 export function PainSolutionGrid({
   painPoints,
+  signalLabel = DEFAULT_PROFILE_SIGNALS.signalColumnLabel,
+  fitLabel = DEFAULT_PROFILE_SIGNALS.fitColumnLabel,
   onPainClick,
   className,
 }: PainSolutionGridProps) {
@@ -112,21 +125,21 @@ export function PainSolutionGrid({
     <div className={cn("space-y-3", className)}>
       {/* Header */}
       <div className="grid grid-cols-2 gap-4 text-sm font-medium">
-        {/* What they need header with orange bar */}
-        <div className="relative pl-3">
+        {/* Signal header with orange bar */}
+        <div className="relative min-w-0 pl-3">
           <span
             className="absolute top-0 left-0 h-full w-1 bg-orange-500"
             aria-hidden="true"
           />
-          What they need
+          {signalLabel}
         </div>
-        {/* Solutions header with lime bar */}
-        <div className="relative pl-3">
+        {/* Fit header with lime bar */}
+        <div className="relative min-w-0 pl-3">
           <span
             className="absolute top-0 left-0 h-full w-1 bg-lime-500"
             aria-hidden="true"
           />
-          How you can help
+          {fitLabel}
         </div>
       </div>
 
@@ -144,8 +157,8 @@ export function PainSolutionGrid({
               key={`${item.pain}-${item.solution ?? "no-solution"}`}
               className="grid grid-cols-2 gap-4"
             >
-              {/* Pain point (clickable) with orange bar */}
-              <div className="relative pl-3">
+              {/* Signal (clickable) with orange bar */}
+              <div className="relative min-w-0 pl-3">
                 <span
                   className="absolute top-0 left-0 h-full w-1 bg-orange-300 dark:bg-orange-700"
                   aria-hidden="true"
@@ -169,8 +182,8 @@ export function PainSolutionGrid({
                 />
               </div>
 
-              {/* Solution with lime bar */}
-              <div className="relative pl-3">
+              {/* Fit note with lime bar */}
+              <div className="relative min-w-0 pl-3">
                 {item.solution && (
                   <span
                     className="absolute top-0 left-0 h-full w-1 bg-lime-300 dark:bg-lime-700"

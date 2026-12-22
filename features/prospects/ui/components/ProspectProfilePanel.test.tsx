@@ -55,11 +55,17 @@ const toggle = () =>
     /^Show (more|less)$/.test(button.textContent ?? "")
   );
 
-const render = (prospect: Partial<ProspectProfileData> = {}) =>
+const render = (
+  prospect: Partial<ProspectProfileData> = {},
+  preview?: {
+    useCaseKey?: "customer_prospecting" | "recruiting" | "investor_outreach";
+  }
+) =>
   act(async () =>
     root.render(
       <ProspectProfilePanel
         mode="ui_preview"
+        preview={preview}
         disableMobileDrawer
         prospect={{ id: "demo-1", briefIntro: bio, ...prospect }}
       />
@@ -119,3 +125,30 @@ test("the next prospect starts with a closed bio", async () => {
   expect(intro().className).toContain("line-clamp-3");
   expect(toggle()?.textContent).toBe("Show more");
 });
+
+const sampleSignals = [
+  {
+    pain: "Scaled paid acquisition across Meta and Google",
+    solution: "Matches the open growth lead role",
+    evidencePosts: [],
+  },
+];
+
+test.each([
+  [undefined, "What they need", "How you can help"],
+  ["customer_prospecting" as const, "What they need", "How you can help"],
+  ["recruiting" as const, "Experience & skills", "Why they fit"],
+  ["investor_outreach" as const, "Investment focus", "Why you fit"],
+])(
+  "renders adaptive profile signal column labels for %s",
+  async (useCaseKey, expectedSignalLabel, expectedFitLabel) => {
+    fullHeight = CLAMPED_HEIGHT;
+    await render(
+      { painPoints: sampleSignals },
+      useCaseKey ? { useCaseKey } : undefined
+    );
+
+    expect(host.textContent).toContain(expectedSignalLabel);
+    expect(host.textContent).toContain(expectedFitLabel);
+  }
+);

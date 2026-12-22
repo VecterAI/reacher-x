@@ -31,6 +31,11 @@ import {
 } from "./workflowSafeProspect";
 import { discoverPublicContactInfo } from "./contactDiscoveryCore";
 import { hydrateTwitterProfileLinkMetadata } from "./twitterProfileLinkResolver";
+import {
+  getWorkspaceUseCase,
+  type WorkspaceUseCaseDefinition,
+  type WorkspaceUseCaseKey,
+} from "../../shared/lib/workspaceUseCases";
 
 const enrichmentLogger = logger.withScope("EnrichmentCore");
 
@@ -152,112 +157,171 @@ export function deduplicateEvidencePosts(
 // Unified Enrichment Schema
 // ============================================================================
 
-const unifiedEnrichmentSchema = z.object({
-  // Type detection
-  prospectType: z
-    .enum(["individual", "organization"])
-    .describe(
-      "Whether this is an individual person or an organization/company account"
-    ),
+export function buildUnifiedEnrichmentSchema(
+  useCase: WorkspaceUseCaseDefinition
+) {
+  const {
+    signalColumnLabel,
+    fitColumnLabel,
+    signalPromptFocus,
+    fitPromptFocus,
+  } = useCase.profileSignals;
 
-  // Title generation
-  title: z
-    .string()
-    .describe(
-      "A short professional title for this person/org (max 5 words, e.g., 'Solo SaaS Founder', 'AI Startup')"
-    ),
+  return z.object({
+    // Type detection
+    prospectType: z
+      .enum(["individual", "organization"])
+      .describe(
+        "Whether this is an individual person or an organization/company account"
+      ),
 
-  // Company extraction (for individuals)
-  company: z
-    .string()
-    .optional()
-    .describe(
-      "Company name/affiliation if this is an individual. Leave empty for organizations."
-    ),
+    // Title generation
+    title: z
+      .string()
+      .describe(
+        "A short professional title for this person/org (max 5 words, e.g., 'Solo SaaS Founder', 'AI Startup')"
+      ),
 
-  // Website extraction from bio
-  websiteUrl: z
-    .string()
-    .optional()
-    .describe(
-      "Website URL found in bio (not social media links). Leave empty if none."
-    ),
-
-  // Pain points with solution matching
-  painPoints: z
-    .array(
-      z.object({
-        pain: z
-          .string()
-          .describe("A specific pain point or challenge mentioned"),
-        postIds: z
-          .array(z.string())
-          .describe("IDs of posts where this pain was mentioned"),
-        solution: z
-          .string()
-          .optional()
-          .describe(
-            "If this matches one of the user's ICP pain points, how their offering addresses it. Otherwise leave empty."
-          ),
-      })
-    )
-    .describe(
-      "Pain points extracted from posts, matched against user's ICP pain points"
-    ),
-
-  // Finance extraction
-  finance: z.object({
-    found: z
-      .boolean()
-      .describe("Whether any finance/revenue information was found"),
-    displayValue: z
+    // Company extraction (for individuals)
+    company: z
       .string()
       .optional()
       .describe(
-        "Formatted display value (e.g., '$9K-$14K MRR', '$1.2M ARR', 'Raised $5M Series A')"
+        "Company name/affiliation if this is an individual. Leave empty for organizations."
       ),
-    type: z
+
+    // Website extraction from bio
+    websiteUrl: z
       .string()
       .optional()
-      .describe("Type: 'mrr', 'arr', 'revenue', 'profit', 'funding'"),
-    amount: z.number().optional().describe("Numeric amount if parseable"),
-    currency: z
-      .string()
-      .optional()
-      .describe("Currency code if detected (USD, EUR, etc)"),
-    postIds: z
-      .array(z.string())
-      .optional()
-      .describe("IDs of posts that mention this"),
-  }),
-});
+      .describe(
+        "Website URL found in bio (not social media links). Leave empty if none."
+      ),
+
+    // Profile signals paired with fit notes (stored in legacy painPoints field)
+    painPoints: z
+      .array(
+        z.object({
+          pain: z
+            .string()
+            .describe(`${signalColumnLabel}: ${signalPromptFocus}`),
+          postIds: z
+            .array(z.string())
+            .describe(
+              "IDs of posts from POSTS that support this point. Leave empty if drawn only from the profile bio or summary."
+            ),
+          solution: z
+            .string()
+            .optional()
+            .describe(
+              `${fitColumnLabel}: ${fitPromptFocus}. Leave empty if there is no clear connection.`
+            ),
+        })
+      )
+      .max(5)
+      .describe(
+        `Up to 5 evidence-backed items mapping ${signalColumnLabel} to ${fitColumnLabel}. Return an empty array if nothing concrete applies.`
+      ),
+
+    // Finance extraction
+    finance: z.object({
+      found: z
+        .boolean()
+        .describe("Whether any finance/revenue information was found"),
+      displayValue: z
+        .string()
+        .optional()
+        .describe(
+          "Formatted display value (e.g., '$9K-$14K MRR', '$1.2M ARR', 'Raised $5M Series A')"
+        ),
+      type: z
+        .string()
+        .optional()
+        .describe("Type: 'mrr', 'arr', 'revenue', 'profit', 'funding'"),
+      amount: z.number().optional().describe("Numeric amount if parseable"),
+      currency: z
+        .string()
+        .optional()
+        .describe("Currency code if detected (USD, EUR, etc)"),
+      postIds: z
+        .array(z.string())
+        .optional()
+        .describe("IDs of posts that mention this"),
+    }),
+  });
+}
 
 // ============================================================================
 // Unified Enrichment Prompt
 // ============================================================================
 
-const UNIFIED_ENRICHMENT_PROMPT = `${USER_FACING_LANGUAGE_RULES}
+export function buildUnifiedEnrichmentPrompt(
+  useCase: WorkspaceUseCaseDefinition
+): string {
+  const {
+    signalColumnLabel,
+    fitColumnLabel,
+    signalPromptFocus,
+    fitPromptFocus,
+  } = useCase.profileSignals;
+  const nonSalesRule =
+    useCase.key !== "customer_prospecting"
+      ? `\n- This workspace is for ${useCase.displayName}, not selling a product. Never invent fake product pitches, fake sales objections, or unrelated needs.`
+      : "";
 
-You are an expert at analyzing social media profiles and extracting business intelligence.
+  return `${USER_FACING_LANGUAGE_RULES}
+
+You are an expert at analyzing social media profiles for ${useCase.displayName}.
+Evaluate each ${useCase.entitySingular.toLowerCase()} through this lens: ${useCase.promptContext.qualificationLens}.
+The user's goal is to ${useCase.promptContext.outreachGoal}.
 
 Your task is to analyze the profile data and posts to extract:
 1. **Prospect Type**: Is this an individual person or an organization/company?
 2. **Title**: A short professional title (max 5 words)
 3. **Company**: Company affiliation (for individuals only)
 4. **Website**: Website URL from bio (not social media links)
-5. **Pain Points**: Specific challenges or problems mentioned, with solutions if they match the user's ICP
+5. **${signalColumnLabel} / ${fitColumnLabel}** (returned in \`painPoints\`):
+   - \`pain\` (${signalColumnLabel}): ${signalPromptFocus}
+   - \`solution\` (${fitColumnLabel}): ${fitPromptFocus}
 6. **Finance**: Any MRR, ARR, revenue, profit, or funding mentions
 
-PAIN POINT MATCHING RULES:
-- Extract pain points from the posts
-- For each pain, check if it matches any of the provided ICP pain points
-- If there's a match, provide a brief solution statement (how the user's product addresses it)
-- If no match, leave solution empty
+SIGNAL & FIT RULES:
+- Only include concrete, evidence-backed points drawn from the profile or posts (max 5 items).
+- Return an empty array \`[]\` if nothing meaningful is present.${nonSalesRule}
+- For each point, include \`postIds\` strictly using IDs from POSTS (or \`[]\` if drawn only from the profile bio or summary).
+- Leave \`solution\` empty when there is no clear connection to the user's goal or target profiles.
 
 FINANCE EXTRACTION RULES:
 - Only extract if explicitly mentioned (don't guess)
 - Format nicely: "$9K MRR", "$1.2M ARR", "Raised $5M Series A"
 - Include the post IDs where it was mentioned`;
+}
+
+function formatTargetProfilesContext(
+  useCase: WorkspaceUseCaseDefinition,
+  icps: ICP[]
+): string {
+  if (icps.length === 0) {
+    return "";
+  }
+
+  const criteriaLabel =
+    useCase.key === "customer_prospecting"
+      ? "Needs / pain points"
+      : "Key criteria / signals";
+  const formatted = icps.map((icp) => {
+    const lines = [`- ${icp.title}`];
+    if (icp.description.trim()) {
+      lines.push(`  Description: ${icp.description.trim()}`);
+    }
+    if (icp.painPoints.length > 0) {
+      lines.push(`  ${criteriaLabel}: ${icp.painPoints.join("; ")}`);
+    }
+    return lines.join("\n");
+  });
+
+  return `\nTARGET PROFILES (${useCase.profileLabelPlural}):\n${formatted.join("\n")}`;
+}
 
 // ============================================================================
 // Main Unified Extraction Function
@@ -265,14 +329,16 @@ FINANCE EXTRACTION RULES:
 
 /**
  * Single unified LLM call to extract all enrichment data.
- * Combines type detection, title generation, pain points, and finance extraction.
+ * Combines type detection, title generation, profile signals/fit, and finance extraction.
  */
 async function extractAllEnrichmentData(params: {
   platform: "twitter" | "linkedin";
   profileData: Record<string, unknown>;
   evidencePosts: EvidencePost[];
-  icpPainPoints: string[];
+  icps: ICP[];
   workspaceName: string;
+  useCaseKey?: WorkspaceUseCaseKey;
+  workspaceDescription?: string;
   routing?: ModelRouting;
   telemetry?: StructuredGenerationTelemetry;
 }): Promise<{
@@ -294,11 +360,15 @@ async function extractAllEnrichmentData(params: {
     platform,
     profileData,
     evidencePosts,
-    icpPainPoints,
+    icps,
     workspaceName,
+    useCaseKey,
+    workspaceDescription,
     routing = "reasoning",
     telemetry,
   } = params;
+
+  const useCase = getWorkspaceUseCase(useCaseKey);
 
   // Build profile summary for the LLM
   const profileSummary = buildProfileSummary(profileData, platform);
@@ -309,28 +379,28 @@ async function extractAllEnrichmentData(params: {
       ? evidencePosts.map((p) => `[${p.id}]: ${p.text}`).join("\n\n")
       : "No posts available.";
 
-  // Build ICP pain points context
-  const icpContext =
-    icpPainPoints.length > 0
-      ? `\nUSER'S ICP PAIN POINTS (for solution matching):\n${icpPainPoints.map((p) => `- ${p}`).join("\n")}`
-      : "";
+  const workspaceDescriptionSection = workspaceDescription?.trim()
+    ? `\nWORKSPACE GOAL / DESCRIPTION:\n${workspaceDescription.trim()}`
+    : "";
 
-  const prompt = `PROFILE (${platform}):
+  const targetProfilesContext = formatTargetProfilesContext(useCase, icps);
+
+  const prompt = `USE CASE: ${useCase.displayName}
+WORKSPACE: "${workspaceName}"${workspaceDescriptionSection}${targetProfilesContext}
+
+PROFILE (${platform}):
 ${profileSummary}
 
 POSTS:
 ${postsText}
-${icpContext}
-
-User's product/workspace: "${workspaceName}"
 
 Analyze and extract all enrichment data.`;
 
   try {
     const { object } = await robustGenerateObject({
       operation: "unifiedEnrichment",
-      schema: unifiedEnrichmentSchema,
-      system: UNIFIED_ENRICHMENT_PROMPT,
+      schema: buildUnifiedEnrichmentSchema(useCase),
+      system: buildUnifiedEnrichmentPrompt(useCase),
       prompt,
       temperature: 0.3,
       maxRetries: 2,
@@ -411,6 +481,8 @@ export async function enrichTwitterProfile(params: {
   evidencePosts: EvidencePost[];
   icps: ICP[];
   workspaceName: string;
+  useCaseKey?: WorkspaceUseCaseKey;
+  workspaceDescription?: string;
   routing?: ModelRouting;
   telemetry?: StructuredGenerationTelemetry;
 }): Promise<EnrichmentResult> {
@@ -420,15 +492,14 @@ export async function enrichTwitterProfile(params: {
     evidencePosts,
     icps,
     workspaceName,
+    useCaseKey,
+    workspaceDescription,
     routing,
     telemetry,
   } = params;
 
   try {
     const hydratedLinks = await hydrateTwitterProfileLinkMetadata(profile);
-
-    // Collect all ICP pain points
-    const icpPainPoints = icps.flatMap((icp) => icp.painPoints);
 
     // Merge extended bio into profile if available
     const profileWithResolvedLinks = hydratedLinks.profile;
@@ -441,8 +512,10 @@ export async function enrichTwitterProfile(params: {
       platform: "twitter",
       profileData: enrichedProfile,
       evidencePosts,
-      icpPainPoints,
+      icps,
       workspaceName,
+      useCaseKey,
+      workspaceDescription,
       routing,
       telemetry,
     });
@@ -569,6 +642,8 @@ export async function enrichLinkedInProfile(params: {
   evidencePosts: EvidencePost[];
   icps: ICP[];
   workspaceName: string;
+  useCaseKey?: WorkspaceUseCaseKey;
+  workspaceDescription?: string;
   routing?: ModelRouting;
   telemetry?: StructuredGenerationTelemetry;
 }): Promise<EnrichmentResult> {
@@ -579,6 +654,8 @@ export async function enrichLinkedInProfile(params: {
     evidencePosts,
     icps,
     workspaceName,
+    useCaseKey,
+    workspaceDescription,
     routing,
     telemetry,
   } = params;
@@ -621,16 +698,15 @@ export async function enrichLinkedInProfile(params: {
       }
     }
 
-    // Collect all ICP pain points
-    const icpPainPoints = icps.flatMap((icp) => icp.painPoints);
-
     // Single unified LLM call
     const extracted = await extractAllEnrichmentData({
       platform: "linkedin",
       profileData: primaryData,
       evidencePosts,
-      icpPainPoints,
+      icps,
       workspaceName,
+      useCaseKey,
+      workspaceDescription,
       routing,
       telemetry,
     });

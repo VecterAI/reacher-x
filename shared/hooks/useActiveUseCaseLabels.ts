@@ -193,6 +193,7 @@ export function useActiveUseCaseLabels() {
     entityPlural: activeUseCase.entityPlural,
     pageLabels: activeUseCase.pageLabels,
     profileLabelPlural: activeUseCase.profileLabelPlural,
+    profileSignals: activeUseCase.profileSignals,
     routes,
     stageLabels: activeUseCase.stageLabels,
     successLabel: activeUseCase.pageLabels.converts,
