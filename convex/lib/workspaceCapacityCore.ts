@@ -12,12 +12,14 @@ export async function scheduleWorkspaceCapacityReconciliationForUser(
     .collect();
 
   await Promise.all(
-    workspaces.map((workspace) =>
-      ctx.scheduler.runAfter(
-        0,
-        internal.workspaces.reconcileWorkspaceCapacityStateInternal,
-        { workspaceId: workspace._id }
+    workspaces
+      .filter((workspace) => workspace.deletionStartedAt === undefined)
+      .map((workspace) =>
+        ctx.scheduler.runAfter(
+          0,
+          internal.workspaces.reconcileWorkspaceCapacityStateInternal,
+          { workspaceId: workspace._id }
+        )
       )
-    )
   );
 }
