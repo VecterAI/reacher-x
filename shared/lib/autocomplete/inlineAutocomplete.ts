@@ -274,7 +274,10 @@ export function buildInlineAutocompleteReplyContext(args: {
     const labelOverhead =
       parentLabel.length + separator.length + commentLabel.length;
 
-    const maxCommentOnly = Math.max(1, maxChars - commentLabel.length);
+    const maxCommentOnly = maxChars - commentLabel.length;
+    if (maxCommentOnly <= 0) {
+      return null;
+    }
     const spaceLeftAfterPost =
       maxChars - labelOverhead - Math.min(normalizedPost.length, maxChars);
     const commentBudget = Math.min(
@@ -305,14 +308,23 @@ export function buildInlineAutocompleteReplyContext(args: {
 
   if (normalizedReply) {
     const label = args.surfaceLabel?.includes("dm")
-      ? "Message being replied to:"
-      : "Post being replied to:";
-    const formattedReply = truncateInlineContextText(normalizedReply, maxChars);
-    return formattedReply ? `${label}\n${formattedReply}` : null;
+      ? "Message being replied to:\n"
+      : "Post being replied to:\n";
+    const contentBudget = maxChars - label.length;
+    const formattedReply = truncateInlineContextText(
+      normalizedReply,
+      contentBudget
+    );
+    return formattedReply ? `${label}${formattedReply}` : null;
   }
 
-  const formattedPost = truncateInlineContextText(normalizedPost, maxChars);
-  return formattedPost ? `Post being replied to:\n${formattedPost}` : null;
+  const label = "Post being replied to:\n";
+  const contentBudget = maxChars - label.length;
+  const formattedPost = truncateInlineContextText(
+    normalizedPost,
+    contentBudget
+  );
+  return formattedPost ? `${label}${formattedPost}` : null;
 }
 
 export function clampInlineAutocompleteSuggestion(args: {

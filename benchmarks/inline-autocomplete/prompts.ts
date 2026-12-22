@@ -380,6 +380,13 @@ export function finalizeCandidateSuggestion(args: {
       }
       accepted += char;
     }
+    const nextChar = clamped[accepted.length];
+    if (nextChar && !/\s/.test(nextChar)) {
+      const lastBoundary = accepted.search(/\s\S*$/);
+      if (lastBoundary > 0) {
+        accepted = accepted.slice(0, lastBoundary);
+      }
+    }
     clamped = accepted.trimEnd();
     return clamped;
   }

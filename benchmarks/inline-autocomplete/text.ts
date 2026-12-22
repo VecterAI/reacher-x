@@ -74,7 +74,13 @@ function trimSuggestionOverlapWithBeforeCursor(
   const maxOverlap = Math.min(beforeCursor.length, suggestion.length, 80);
 
   for (let overlap = maxOverlap; overlap > 0; overlap -= 1) {
-    if (beforeCursor.slice(-overlap) === suggestion.slice(0, overlap)) {
+    const startIndex = beforeCursor.length - overlap;
+    const startsAtBoundary =
+      startIndex === 0 || !/\w/.test(beforeCursor[startIndex - 1] ?? "");
+    if (
+      startsAtBoundary &&
+      beforeCursor.slice(-overlap) === suggestion.slice(0, overlap)
+    ) {
       return suggestion.slice(overlap);
     }
   }

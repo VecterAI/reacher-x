@@ -116,7 +116,7 @@ async function loadOpenRouterApiKey(cwd: string): Promise<string | undefined> {
   if (process.env.OPENROUTER_API_KEY) {
     return process.env.OPENROUTER_API_KEY;
   }
-  for (const envFile of [".env.local", ".env.benchmark.local", ".env"]) {
+  for (const envFile of [".env.benchmark.local", ".env.local", ".env"]) {
     try {
       const content = await readFile(path.join(cwd, envFile), "utf8");
       const match = /^OPENROUTER_API_KEY=(.+)$/m.exec(content);

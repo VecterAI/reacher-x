@@ -137,4 +137,29 @@ describe("buildInlineAutocompleteReplyContext", () => {
       })
     ).toBe("Post being replied to:\nWarm context beats volume.");
   });
+
+  test("includes label overhead in maxChars and returns null when budget cannot fit label", () => {
+    const replyOnly = buildInlineAutocompleteReplyContext({
+      replyToText: "x".repeat(1200),
+      surfaceLabel: "linkedin_comment_thread",
+      maxChars: 900,
+    });
+    expect(replyOnly).not.toBeNull();
+    expect(replyOnly!.length).toBeLessThanOrEqual(900);
+
+    const parentOnly = buildInlineAutocompleteReplyContext({
+      parentPostText: "y".repeat(1200),
+      maxChars: 900,
+    });
+    expect(parentOnly).not.toBeNull();
+    expect(parentOnly!.length).toBeLessThanOrEqual(900);
+
+    expect(
+      buildInlineAutocompleteReplyContext({
+        parentPostText: "Parent",
+        replyToText: "Reply",
+        maxChars: 20,
+      })
+    ).toBeNull();
+  });
 });

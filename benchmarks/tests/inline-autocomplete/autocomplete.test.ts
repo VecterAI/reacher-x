@@ -149,6 +149,49 @@ test("finalizeCandidateSuggestion honors legacy clamp rules, weighted CJK limits
     maxSuggestionWords: 4,
   });
   assert.equal(legacyBoundary, "1234 678901234567890123");
+
+  const xTightCase = AUTOCOMPLETE_CASES.find(
+    (c) => c.id === "x-reply-tight-budget"
+  )!;
+  const xWordBoundary = finalizeCandidateSuggestion({
+    rawText:
+      "switching to a competitor that actually shows transparent pricing",
+    mode: "context_raw",
+    testCase: xTightCase,
+    maxSuggestionChars: 110,
+    maxSuggestionWords: 16,
+  });
+  assert.ok(xWordBoundary.length > 0);
+  assert.ok(!xWordBoundary.endsWith(" p"));
+  assert.ok(
+    getXPostWeightedLength(
+      `${xTightCase.beforeCursor}${xWordBoundary}${xTightCase.afterCursor ?? ""}`
+    ) <= (xTightCase.maxLength ?? 280)
+  );
+});
+
+test("prefix overlap removal requires a word boundary in beforeCursor", () => {
+  const suggestion = finalizeCandidateSuggestion({
+    rawText: "a quick follow-up",
+    mode: "context_raw",
+    testCase: {
+      ...AUTOCOMPLETE_CASES[0]!,
+      beforeCursor: "send via",
+      afterCursor: "",
+    },
+  });
+  assert.equal(suggestion, " a quick follow-up");
+
+  const repeatedWord = finalizeCandidateSuggestion({
+    rawText: "via email today",
+    mode: "context_raw",
+    testCase: {
+      ...AUTOCOMPLETE_CASES[0]!,
+      beforeCursor: "send via",
+      afterCursor: "",
+    },
+  });
+  assert.equal(repeatedWord, " email today");
 });
 
 test("evaluateDeterministicChecks enforces legacy JSON format, multi-word suffix overlap, meta commentary, and silence", () => {
