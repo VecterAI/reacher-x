@@ -14,6 +14,10 @@ import { SocialProfileLinks, type SocialProfiles } from "../SocialProfileLinks";
 import type { Doc } from "@/convex/_generated/dataModel";
 import type { TwitterUrlEntity } from "@/shared/lib/twitter/profileLinks";
 import type { ProspectContactSource } from "@/shared/lib/utils/contact/contactUtils";
+import {
+  getWorkspaceUseCase,
+  type WorkspaceUseCaseKey,
+} from "@/shared/lib/workspaceUseCases";
 
 export interface OverviewTabProps {
   briefIntro?: string;
@@ -35,6 +39,7 @@ export interface OverviewTabProps {
   location?: string;
   foundViaLabel?: string;
   painPoints?: PainPoint[];
+  useCaseKey?: WorkspaceUseCaseKey;
   socialProfiles?: SocialProfiles;
   onPainClick?: (painPoint: PainPoint) => void;
   onFinanceClick?: () => void;
@@ -61,11 +66,14 @@ export function OverviewTab({
   location,
   foundViaLabel,
   painPoints,
+  useCaseKey,
   socialProfiles,
   onPainClick,
   onFinanceClick,
   onTwitterClick,
 }: OverviewTabProps) {
+  const { profileSignals } = getWorkspaceUseCase(useCaseKey);
+
   return (
     <>
       {briefIntro && <BriefIntro text={briefIntro} urls={bioUrlEntities} />}
@@ -108,6 +116,8 @@ export function OverviewTab({
           <section className="px-4 py-4">
             <PainSolutionGrid
               painPoints={painPoints}
+              signalLabel={profileSignals.signalColumnLabel}
+              fitLabel={profileSignals.fitColumnLabel}
               onPainClick={onPainClick}
             />
           </section>

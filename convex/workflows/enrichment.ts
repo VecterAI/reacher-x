@@ -30,7 +30,13 @@ import { logger } from "../../shared/lib/logger";
 import {
   enrichmentStatusValidator,
   prospectPlatformValidator,
+  workspaceUseCaseKeyValidator,
 } from "../validators";
+import {
+  getWorkspaceUseCase,
+  resolveWorkspaceUseCaseKey,
+  type WorkspaceUseCaseKey,
+} from "../../shared/lib/workspaceUseCases";
 import { getNestedRecord, getStringProperty } from "../lib/typeGuards";
 import { isWorkspaceAutomationActive } from "../lib/workspaceSystem";
 import {
@@ -165,6 +171,8 @@ export const runTwitterEnrichmentCore = internalAction({
     // replay; telemetry degrades gracefully without it.
     workspaceId: v.optional(v.id("workspaces")),
     workspaceName: v.string(),
+    useCaseKey: v.optional(workspaceUseCaseKeyValidator),
+    workspaceDescription: v.optional(v.string()),
     routing: v.optional(
       v.union(
         v.literal("fast"),
@@ -180,6 +188,8 @@ export const runTwitterEnrichmentCore = internalAction({
       evidencePosts: args.evidencePosts,
       icps: args.icps,
       workspaceName: args.workspaceName,
+      useCaseKey: resolveWorkspaceUseCaseKey(args.useCaseKey),
+      workspaceDescription: args.workspaceDescription,
       routing: args.routing,
       telemetry: {
         ctx,
@@ -222,6 +232,8 @@ export const runLinkedInEnrichmentCore = internalAction({
     // replay; telemetry degrades gracefully without it.
     workspaceId: v.optional(v.id("workspaces")),
     workspaceName: v.string(),
+    useCaseKey: v.optional(workspaceUseCaseKeyValidator),
+    workspaceDescription: v.optional(v.string()),
     routing: v.optional(
       v.union(
         v.literal("fast"),
@@ -238,6 +250,8 @@ export const runLinkedInEnrichmentCore = internalAction({
       evidencePosts: args.evidencePosts,
       icps: args.icps,
       workspaceName: args.workspaceName,
+      useCaseKey: resolveWorkspaceUseCaseKey(args.useCaseKey),
+      workspaceDescription: args.workspaceDescription,
       routing: args.routing,
       telemetry: {
         ctx,
@@ -401,6 +415,8 @@ export const enrichmentWorkflow = workflow.define({
     }));
 
     const workspaceName = workspace.name;
+    const useCaseKey = workspace.useCaseKey;
+    const workspaceDescription = workspace.description;
     const platform = prospect.platform as "twitter" | "linkedin";
     const prospectData = prospect.data as Record<string, unknown>;
     const previewFastPathConfig =
@@ -429,6 +445,8 @@ export const enrichmentWorkflow = workflow.define({
         icps,
         workspaceId: args.workspaceId,
         workspaceName,
+        useCaseKey,
+        workspaceDescription,
         includeExtendedBio: !useFastPreviewPath,
         includeFinanceSearch: !useFastPreviewPath,
         forcePartial: useFastPreviewPath,
@@ -443,6 +461,8 @@ export const enrichmentWorkflow = workflow.define({
         workspace: workspace as WorkspaceFinanceTargetingShape,
         workspaceId: args.workspaceId,
         workspaceName,
+        useCaseKey,
+        workspaceDescription,
         routing: isSetupPreview ? "onboarding" : "reasoning",
       });
     } else {
@@ -513,10 +533,17 @@ export const enrichmentWorkflow = workflow.define({
                 preparedResult.enrichmentEvidenceFetchedAt,
             }
           : {}),
-        activityLogDescription:
-          enrichmentResult.enrichmentStatus !== "failed"
-            ? `Found profile details and ${enrichmentResult.painPoints.length} need${enrichmentResult.painPoints.length !== 1 ? "s" : ""}.`
-            : undefined,
+        activityLogDescription: (() => {
+          if (enrichmentResult.enrichmentStatus === "failed") {
+            return undefined;
+          }
+          const { itemNounSingular, itemNounPlural } =
+            getWorkspaceUseCase(useCaseKey).profileSignals;
+          const signalCount = enrichmentResult.painPoints.length;
+          const signalNoun =
+            signalCount === 1 ? itemNounSingular : itemNounPlural;
+          return `Found profile details and ${signalCount} ${signalNoun}.`;
+        })(),
       }
     );
 
@@ -536,6 +563,7 @@ export const enrichmentWorkflow = workflow.define({
             })),
           })),
           briefIntro: enrichmentResult.briefIntro,
+          useCaseKey,
         })
         .catch((error: unknown) => {
           enrichmentWorkflowLogger.warn(
@@ -564,6 +592,7 @@ export const enrichmentWorkflow = workflow.define({
           qualificationScore: prospect.qualificationScore,
           matchedKeywords: prospect.matchedKeywords,
           painPoints: enrichmentResult.painPoints.map((pp: any) => pp.pain),
+          useCaseKey,
           finance: enrichmentResult.finance?.displayValue,
           importance: prospect.qualificationScore
             ? Math.min(1, prospect.qualificationScore / 100)
@@ -700,6 +729,8 @@ async function enrichTwitterProspect(
     icps: ICP[];
     workspaceId: Id<"workspaces">;
     workspaceName: string;
+    useCaseKey?: WorkspaceUseCaseKey;
+    workspaceDescription?: string;
     includeExtendedBio?: boolean;
     includeFinanceSearch?: boolean;
     forcePartial?: boolean;
@@ -712,6 +743,8 @@ async function enrichTwitterProspect(
     icps,
     workspaceId,
     workspaceName,
+    useCaseKey,
+    workspaceDescription,
     includeExtendedBio = true,
     includeFinanceSearch = true,
     forcePartial = false,
@@ -739,6 +772,8 @@ async function enrichTwitterProspect(
         icps,
         workspaceId,
         workspaceName,
+        useCaseKey,
+        workspaceDescription,
         routing,
       }
     );
@@ -829,6 +864,8 @@ async function enrichTwitterProspect(
       icps,
       workspaceId,
       workspaceName,
+      useCaseKey,
+      workspaceDescription,
       routing,
     }
   );
@@ -865,6 +902,8 @@ export async function enrichLinkedInProspect(
     workspace?: WorkspaceFinanceTargetingShape;
     workspaceId: Id<"workspaces">;
     workspaceName: string;
+    useCaseKey?: WorkspaceUseCaseKey;
+    workspaceDescription?: string;
     routing?: ModelRouting;
   }
 ): Promise<PreparedEnrichmentResult> {
@@ -876,8 +915,12 @@ export async function enrichLinkedInProspect(
     workspace,
     workspaceId,
     workspaceName,
+    useCaseKey,
+    workspaceDescription,
     routing,
   } = params;
+  const resolvedWorkspaceDescription =
+    workspaceDescription ?? workspace?.description;
 
   const qualificationProfileData = hasUsableQualificationProfileData(
     prospect.qualificationProfileData
@@ -913,6 +956,8 @@ export async function enrichLinkedInProspect(
         icps,
         workspaceId,
         workspaceName,
+        useCaseKey,
+        workspaceDescription: resolvedWorkspaceDescription,
         routing,
       }
     );
@@ -1114,6 +1159,8 @@ export async function enrichLinkedInProspect(
       icps,
       workspaceId,
       workspaceName,
+      useCaseKey,
+      workspaceDescription: resolvedWorkspaceDescription,
       routing,
     }
   );
@@ -1440,9 +1487,10 @@ export const indexEnrichmentContext = internalAction({
       })
     ),
     briefIntro: v.optional(v.string()),
+    useCaseKey: v.optional(workspaceUseCaseKeyValidator),
   },
   handler: async (ctx, args) => {
-    // Index pain points
+    // Index profile signals and fit notes
     const painPointsForRag: PainPointForRag[] = args.painPoints.map((pp) => ({
       pain: pp.pain,
       solution: pp.solution,
@@ -1452,7 +1500,8 @@ export const indexEnrichmentContext = internalAction({
     const painResult = await indexPainPoints(
       ctx,
       args.prospectId,
-      painPointsForRag
+      painPointsForRag,
+      args.useCaseKey ? resolveWorkspaceUseCaseKey(args.useCaseKey) : undefined
     );
 
     // Index profile/brief intro

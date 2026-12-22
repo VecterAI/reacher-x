@@ -46,6 +46,14 @@ export type WorkspaceUseCaseDefinition = {
   entityPlural: string;
   successDefinition: string;
   profileLabelPlural: string;
+  profileSignals: {
+    signalColumnLabel: string;
+    fitColumnLabel: string;
+    itemNounSingular: string;
+    itemNounPlural: string;
+    signalPromptFocus: string;
+    fitPromptFocus: string;
+  };
   routeSlugs: {
     entity: string;
     success: string;
@@ -81,6 +89,14 @@ export const workspaceUseCaseRegistry = {
     entityPlural: "People",
     successDefinition: "The person becomes a customer.",
     profileLabelPlural: "Who you want to reach",
+    profileSignals: {
+      signalColumnLabel: "What they need",
+      fitColumnLabel: "How you can help",
+      itemNounSingular: "need",
+      itemNounPlural: "needs",
+      signalPromptFocus: "specific problems, blockers, or needs they mention",
+      fitPromptFocus: "how the user's product or service addresses that need",
+    },
     routeSlugs: {
       entity: "prospects",
       success: "converts",
@@ -123,6 +139,16 @@ export const workspaceUseCaseRegistry = {
     entityPlural: "Candidates",
     successDefinition: "A converted candidate becomes a hire.",
     profileLabelPlural: "Ideal candidate profiles",
+    profileSignals: {
+      signalColumnLabel: "Experience & skills",
+      fitColumnLabel: "Why they fit",
+      itemNounSingular: "fit signal",
+      itemNounPlural: "fit signals",
+      signalPromptFocus:
+        "concrete skills, hands-on experience, work results, or role-readiness signals shown in their profile or posts",
+      fitPromptFocus:
+        "how that experience or skill matches the open role or team needs (never pitch a product)",
+    },
     routeSlugs: {
       entity: "candidates",
       success: "hires",
@@ -165,6 +191,15 @@ export const workspaceUseCaseRegistry = {
     entityPlural: "Partners",
     successDefinition: "A converted partner becomes an active partner.",
     profileLabelPlural: "Ideal partner profiles",
+    profileSignals: {
+      signalColumnLabel: "What they bring",
+      fitColumnLabel: "Partnership angle",
+      itemNounSingular: "partnership signal",
+      itemNounPlural: "partnership signals",
+      signalPromptFocus:
+        "relevant capabilities, audience, distribution, or strategic strengths shown in their profile or posts",
+      fitPromptFocus: "how both sides could partner or create mutual value",
+    },
     routeSlugs: {
       entity: "partners",
       success: "active-partners",
@@ -208,6 +243,16 @@ export const workspaceUseCaseRegistry = {
     entityPlural: "Investors",
     successDefinition: "A converted investor becomes a committed investor.",
     profileLabelPlural: "Ideal investor profiles",
+    profileSignals: {
+      signalColumnLabel: "Investment focus",
+      fitColumnLabel: "Why you fit",
+      itemNounSingular: "thesis signal",
+      itemNounPlural: "thesis signals",
+      signalPromptFocus:
+        "investment thesis, stage or sector focus, portfolio themes, or recent investing activity",
+      fitPromptFocus:
+        "how the user's company, stage, or mission aligns with their thesis",
+    },
     routeSlugs: {
       entity: "investors",
       success: "committed-investors",
@@ -252,6 +297,16 @@ export const workspaceUseCaseRegistry = {
     successDefinition:
       "A converted participant becomes a confirmed participant.",
     profileLabelPlural: "Ideal participant profiles",
+    profileSignals: {
+      signalColumnLabel: "Relevant experience",
+      fitColumnLabel: "What to ask about",
+      itemNounSingular: "research signal",
+      itemNounPlural: "research signals",
+      signalPromptFocus:
+        "relevant workflow experience, frustrations, or habits they mentioned",
+      fitPromptFocus:
+        "what useful insight or feedback you can learn from talking to them",
+    },
     routeSlugs: {
       entity: "participants",
       success: "confirmed-participants",
@@ -295,6 +350,16 @@ export const workspaceUseCaseRegistry = {
     entityPlural: "Creators",
     successDefinition: "A converted creator becomes a collaborator.",
     profileLabelPlural: "Ideal creator profiles",
+    profileSignals: {
+      signalColumnLabel: "Audience & content",
+      fitColumnLabel: "Collab angle",
+      itemNounSingular: "collab signal",
+      itemNounPlural: "collab signals",
+      signalPromptFocus:
+        "content themes, audience niche, format style, or brand alignment shown in their profile or posts",
+      fitPromptFocus:
+        "how a sponsorship or collaboration would fit naturally with their audience",
+    },
     routeSlugs: {
       entity: "creators",
       success: "collaborators",
@@ -338,6 +403,16 @@ export const workspaceUseCaseRegistry = {
     entityPlural: "Potential members",
     successDefinition: "The person becomes a member.",
     profileLabelPlural: "Ideal member profiles",
+    profileSignals: {
+      signalColumnLabel: "Interests & activity",
+      fitColumnLabel: "Why they'd join",
+      itemNounSingular: "community signal",
+      itemNounPlural: "community signals",
+      signalPromptFocus:
+        "topics they care about, peer discussions they join, or goals they share",
+      fitPromptFocus:
+        "what value they would get from joining and participating in the community",
+    },
     routeSlugs: {
       entity: "potential-members",
       success: "members",
@@ -380,6 +455,16 @@ export const workspaceUseCaseRegistry = {
     entityPlural: "Guests",
     successDefinition: "A converted guest becomes a booked guest.",
     profileLabelPlural: "Ideal guest profiles",
+    profileSignals: {
+      signalColumnLabel: "Topics & expertise",
+      fitColumnLabel: "Episode angle",
+      itemNounSingular: "topic signal",
+      itemNounPlural: "topic signals",
+      signalPromptFocus:
+        "areas of expertise, stories, or distinct viewpoints they share publicly",
+      fitPromptFocus:
+        "a compelling conversation topic or angle they could bring to the show",
+    },
     routeSlugs: {
       entity: "guests",
       success: "booked-guests",
@@ -423,6 +508,16 @@ export const workspaceUseCaseRegistry = {
     entityPlural: "People",
     successDefinition: "A converted person becomes a connection.",
     profileLabelPlural: "Ideal profiles",
+    profileSignals: {
+      signalColumnLabel: "Key signals",
+      fitColumnLabel: "Why they fit",
+      itemNounSingular: "signal",
+      itemNounPlural: "signals",
+      signalPromptFocus:
+        "notable background details, interests, or public signals relevant to the user's goal",
+      fitPromptFocus:
+        "why this makes them worth reaching out to based on the user's goal",
+    },
     routeSlugs: {
       entity: "people",
       // Unique from customer_prospecting's "converts".

@@ -1,6 +1,9 @@
 import { getStringProperty, isRecord } from "./lib/typeGuards";
 import { logRagSearch } from "./lib/ragSearchHelpers";
-import { learningEntryReferenceValidator } from "./validators";
+import {
+  learningEntryReferenceValidator,
+  workspaceUseCaseKeyValidator,
+} from "./validators";
 import {
   isCurrentTargetingLearning,
   isReusablePipelineLesson,
@@ -102,7 +105,11 @@ import {
   requireOwnedWorkspace,
   requireUser,
 } from "./lib/accessHelpers";
-import type { WorkspaceUseCaseKey } from "../shared/lib/workspaceUseCases";
+import {
+  getWorkspaceUseCase,
+  resolveWorkspaceUseCaseKey,
+  type WorkspaceUseCaseKey,
+} from "../shared/lib/workspaceUseCases";
 import { getStyleMemoryCategory } from "./lib/styleSourceCore";
 import { evaluateWorkspaceMemoryCompliance } from "./lib/workspaceMemoryCompliance";
 import { isWorkspaceAutomationActive } from "./lib/workspaceSystem";
@@ -197,9 +204,13 @@ function buildWorkspaceProspectSummaryText(args: {
   qualificationScore?: number | null;
   matchedKeywords?: string[];
   painPoints?: string[];
+  useCaseKey?: WorkspaceUseCaseKey;
   finance?: string | null;
   reasoning?: string | null;
 }): string {
+  const { signalColumnLabel } = getWorkspaceUseCase(
+    args.useCaseKey
+  ).profileSignals;
   return [
     `Prospect: ${args.displayName}`,
     args.title ? `Title: ${args.title}` : null,
@@ -211,7 +222,7 @@ function buildWorkspaceProspectSummaryText(args: {
       ? `Matched keywords: ${args.matchedKeywords.join(", ")}`
       : null,
     args.painPoints && args.painPoints.length > 0
-      ? `Pain points: ${args.painPoints.join("; ")}`
+      ? `${signalColumnLabel}: ${args.painPoints.join("; ")}`
       : null,
     args.finance ? `Finance: ${args.finance}` : null,
     args.reasoning ? `Why it mattered: ${args.reasoning}` : null,
@@ -1877,6 +1888,7 @@ export const indexWorkspaceProspectSummaryInternal = internalAction({
     qualificationScore: v.optional(v.number()),
     matchedKeywords: v.optional(v.array(v.string())),
     painPoints: v.optional(v.array(v.string())),
+    useCaseKey: v.optional(workspaceUseCaseKeyValidator),
     finance: v.optional(v.string()),
     reasoning: v.optional(v.string()),
     importance: v.optional(v.number()),
@@ -1890,6 +1902,9 @@ export const indexWorkspaceProspectSummaryInternal = internalAction({
       qualificationScore: args.qualificationScore,
       matchedKeywords: args.matchedKeywords,
       painPoints: args.painPoints,
+      useCaseKey: args.useCaseKey
+        ? resolveWorkspaceUseCaseKey(args.useCaseKey)
+        : undefined,
       finance: args.finance,
       reasoning: args.reasoning,
     });

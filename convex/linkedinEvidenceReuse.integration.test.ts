@@ -179,6 +179,8 @@ describe("LinkedIn enrichment qualification evidence reuse", () => {
       workspace: { description: "Product educators recording tutorials" },
       workspaceId,
       workspaceName: "Creator Outreach",
+      useCaseKey: "creator_outreach",
+      workspaceDescription: "Product educators recording tutorials",
     });
 
     expect(calledActions.map((call) => call.name)).toEqual([
@@ -186,6 +188,10 @@ describe("LinkedIn enrichment qualification evidence reuse", () => {
     ]);
     expect(calledMutations).toEqual([]);
     expect(calledActions[0].args.contactInfo).toBeUndefined();
+    expect(calledActions[0].args.useCaseKey).toBe("creator_outreach");
+    expect(calledActions[0].args.workspaceDescription).toBe(
+      "Product educators recording tutorials"
+    );
     expect(calledActions[0].args.profile).toMatchObject({
       firstName: "Ada",
       headline: "Founder & Educator",

@@ -47,6 +47,7 @@ import { extractTwitterUsername } from "@/shared/lib/utils/url/socialProfiles";
 import { getTwitterPostId } from "@/shared/lib/twitter/contracts";
 import type { TwitterUrlEntity } from "@/shared/lib/twitter/profileLinks";
 import { useActiveUseCaseLabels } from "@/shared/hooks";
+import { getWorkspaceUseCase } from "@/shared/lib/workspaceUseCases";
 import { getProspectDisplayTimestamp } from "../../lib/getProspectDisplayTimestamp";
 import {
   UI_PREVIEW_ACTIVITY,
@@ -157,8 +158,13 @@ export function ProspectProfilePanel({
   initialTab = "overview",
   onOpenConversation,
 }: ProspectProfilePanelProps) {
-  const { entitySingular } = useActiveUseCaseLabels();
+  const { activeUseCaseKey, entitySingular } = useActiveUseCaseLabels();
   const entitySingularLower = entitySingular.toLowerCase();
+  const resolvedUseCaseKey =
+    mode === "ui_preview"
+      ? (preview?.useCaseKey ?? activeUseCaseKey)
+      : activeUseCaseKey;
+  const { profileSignals } = getWorkspaceUseCase(resolvedUseCaseKey);
   const { popPanel, pushPanel } = usePanelStack();
   const { openProfile } = useTwitterProfileNavigation();
   const [activeTab, setActiveTab] = React.useState<ProfileTab>(initialTab);
@@ -493,11 +499,13 @@ export function ProspectProfilePanel({
 
                     <Separator orientation="horizontal" className="my-0" />
 
-                    {/* Pain Points / Solutions */}
+                    {/* Profile signals / fit notes */}
                     {prospect.painPoints && prospect.painPoints.length > 0 && (
                       <section className="px-4 py-4">
                         <PainSolutionGrid
                           painPoints={prospect.painPoints}
+                          signalLabel={profileSignals.signalColumnLabel}
+                          fitLabel={profileSignals.fitColumnLabel}
                           onPainClick={handlePainClick}
                         />
                       </section>
