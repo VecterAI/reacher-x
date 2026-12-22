@@ -3,9 +3,14 @@
 import { createThread, saveMessage } from "@convex-dev/agent";
 import { convexTest } from "convex-test";
 import { describe, expect, test, vi } from "vitest";
-import { api, components } from "./_generated/api";
+import { api, components, internal } from "./_generated/api";
+import {
+  getWorkspaceAgentOpsContributionsFromKeyword,
+  mergeWorkspaceAgentOpsStripeContributions,
+} from "./lib/agentOpsReadModelHelpers";
 import { computeUsageCycleWindow } from "./lib/planCycleUtils";
 import { buildProspectSummaryRecord } from "./lib/readModelHelpers";
+import { getReadModelStripe } from "./lib/readModelStripeHelpers";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -370,5 +375,62 @@ describe("durable workspace deletion", () => {
     expect(
       await t.run((ctx) => ctx.db.get("workspaces", workspaceId))
     ).not.toBeNull();
+  });
+
+  test("skips prefetched rows already deleted by triggers during sweep", async () => {
+    const t = convexTest(schema, modules);
+    await registerComponents(t);
+    const seeded = await t.run(async (ctx) => {
+      const userId = await ctx.db.insert("users", {
+        workosUserId: "workspace-sweep-trigger-owner",
+        email: "sweep-owner@example.com",
+      });
+      const workspaceId = await ctx.db.insert("workspaces", {
+        userId,
+        name: "Sweep trigger workspace",
+        description: "Reproduces trigger deletion of a prefetched stripe row.",
+        isDefault: true,
+        updatedAt: 1,
+      });
+      const keywordId = await ctx.db.insert("keywords", {
+        workspaceId,
+        type: "seed",
+        value: "trigger-race-keyword",
+      });
+      const keyword = await ctx.db.get("keywords", keywordId);
+      if (!keyword) throw new Error("Failed to seed keyword");
+      const [entry] = getWorkspaceAgentOpsContributionsFromKeyword(keyword);
+      const stripe = getReadModelStripe(String(keywordId));
+      const stripeRecord = mergeWorkspaceAgentOpsStripeContributions(null, {
+        workspaceId,
+        dayStartUtcMs: entry.dayStartUtcMs,
+        add: [entry.contribution],
+      });
+      const stripeId = await ctx.db.insert("workspaceAgentOpsDailyStripes", {
+        ...stripeRecord,
+        stripe,
+      });
+      return { keywordId, stripeId, userId, workspaceId };
+    });
+
+    const result = await t.mutation(
+      internal.lib.deleteWorkspaceCore.sweepWorkspaceRowsInternal,
+      {
+        workspaceId: seeded.workspaceId,
+        userId: seeded.userId,
+      }
+    );
+
+    const remaining = await t.run(async (ctx) => ({
+      keyword: await ctx.db.get("keywords", seeded.keywordId),
+      stripe: await ctx.db.get(
+        "workspaceAgentOpsDailyStripes",
+        seeded.stripeId
+      ),
+    }));
+
+    expect(result).toEqual({ deleted: 1 });
+    expect(remaining.keyword).toBeNull();
+    expect(remaining.stripe).toBeNull();
   });
 });
