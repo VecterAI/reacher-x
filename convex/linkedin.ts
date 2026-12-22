@@ -1,8 +1,14 @@
 "use node";
 
 import { toConnectionStatus } from "./lib/linkedinConnectionStateCore";
+import {
+  isLinkedInCompanyIdentity,
+  normalizeLinkedInCompanyId,
+  resolveLinkedInCompanyLookupArgs,
+} from "./lib/linkedinProspectIdentityCore";
 
 import { v, type Infer } from "convex/values";
+import { throwAppError } from "./lib/appError";
 import { action, internalAction } from "./lib/functionBuilders";
 import { api, components, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -117,6 +123,7 @@ function getUnavailableLinkedInProfilePostsPage(
 
 import type { LinkedInProfilePost } from "./integrations/linkedin/getProfilePosts";
 import { requestLinkdApiData } from "./integrations/linkedin/linkdapiClient";
+import { extractAvatarUrl } from "./lib/prospectIdentityCore";
 import { isTregLinkedInProvider } from "./integrations/linkedin/providerConfig";
 import {
   fetchTregLinkedInCompanyPosts,
@@ -1115,20 +1122,31 @@ function getProspectLinkedInIdentity(prospect: any) {
     (typeof author?.urn === "string" && author.urn) ||
     undefined;
 
+  const entityType = isLinkedInCompanyIdentity({
+    providerId,
+    profileUrl,
+    prospectType:
+      typeof prospect?.prospectType === "string"
+        ? prospect.prospectType
+        : undefined,
+    authorType: typeof author?.type === "string" ? author.type : undefined,
+  })
+    ? ("company" as const)
+    : ("person" as const);
+
   return {
+    entityType,
     displayName:
       (typeof prospect?.displayName === "string" && prospect.displayName) ||
       (typeof author?.name === "string" && author.name) ||
-      "LinkedIn user",
+      (entityType === "company" ? "LinkedIn company" : "LinkedIn user"),
     title:
       (typeof prospect?.title === "string" && prospect.title) ||
       (typeof author?.headline === "string" && author.headline) ||
       undefined,
     avatarUrl:
       (typeof prospect?.avatarUrl === "string" && prospect.avatarUrl) ||
-      (typeof author?.profilePictureURL === "string"
-        ? author.profilePictureURL
-        : undefined),
+      extractAvatarUrl(prospect?.data),
     profileUrl,
     username,
     providerId,
@@ -1555,14 +1573,6 @@ function buildLinkedInProfileData(args: {
     recentPosts: args.recentPosts,
     recentPostsCursor: args.recentPostsCursor ?? null,
   };
-}
-
-function normalizeLinkedInCompanyId(value?: string): string | undefined {
-  const normalized = toOptionalString(value)?.replace(
-    /^urn:li:(?:organization|company):/i,
-    ""
-  );
-  return normalized && /^\d+$/.test(normalized) ? normalized : undefined;
 }
 
 function buildLinkedInCompanyProfileData(args: {
@@ -2666,7 +2676,10 @@ async function getConnectedLinkedInAccountOrThrow(
   );
   const status = toConnectionStatus(storedAccount);
   if (!status.isConnected || !storedAccount?.accountId) {
-    throw new Error(getLinkedInActionUnavailableMessage(status));
+    throwAppError(
+      "ACCOUNT_NOT_CONNECTED",
+      getLinkedInActionUnavailableMessage(status)
+    );
   }
 
   return storedAccount;
@@ -2717,19 +2730,20 @@ async function sendLinkedInMessageForUser(
       metadata.mimeType?.toLowerCase().startsWith("audio/") ? [index] : []
   );
   if (voiceMessageIndexes.length > 0 && mediaUrls.length !== 1) {
-    throw new Error("Send a LinkedIn voice note by itself.");
+    throwAppError("INVALID_INPUT", "Send a LinkedIn voice note by itself.");
   }
   if (voiceMessageIndexes.length === 1) {
     const voiceMetadata = args.mediaMetadata?.[voiceMessageIndexes[0]];
     if (trimmedText) {
-      throw new Error("Send a LinkedIn voice note by itself.");
+      throwAppError("INVALID_INPUT", "Send a LinkedIn voice note by itself.");
     }
     if (
       voiceMetadata?.mimeType?.trim().toLowerCase() !== "audio/x-m4a" ||
       !voiceMetadata.durationMs ||
       voiceMetadata.durationMs > 60_000
     ) {
-      throw new Error(
+      throwAppError(
+        "INVALID_INPUT",
         "LinkedIn voice notes must be valid M4A audio up to 1 minute."
       );
     }
@@ -2738,12 +2752,13 @@ async function sendLinkedInMessageForUser(
   if (voiceMessageIndexes.length === 1) {
     const candidate = args.mediaUrls?.[voiceMessageIndexes[0]]?.trim();
     if (!candidate) {
-      throw new Error("LinkedIn voice note media is missing.");
+      throwAppError("INVALID_INPUT", "LinkedIn voice note media is missing.");
     }
     voiceMessageUrl = candidate;
   }
   if (!trimmedText && mediaUrls.length === 0) {
-    throw new Error(
+    throwAppError(
+      "INVALID_INPUT",
       "LinkedIn message requires text or at least one attachment."
     );
   }
@@ -2769,7 +2784,7 @@ async function sendLinkedInMessageForUser(
     conversationId,
   });
   if (!eligibility.enabled) {
-    throw new Error(eligibility.reasonLabel);
+    throwAppError("FORBIDDEN", eligibility.reasonLabel);
   }
 
   let result:
@@ -3565,13 +3580,60 @@ export const getLinkedInProfile = action({
     }
 
     const prospectIdentity = getProspectLinkedInIdentity(prospect);
+
+    if (prospectIdentity.entityType === "company") {
+      const lookupArgs = resolveLinkedInCompanyLookupArgs({
+        providerId: prospectIdentity.providerId,
+        username: prospectIdentity.username,
+      });
+      if (!lookupArgs.id && !lookupArgs.name) {
+        throw new Error(
+          "This profile is missing the LinkedIn identity needed to load a company."
+        );
+      }
+
+      const storedAccountPromise = ctx.runQuery(
+        internalLinkedInStore.getLinkedInAccountForUserInternal,
+        { userId }
+      );
+      const companyResult = await ctx.runAction(
+        internal.integrations.linkedin.getCompany.getCompany,
+        lookupArgs
+      );
+      if (!companyResult.success || !companyResult.company) {
+        throw new Error(
+          companyResult.error || "Could not load LinkedIn company."
+        );
+      }
+
+      const storedAccount = await storedAccountPromise;
+      return buildLinkedInCompanyProfileData({
+        company: companyResult.company,
+        identity: {
+          entityType: "company",
+          displayName: prospectIdentity.displayName,
+          headline: prospectIdentity.title,
+          avatarUrl: prospectIdentity.avatarUrl,
+          profileUrl: prospectIdentity.profileUrl,
+          username: prospectIdentity.username,
+          providerId: prospectIdentity.providerId,
+        },
+        viewerConnectionStatus: toConnectionStatus(storedAccount),
+      });
+    }
+
     if (!prospectIdentity.username && !prospectIdentity.providerId) {
       throw new Error(
         "This profile is missing the LinkedIn identity needed to load a profile."
       );
     }
 
-    const profilePromise = ctx.runAction(
+    const storedAccountPromise = ctx.runQuery(
+      internalLinkedInStore.getLinkedInAccountForUserInternal,
+      { userId }
+    );
+
+    const profileResult = await ctx.runAction(
       internal.integrations.linkedin.getProfile.getProfile,
       {
         username: prospectIdentity.username,
@@ -3579,12 +3641,6 @@ export const getLinkedInProfile = action({
         includeContactInfo: false,
       }
     );
-    const storedAccountPromise = ctx.runQuery(
-      internalLinkedInStore.getLinkedInAccountForUserInternal,
-      { userId }
-    );
-
-    const profileResult = await profilePromise;
     if (!profileResult.success || !profileResult.profile) {
       throw new Error(
         profileResult.error || "Could not load LinkedIn profile."
@@ -3597,6 +3653,7 @@ export const getLinkedInProfile = action({
       prospectIdentity,
       profile: profileResult.profile,
       contactInfo: profileResult.contactInfo,
+      overview: profileResult.overview,
       viewerConnectionStatus: toConnectionStatus(storedAccount),
       recentPosts: [],
       recentPostsCursor: null,
@@ -3617,15 +3674,13 @@ export const getLinkedInIdentityProfile = action({
     );
 
     if (identity.entityType === "company") {
-      const companyId = normalizeLinkedInCompanyId(identity.providerId);
+      const lookupArgs = resolveLinkedInCompanyLookupArgs({
+        providerId: identity.providerId,
+        username: identity.username,
+      });
       const companyResult = await ctx.runAction(
         internal.integrations.linkedin.getCompany.getCompany,
-        {
-          id: companyId,
-          name: companyId
-            ? undefined
-            : (identity.displayName ?? identity.username),
-        }
+        lookupArgs
       );
       if (!companyResult.success || !companyResult.company) {
         throw new Error(
@@ -3663,6 +3718,7 @@ export const getLinkedInIdentityProfile = action({
     const storedAccount = await storedAccountPromise;
     return buildLinkedInProfileData({
       prospectIdentity: {
+        entityType: "person" as const,
         displayName: identity.displayName ?? "LinkedIn user",
         title: identity.headline,
         avatarUrl: identity.avatarUrl,
@@ -3672,6 +3728,7 @@ export const getLinkedInIdentityProfile = action({
       },
       profile: profileResult.profile,
       contactInfo: profileResult.contactInfo,
+      overview: profileResult.overview,
       viewerConnectionStatus: toConnectionStatus(storedAccount),
       recentPosts: [],
       recentPostsCursor: null,
@@ -3700,6 +3757,14 @@ export const getLinkedInProfileRelationship = action({
       { userId }
     );
     const viewerConnectionStatus = toConnectionStatus(storedAccount);
+
+    if (prospectIdentity.entityType === "company") {
+      return {
+        relationshipStatusKnown: false,
+        viewerAccountConnected: viewerConnectionStatus.isConnected,
+        viewerAccountStatus: viewerConnectionStatus.status,
+      };
+    }
 
     if (!storedAccount?.accountId) {
       return {
@@ -3765,6 +3830,17 @@ export const getLinkedInProfileSupplemental = action({
     );
     if (!prospect) {
       return null;
+    }
+
+    if (
+      getProspectLinkedInIdentity(prospect).entityType === "company" ||
+      isLinkedInCompanyIdentity({
+        providerId: args.profileUrn ?? args.providerId,
+      })
+    ) {
+      return {
+        relationshipStatusKnown: false,
+      };
     }
 
     const storedAccount = await ctx.runQuery(
@@ -4083,23 +4159,27 @@ async function fetchAndCacheLinkedInProspectContactInfo(
     ?.find((site) => typeof site.url === "string" && site.url.trim().length > 0)
     ?.url?.trim();
 
-  const emailSource: ProspectContactSource | undefined = normalizedEmail
+  // Treg asks contact data vendors, so the details are not from the person's
+  // LinkedIn page and nobody has checked them.
+  const contactSource: ProspectContactSource = isTregLinkedInProvider()
     ? {
+        sourceType: "contact_lookup",
+        sourceLabel: "Contact database",
+        confidence: 0.5,
+      }
+    : {
         sourceType: "linkedin_contact_info",
         sourceLabel: "LinkedIn contact info",
         confidence: 0.99,
         sourceUrl: profileUrl,
-      }
-    : undefined;
-  const phoneSource: ProspectContactSource | undefined = normalizedPhone
-    ? {
-        sourceType: "linkedin_contact_info",
-        sourceLabel: "LinkedIn contact info",
-        confidence: 0.99,
-        sourceUrl: profileUrl,
-      }
-    : undefined;
-  const fetchedAt = getCurrentUTCTimestamp();
+      };
+  const emailSource = normalizedEmail ? contactSource : undefined;
+  const phoneSource = normalizedPhone ? contactSource : undefined;
+  // Left empty when 1 lookup failed, so the person is not saved as checked and
+  // outreach can still look for a missing email.
+  const fetchedAt = contactResult.contactInfo?.incomplete
+    ? undefined
+    : getCurrentUTCTimestamp();
 
   await ctx.runMutation(internal.prospects.saveProspectContactInfoInternal, {
     prospectId: prospect._id,
@@ -4203,11 +4283,55 @@ export const getLinkedInProfilePostsPage = action({
     if (!prospect) {
       return { posts: [], nextCursor: null };
     }
-    const activityActor = toLinkedInActivityActor(
-      getProspectLinkedInIdentity(prospect)
-    );
+    const prospectIdentity = getProspectLinkedInIdentity(prospect);
+    const activityActor = toLinkedInActivityActor(prospectIdentity);
 
     try {
+      const companyId =
+        prospectIdentity.entityType === "company"
+          ? (normalizeLinkedInCompanyId(args.profileUrn) ??
+            normalizeLinkedInCompanyId(prospectIdentity.providerId))
+          : undefined;
+      if (prospectIdentity.entityType === "company") {
+        if (!companyId) {
+          return { posts: [], nextCursor: null };
+        }
+        if (isTregLinkedInProvider()) {
+          const tregPage = await fetchTregLinkedInCompanyPosts(ctx, {
+            companyId,
+            companyUniversalName: prospectIdentity.username ?? undefined,
+            cursor: args.cursor,
+          });
+          return {
+            posts: tregPage.posts.map((post) =>
+              toUnifiedLinkedInProfilePost(post, activityActor)
+            ),
+            nextCursor: tregPage.nextCursor,
+          };
+        }
+        const start = Math.max(0, Number.parseInt(args.cursor ?? "0", 10) || 0);
+        const result = await requestLinkdApiData<{
+          posts?: LinkedInProfilePost[];
+        }>(ctx, {
+          path: "/api/v1/companies/company/posts",
+          query: {
+            id: companyId,
+            start,
+          },
+          consumer: `linkedin.getCompanyPosts:${companyId}:${start}`,
+        });
+        const posts = Array.isArray(result.posts)
+          ? result.posts.map((post) =>
+              toUnifiedLinkedInProfilePost(post, activityActor)
+            )
+          : [];
+
+        return {
+          posts,
+          nextCursor: posts.length > 0 ? String(start + posts.length) : null,
+        };
+      }
+
       const page = await ctx.runAction(
         internal.integrations.linkedin.getProfilePosts.getProfilePostsInternal,
         {
@@ -5183,7 +5307,10 @@ export const likeLinkedInPost = action({
     const canReact =
       getLinkedInPostCanReact(sourcePost) ?? post?.permissions?.can_react;
     if (canReact === false) {
-      throw new Error("Reactions are disabled on this LinkedIn post.");
+      throwAppError(
+        "FORBIDDEN",
+        "Reactions are disabled on this LinkedIn post."
+      );
     }
 
     await reactToLinkedInPost({

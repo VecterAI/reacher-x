@@ -473,54 +473,135 @@ describe("lazy LinkedIn contact info fetch and caching", () => {
     });
   });
 
-  test("treg.to fetches ONLY treg.people.enrich (never user.profile) and caches empty results too", async () => {
+  function stubTreg(answer: (toolId: string) => Response) {
     vi.stubEnv("LINKEDIN_DATA_PROVIDER", "treg");
     vi.stubEnv("TREG_API_KEY", "test-treg-key");
-
-    const requestedUrls: string[] = [];
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      requestedUrls.push(url);
-      return new Response(
-        JSON.stringify({
-          output: {
-            email: null,
-            phone: null,
-            websites: [],
-          },
-        }),
-        { status: 200, headers: { "x-treg-cost-micro": "5000" } }
-      );
+    const calls: { toolId: string; maxCost: string | null }[] = [];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      const toolId = url.split("/").pop()!;
+      const maxCost = new Headers(init?.headers).get("X-Treg-Route-Max-Cost");
+      calls.push({ toolId, maxCost });
+      return answer(toolId);
     });
-    vi.stubGlobal("fetch", fetchMock);
+    return calls;
+  }
+  const nothingFound = () =>
+    Response.json({ output: { email: null, phone: null } });
 
+  test("treg.to looks up email and phone for at most $0.01 each and says where they come from", async () => {
+    const calls = stubTreg((toolId) =>
+      Response.json({
+        output: toolId.includes("email")
+          ? { email: "Ada@Example.com" }
+          : { phone: "+1 415-555-0199" },
+      })
+    );
     const t = convexTest(schema, modules);
     const { prospectId } = await seedLinkedInProspect(t);
 
-    const first = await t.action(
+    const result = await t.action(
       internal.linkedin.fetchLinkedInProspectContactInfoInternal,
       { prospectId }
     );
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(requestedUrls[0]).toContain("treg.people.enrich");
-    expect(requestedUrls[0]).not.toContain("user.profile");
-    expect(first).toMatchObject({
-      cached: false,
-      found: false,
+    expect(calls).toEqual([
+      { toolId: "treg.people.email.find:flash", maxCost: "0.01" },
+      { toolId: "treg.people.phone.find:flash", maxCost: "0.01" },
+    ]);
+    expect(result).toMatchObject({
+      found: true,
+      email: "ada@example.com",
+      phone: "+1 415-555-0199",
     });
-    expect(first?.contactInfoFetchedAt).toBeTypeOf("number");
-
-    // Re-checking a prospect with no public contact info returns cached with 0 calls
-    const second = await t.action(
-      internal.linkedin.fetchLinkedInProspectContactInfoInternal,
-      { prospectId }
-    );
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(second).toMatchObject({
-      cached: true,
-      found: false,
+    const stored = await t.run((ctx) => ctx.db.get(prospectId));
+    expect(stored?.emailSource).toEqual({
+      sourceType: "contact_lookup",
+      sourceLabel: "Contact database",
+      confidence: 0.5,
     });
+    expect(stored?.phoneSource).toEqual(stored?.emailSource);
   });
+
+  test("treg.to caches an empty result until someone asks to check again", async () => {
+    let answer = nothingFound;
+    const calls = stubTreg(() => answer());
+    const t = convexTest(schema, modules);
+    const { prospectId } = await seedLinkedInProspect(t);
+    const lookUp = (force?: boolean) =>
+      t.action(internal.linkedin.fetchLinkedInProspectContactInfoInternal, {
+        prospectId,
+        force,
+      });
+
+    const first = await lookUp();
+    expect(first).toMatchObject({ cached: false, found: false });
+    expect(first?.contactInfoFetchedAt).toBeTypeOf("number");
+    expect(await lookUp()).toMatchObject({ cached: true, found: false });
+    expect(calls).toHaveLength(2);
+
+    answer = () => Response.json({ output: { email: "ada@example.com" } });
+    expect(await lookUp(true)).toMatchObject({
+      found: true,
+      email: "ada@example.com",
+    });
+    expect(calls).toHaveLength(4);
+  });
+
+  test("keeps what 1 lookup found when the other fails, and can look up the rest later", async () => {
+    let emailLookup = () => Response.json({ error: "down" }, { status: 503 });
+    stubTreg((toolId) =>
+      toolId.includes("email")
+        ? emailLookup()
+        : Response.json({ output: { phone: "+1 415-555-0199" } })
+    );
+    const t = convexTest(schema, modules);
+    const { prospectId } = await seedLinkedInProspect(t);
+    const lookUp = () =>
+      t.action(internal.linkedin.fetchLinkedInProspectContactInfoInternal, {
+        prospectId,
+      });
+
+    const first = await lookUp();
+    expect(first).toMatchObject({ found: true, phone: "+1 415-555-0199" });
+    expect(first?.error).toBeUndefined();
+    const stored = await t.run((ctx) => ctx.db.get(prospectId));
+    expect(stored?.contactInfoFetchedAt).toBeUndefined();
+
+    emailLookup = () => Response.json({ output: { email: "ada@example.com" } });
+    const second = await lookUp();
+    expect(second).toMatchObject({
+      cached: false,
+      email: "ada@example.com",
+      phone: "+1 415-555-0199",
+    });
+    expect(second?.contactInfoFetchedAt).toBeTypeOf("number");
+  });
+
+  test.each([
+    [402, "Contact lookup is paused on our side. Please contact support."],
+    [429, "Contact lookup is busy right now. Try again in a few minutes."],
+    [
+      503,
+      "Contact lookup isn't responding right now. Try again in a few minutes.",
+    ],
+  ])(
+    "explains a failed lookup (HTTP %i) and doesn't save it as checked",
+    async (status, message) => {
+      stubTreg((toolId) =>
+        toolId.includes("email")
+          ? nothingFound()
+          : Response.json({ error: "vendor detail" }, { status })
+      );
+      const t = convexTest(schema, modules);
+      const { prospectId } = await seedLinkedInProspect(t);
+      const result = await t.action(
+        internal.linkedin.fetchLinkedInProspectContactInfoInternal,
+        { prospectId }
+      );
+      expect(result).toMatchObject({ found: false, error: message });
+      const stored = await t.run((ctx) => ctx.db.get(prospectId));
+      expect(stored?.contactInfoFetchedAt).toBeUndefined();
+    }
+  );
 });
 
 describe("finance keyword post search per-prospect cap", () => {

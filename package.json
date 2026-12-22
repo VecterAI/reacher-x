@@ -8,6 +8,7 @@
   },
   "scripts": {
     "benchmark": "tsx benchmarks/cli.ts",
+    "benchmark:autocomplete": "tsx benchmarks/inline-autocomplete/runner.ts",
     "benchmark:contact": "tsx benchmarks/contact-enrichment/cli.ts",
     "test:benchmark": "tsx --test benchmarks/tests/*/*.test.ts benchmarks/tests/*/*/*.test.ts",
     "dev": "next dev",

@@ -177,6 +177,14 @@ function isXUserVerified(user: Record<string, unknown>): boolean {
   return Boolean(verifiedType && verifiedType !== "none");
 }
 
+function getXUserDmEligibility(
+  user: Record<string, unknown>
+): boolean | undefined {
+  const value =
+    user.receivesYourDm ?? user.receives_your_dm ?? user.canDm ?? user.can_dm;
+  return typeof value === "boolean" ? value : undefined;
+}
+
 function mapXUserToLegacyUser(
   user?: Record<string, unknown>
 ): User | undefined {
@@ -190,6 +198,7 @@ function mapXUserToLegacyUser(
     asString(user.username) ??
     asString(user.screenName) ??
     asString(user.handle);
+  const receivesYourDm = getXUserDmEligibility(user);
 
   return {
     id: toLegacyNumberId(user.id) ?? 0,
@@ -225,9 +234,8 @@ function mapXUserToLegacyUser(
       undefined,
     profile_image_url_https:
       asString(user.profileImageUrl) ?? asString(user.profile_image_url) ?? "",
-    can_dm: Boolean(
-      user.receivesYourDm ?? user.receives_your_dm ?? user.canDm ?? user.can_dm
-    ),
+    can_dm: receivesYourDm === true,
+    can_dm_known: typeof receivesYourDm === "boolean",
   };
 }
 

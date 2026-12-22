@@ -120,7 +120,7 @@ describe("checkProviderCircuitUsabilityInternal", () => {
     });
     const result = await t.query(
       internal.providerReliability.checkProviderCircuitUsabilityInternal,
-      { provider: "linkdapi" }
+      { platform: "linkedin" }
     );
     expect(result.usable).toBe(false);
     expect(result.reason).toBe("rate_limit");
@@ -139,7 +139,7 @@ describe("checkProviderCircuitUsabilityInternal", () => {
     });
     const result = await t.query(
       internal.providerReliability.checkProviderCircuitUsabilityInternal,
-      { provider: "linkdapi" }
+      { platform: "linkedin" }
     );
     expect(result.usable).toBe(true);
   });
@@ -148,7 +148,7 @@ describe("checkProviderCircuitUsabilityInternal", () => {
     const t = createTest();
     const result = await t.query(
       internal.providerReliability.checkProviderCircuitUsabilityInternal,
-      { provider: "socialapi" }
+      { platform: "twitter" }
     );
     expect(result.usable).toBe(true);
   });

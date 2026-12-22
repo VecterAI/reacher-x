@@ -27,7 +27,7 @@ const app = defineApp({
     AI_TEXT_EMBEDDING_MODEL: v.optional(v.string()),
     AI_JEV_MODEL: v.optional(v.string()),
     JEV_PREFILTER_MODE: v.optional(
-      v.union(v.literal("off"), v.literal("shadow"))
+      v.union(v.literal("off"), v.literal("shadow"), v.literal("enforce"))
     ),
     // Emergency brake: stops recovery/retry crons and the tenant dispatcher
     // from starting autonomous background work without a redeploy.
@@ -94,6 +94,7 @@ const app = defineApp({
     LINKDAPI_OCC_RETRY_BASE_MS: v.optional(v.string()),
     LINKDAPI_OCC_RETRY_JITTER_MS: v.optional(v.string()),
     QUALIFICATION_MAX_PARALLELISM: v.optional(v.string()),
+    QUALIFICATION_CHECKS_PER_CYCLE: v.optional(v.string()),
     QUALIFICATION_RETRY_MAX_ATTEMPTS: v.optional(v.string()),
     QUALIFICATION_RETRY_INITIAL_BACKOFF_MS: v.optional(v.string()),
     ENRICHMENT_MAX_PARALLELISM: v.optional(v.string()),

@@ -1,20 +1,27 @@
 "use node";
 
-// Shadow-mode Jev pre-filter: asks the Jev decision model for hard-fail
-// signals (exclusion hit, required miss, near-certain bot) BEFORE paid
-// qualification runs, and records what it would have done. This NEVER changes
-// qualification behavior: the caller only runs it when JEV_PREFILTER_MODE=shadow,
-// and this action never throws so the workflow step cannot fail.
+// Jev pre-filter action (shadow or enforce mode): asks the Jev decision model
+// for hard-fail signals (exclusion hit, required miss, near-certain bot) BEFORE
+// paid qualification runs, and records what it decided in jevPrefilterShadowEvents.
+// In shadow mode it never changes qualification behavior. In enforce mode the
+// caller skips paid qualification on would_kill results. This action never throws
+// so the workflow step cannot fail.
 
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalAction } from "./lib/functionBuilders";
+import { resolveJevPrefilterMode } from "./jevPrefilterStore";
 import { callJevDecisions, getJevModel } from "./lib/jevClient";
 import {
   buildJevQualificationQuestions,
   buildJevQualificationState,
+  hasSubstantiveProfileData,
 } from "./lib/jevEvalCore";
-import { evaluateJevHardFailSignals } from "./lib/jevPrefilterCore";
+import {
+  evaluateJevHardFailSignals,
+  isJevPrefilterCriterionEligible,
+  type JevPrefilterSignalReason,
+} from "./lib/jevPrefilterCore";
 import { prepareQualificationCandidates } from "./lib/qualificationEvidenceCore";
 import { buildLegacyWorkspaceTargetingSpec } from "./lib/targetingSpecCore";
 import { formatSyntheticTargetingExamples } from "./lib/syntheticProfileCore";
@@ -25,11 +32,16 @@ import { getCurrentUTCTimestamp } from "../shared/lib/utils/time/timeUtils";
 // the qualification model stack into this shadow step).
 const MAX_CANDIDATE_POSTS = 20;
 
-type JevPrefilterShadowResult = {
+export type JevPrefilterShadowResult = {
   ok: boolean;
   skipped?: boolean;
   decision?: "would_kill" | "would_pass" | "skipped";
   reasonCodes?: string[];
+  reasons?: JevPrefilterSignalReason[];
+  model?: string;
+  costUsd?: number;
+  botProbability?: number;
+  candidateCount?: number;
   error?: string;
 };
 
@@ -40,7 +52,8 @@ export const runJevPrefilterShadowInternal = internalAction({
     prospectId: v.id("prospects"),
   },
   handler: async (ctx, args): Promise<JevPrefilterShadowResult> => {
-    if (process.env.JEV_PREFILTER_MODE?.trim() !== "shadow") {
+    const mode = resolveJevPrefilterMode(process.env.JEV_PREFILTER_MODE);
+    if (mode === "off") {
       return { ok: true, skipped: true, decision: "skipped" };
     }
 
@@ -68,9 +81,25 @@ export const runJevPrefilterShadowInternal = internalAction({
         profileData,
         discoveryQueries: prospect.qualificationKeywords,
       });
+      const hasPosts = candidates.length > 0;
+      const targetingSpec =
+        workspace.targetingSpec ??
+        buildLegacyWorkspaceTargetingSpec({
+          description: workspace.description,
+          profiles: workspace.icps ?? [],
+        });
+      const hasProfileData = hasSubstantiveProfileData(profileData);
+      const eligibleCriterionIds = new Set(
+        targetingSpec.criteria
+          .filter((criterion) =>
+            isJevPrefilterCriterionEligible(criterion, hasPosts)
+          )
+          .map((criterion) => criterion.id)
+      );
+      const hasEligibleCriteria = eligibleCriterionIds.size > 0;
 
       const now = getCurrentUTCTimestamp();
-      if (candidates.length === 0) {
+      if (!hasPosts && (!hasProfileData || !hasEligibleCriteria)) {
         await ctx.runMutation(
           internal.jevPrefilterStore.recordJevPrefilterShadowEventInternal,
           {
@@ -89,12 +118,6 @@ export const runJevPrefilterShadowInternal = internalAction({
         return { ok: true, decision: "skipped", reasonCodes: [] };
       }
 
-      const targetingSpec =
-        workspace.targetingSpec ??
-        buildLegacyWorkspaceTargetingSpec({
-          description: workspace.description,
-          profiles: workspace.icps ?? [],
-        });
       const bundle = buildJevQualificationState({
         icpDescription: workspace.description,
         targetingSpec,
@@ -112,6 +135,10 @@ export const runJevPrefilterShadowInternal = internalAction({
       const questions = buildJevQualificationQuestions({
         targetingSpec,
         candidates,
+        includeActivityCriteria: hasPosts,
+        criterionIds: eligibleCriterionIds,
+        includeGoalAssessment: false,
+        includeSupportQuestions: false,
       });
 
       const call = await callJevDecisions({
@@ -122,7 +149,9 @@ export const runJevPrefilterShadowInternal = internalAction({
       const signals = evaluateJevHardFailSignals({
         targetingSpec,
         answers: call.response.answers,
+        hasPosts,
       });
+      const resolvedModel = call.response.model || getJevModel();
 
       await ctx.runMutation(
         internal.jevPrefilterStore.recordJevPrefilterShadowEventInternal,
@@ -133,26 +162,31 @@ export const runJevPrefilterShadowInternal = internalAction({
           decision: signals.decision,
           reasons: signals.reasonCodes,
           botProbability: signals.botProbability,
-          model: call.response.model || getJevModel(),
+          model: resolvedModel,
           costUsd: call.response.usage.cost,
           latencyMs: call.latencyMs,
           storedQualificationStatus: prospect.qualificationStatus ?? undefined,
         }
       );
 
-      console.log(
-        `[JevPrefilter] prospect=${args.prospectId} decision=${signals.decision} reasons=${signals.reasonCodes.join(",") || "none"} cost=$${call.response.usage.cost.toFixed(4)} latency=${call.latencyMs}ms`
+      console.info(
+        `[JevPrefilter] mode=${mode} prospect=${args.prospectId} decision=${signals.decision} profileOnly=${!hasPosts} reasons=${signals.reasonCodes.join(",") || "none"} cost=$${call.response.usage.cost.toFixed(4)} latency=${call.latencyMs}ms`
       );
 
       return {
         ok: true,
         decision: signals.decision,
         reasonCodes: signals.reasonCodes,
+        reasons: signals.reasons,
+        model: resolvedModel,
+        costUsd: call.response.usage.cost,
+        botProbability: signals.botProbability,
+        candidateCount: candidates.length,
       };
     } catch (error) {
-      // Shadow telemetry must never break qualification.
+      // Pre-filter telemetry/failures must never break qualification.
       const message = error instanceof Error ? error.message : String(error);
-      console.error("[JevPrefilter] Shadow evaluation failed:", message);
+      console.error("[JevPrefilter] Pre-filter evaluation failed:", message);
       return { ok: false, error: message };
     }
   },

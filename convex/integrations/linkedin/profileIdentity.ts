@@ -56,6 +56,15 @@ export function requireLinkedInProfileQueryUrn(value?: string | null): string {
   return profileUrn;
 }
 
+/** First identifier that is not a bare number, which is a vendor id and not a LinkedIn profile id. */
+function findProfileQueryUrn(
+  values: ReadonlyArray<string | null | undefined>
+): string | undefined {
+  return buildLinkedInProfileQueryUrnCandidates(values).find(
+    (candidate) => !/^\d+$/.test(candidate)
+  );
+}
+
 export function buildLinkedInProfileQueryUrnCandidates(
   values: ReadonlyArray<string | null | undefined>
 ): string[] {
@@ -88,16 +97,40 @@ export function resolveLinkedInProspectProfileIdentifiers(
     asString(linkedInProfile?.username) ??
     asString(data?.username) ??
     (profileUrl ? extractLinkedInUsername(profileUrl) : undefined);
+  const storedUrns = [
+    prospect.linkedinUserUrn,
+    linkedInProfile?.urn,
+    author?.urn,
+    author?.id,
+    data?.profileUrn,
+    data?.urn,
+  ].map(asString);
   const profileUrn =
-    normalizeLinkedInProfileQueryUrn(asString(prospect.linkedinUserUrn)) ??
-    normalizeLinkedInProfileQueryUrn(asString(linkedInProfile?.urn)) ??
-    normalizeLinkedInProfileQueryUrn(asString(author?.urn)) ??
-    normalizeLinkedInProfileQueryUrn(asString(author?.id)) ??
-    normalizeLinkedInProfileQueryUrn(asString(data?.profileUrn)) ??
-    normalizeLinkedInProfileQueryUrn(asString(data?.urn));
+    findProfileQueryUrn(storedUrns) ??
+    buildLinkedInProfileQueryUrnCandidates(storedUrns)[0];
 
   return {
     username,
     profileUrn,
   };
+}
+
+/**
+ * Carries the identifier we looked a profile up with into the normalized
+ * profile when the provider payload came back without a URN.
+ *
+ * Some treg providers echo no id, so `urn` normalizes to "" and callers that
+ * page a profile's posts treat the profile as having no posts at all. The
+ * identifiers the caller already supplied are the truthful fallback.
+ */
+export function withLinkedInProfileUrnFallback<T extends { urn: string }>(
+  profile: T,
+  requestedIdentifiers: ReadonlyArray<string | null | undefined>
+): T {
+  if (asString(profile?.urn)) {
+    return profile;
+  }
+
+  const fallback = findProfileQueryUrn(requestedIdentifiers);
+  return fallback ? { ...profile, urn: fallback } : profile;
 }

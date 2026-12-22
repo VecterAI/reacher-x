@@ -1,3 +1,4 @@
+import { extractAvatarUrl } from "@/convex/lib/prospectIdentityCore";
 import { getStringProperty } from "@/convex/lib/typeGuards";
 import type { ProspectProfileData } from "../ui/components/ProspectProfilePanel";
 import type { PipelineStage } from "../ui/components/PipelineTimeline";
@@ -153,7 +154,7 @@ export function normalizeProspectProfileData(
       (user?.screen_name ? `https://x.com/${user.screen_name}` : undefined);
   } else if (prospect.platform === "linkedin") {
     const author = data?.author as Record<string, unknown> | undefined;
-    avatarUrl = (author?.profilePictureURL as string) || undefined;
+    avatarUrl = extractAvatarUrl(data);
     profileUrl =
       (socialProfiles?.linkedin?.url as string | undefined) ||
       (author?.url as string) ||

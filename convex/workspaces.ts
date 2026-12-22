@@ -1,5 +1,6 @@
 import { validateSyntheticProfileExamples } from "./lib/syntheticProfileCore";
 import { getWorkspaceIcpRefreshFingerprint } from "./lib/workspaceIcpSignalsCore";
+import { throwAppError } from "./lib/appError";
 import { v } from "convex/values";
 import type { WorkflowId } from "@convex-dev/workflow";
 import {
@@ -40,7 +41,6 @@ import {
 } from "./lib/accessHelpers";
 import { assertValidWorkspaceName } from "./lib/workspaceNameHelpers";
 import { hasRequiredWorkspaceAgentData } from "./lib/workspaceSetup";
-import { isWorkspaceAutomationActive } from "./lib/workspaceSystem";
 import { getActiveSetupSessionForUser } from "./lib/setupSessionCore";
 
 /**
@@ -810,7 +810,7 @@ export const setWorkspaceReportingTimeZone = mutation({
     });
 
     if (!isValidTimeZoneIdentifier(args.timeZone)) {
-      throw new Error("Invalid reporting timezone");
+      throwAppError("INVALID_INPUT", "Invalid reporting timezone.");
     }
 
     const reportingTimeZone = normalizeTimeZoneIdentifier(args.timeZone);
@@ -1038,17 +1038,30 @@ export const pauseInactiveWorkspaces = internalAction({
   },
 });
 
+type ReconcileWorkspaceCapacityResult =
+  | { ok: false; reason: "workspace_not_found" | "workspace_deleting" }
+  | {
+      ok: true;
+      capacityBlocked: true;
+      pausedWorkflowStatus: WorkspaceDoc["prospectingWorkflowStatus"];
+    }
+  | { ok: true; capacityBlocked: false };
+
 export const reconcileWorkspaceCapacityStateInternal = internalAction({
   args: {
     workspaceId: v.id("workspaces"),
   },
-  handler: async (ctx, args) => {
+  handler: async (ctx, args): Promise<ReconcileWorkspaceCapacityResult> => {
     const workspace = await ctx.runQuery(internal.workspaces.getById, {
       workspaceId: args.workspaceId,
     });
 
     if (!workspace) {
       return { ok: false as const, reason: "workspace_not_found" };
+    }
+
+    if (workspace.deletionStartedAt !== undefined) {
+      return { ok: false as const, reason: "workspace_deleting" as const };
     }
 
     const limitState = await ctx.runQuery(
@@ -1060,6 +1073,12 @@ export const reconcileWorkspaceCapacityStateInternal = internalAction({
     const capacityBlocked = limitState.limitReached;
 
     if (capacityBlocked) {
+      const nextWorkflowStatus =
+        workspace.prospectingWorkflowStatus === "running" ||
+        workspace.prospectingWorkflowStatus === "limit_reached"
+          ? ("limit_reached" as const)
+          : workspace.prospectingWorkflowStatus;
+
       if (workspace.prospectingWorkflowStatus === "running") {
         if (workspace.prospectingWorkflowId) {
           try {
@@ -1082,12 +1101,12 @@ export const reconcileWorkspaceCapacityStateInternal = internalAction({
           }
         );
       } else if (
-        workspace.prospectingWorkflowStatus !== "limit_reached" ||
-        workspace.prospectingLimitCycleStart === undefined
+        workspace.prospectingWorkflowStatus === "limit_reached" &&
+        workspace.prospectingLimitCycleStart !== limitState.cycleStart
       ) {
-        // Re-writing the status also backfills the cycle window for
-        // workspaces that hit the limit before cycle tracking existed, so
-        // they can auto-resume on their next genuine renewal.
+        // Refresh the cycle window for workspaces already at the limit (and
+        // backfill workspaces that hit the limit before cycle tracking existed)
+        // without overwriting manually paused or stopped workspaces.
         await ctx.runMutation(
           internal.workflows.prospecting.updateWorkflowStatus,
           {
@@ -1185,25 +1204,11 @@ export const reconcileWorkspaceCapacityStateInternal = internalAction({
       return {
         ok: true as const,
         capacityBlocked: true,
-        pausedWorkflowStatus: "limit_reached" as const,
+        pausedWorkflowStatus: nextWorkflowStatus,
       };
     }
 
-    await ctx.runMutation(
-      internal.socialapiMonitors.resumeWorkspaceMonitorsInternal,
-      {
-        workspaceId: args.workspaceId,
-      }
-    );
-    // Only running workspaces consume seed monitor webhooks. Workspaces that
-    // stay dormant here get their monitors recreated when they actually
-    // resume; resyncing them now would create monitors the hourly drain
-    // deletes again.
-    if (isWorkspaceAutomationActive(workspace)) {
-      await scheduleSeedMonitorResync(ctx, args.workspaceId);
-    }
-
-    if (
+    const shouldRestartLimitReached =
       workspace.prospectingWorkflowStatus === "limit_reached" &&
       hasRequiredWorkspaceAgentData(workspace) &&
       // Capacity freed by mid-cycle disqualifications must not restart
@@ -1212,8 +1217,9 @@ export const reconcileWorkspaceCapacityStateInternal = internalAction({
       // before cycle tracking exist stay paused until a new limit event
       // records their cycle or a user resumes manually.
       typeof workspace.prospectingLimitCycleStart === "number" &&
-      workspace.prospectingLimitCycleStart !== limitState.cycleStart
-    ) {
+      workspace.prospectingLimitCycleStart !== limitState.cycleStart;
+
+    if (shouldRestartLimitReached) {
       await ctx.runAction(
         internal.workspaces.startProspectingWorkflowInternal,
         {
@@ -1223,6 +1229,30 @@ export const reconcileWorkspaceCapacityStateInternal = internalAction({
           resetRecoveryAttempts: false,
         }
       );
+    }
+
+    const latestWorkspace = await ctx.runQuery(internal.workspaces.getById, {
+      workspaceId: args.workspaceId,
+    });
+
+    if (!latestWorkspace || latestWorkspace.deletionStartedAt !== undefined) {
+      return { ok: false as const, reason: "workspace_deleting" as const };
+    }
+
+    if (latestWorkspace.prospectingWorkflowStatus !== "running") {
+      return { ok: true as const, capacityBlocked: false };
+    }
+
+    // Workspaces restarted via startProspectingWorkflowInternal above already
+    // resumed monitors and scheduled seed monitor resync.
+    if (!shouldRestartLimitReached) {
+      await ctx.runMutation(
+        internal.socialapiMonitors.resumeWorkspaceMonitorsInternal,
+        {
+          workspaceId: args.workspaceId,
+        }
+      );
+      await scheduleSeedMonitorResync(ctx, args.workspaceId);
     }
 
     const prospects = await ctx.runQuery(
@@ -1842,7 +1872,10 @@ export const createWorkspaceInternal = internalMutation({
       }
     );
     if (!eligibility.allowed) {
-      throw new Error(eligibility.reason ?? "Workspace limit reached");
+      throwAppError(
+        "PLAN_LIMIT_REACHED",
+        eligibility.reason ?? "Workspace limit reached."
+      );
     }
 
     const now = getCurrentUTCTimestamp();
@@ -2074,7 +2107,8 @@ type StartProspectingWorkflowOutcome =
   | "started"
   | "rearmed_running_workflow"
   | "refreshing_icps"
-  | "limit_reached";
+  | "limit_reached"
+  | "workspace_deleting";
 
 type RecoverProspectingWorkflowOutcome =
   | "restarted"
@@ -2125,6 +2159,14 @@ export const startProspectingWorkflow = action({
 
     if (!workspace || workspace.userId !== user._id) {
       throw new Error("Workspace not found");
+    }
+
+    if (workspace.deletionStartedAt !== undefined) {
+      return {
+        success: false,
+        outcome: "workspace_deleting",
+        error: "This workspace is being deleted.",
+      };
     }
 
     const hasRequiredSetupData = hasRequiredWorkspaceAgentData(workspace);
@@ -2311,6 +2353,14 @@ export const startProspectingWorkflowInternal = internalAction({
       throw new Error("Workspace not found");
     }
 
+    if (workspace.deletionStartedAt !== undefined) {
+      return {
+        success: false,
+        outcome: "workspace_deleting",
+        error: "This workspace is being deleted.",
+      };
+    }
+
     const hasRequiredSetupData = hasRequiredWorkspaceAgentData(workspace);
     if (!hasRequiredSetupData) {
       throw new Error("Workspace setup is incomplete");
@@ -2479,6 +2529,13 @@ export const restartProspectingWorkflowForSetupInternal = internalAction({
       throw new Error("Workspace not found");
     }
 
+    if (workspace.deletionStartedAt !== undefined) {
+      return {
+        success: false,
+        error: "This workspace is being deleted.",
+      };
+    }
+
     const hasRequiredSetupData = hasRequiredWorkspaceAgentData(workspace);
     if (!hasRequiredSetupData) {
       throw new Error("Workspace setup is incomplete");
@@ -2526,6 +2583,12 @@ export const restartProspectingWorkflowForSetupCommitInternal =
       const workspace = await ctx.db.get(args.workspaceId);
       if (!workspace || !hasRequiredWorkspaceAgentData(workspace)) {
         throw new Error("Workspace setup is incomplete");
+      }
+      if (workspace.deletionStartedAt !== undefined) {
+        return {
+          success: false,
+          error: "This workspace is being deleted.",
+        };
       }
       if (
         args.expectedTargetingFingerprint !== undefined &&

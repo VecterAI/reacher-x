@@ -5,10 +5,8 @@
  * Displays the main overview content for a prospect profile.
  */
 
-import * as React from "react";
-import { cn, parseText } from "@/shared/lib/utils";
-import { Button } from "@/shared/ui/components/Button";
 import { Separator } from "@/shared/ui/components/Separator";
+import { BriefIntro } from "../BriefIntro";
 import { PipelineTimeline, type PipelineStage } from "../PipelineTimeline";
 import { ProspectDetailsCard } from "../ProspectDetailsCard";
 import { PainSolutionGrid, type PainPoint } from "../PainSolutionGrid";
@@ -68,33 +66,9 @@ export function OverviewTab({
   onFinanceClick,
   onTwitterClick,
 }: OverviewTabProps) {
-  const [showFullIntro, setShowFullIntro] = React.useState(false);
-
   return (
     <>
-      {briefIntro && (
-        <section className="space-y-2 px-4 pb-4">
-          <h3 className="text-sm font-medium">Brief intro</h3>
-          <p
-            className={cn(
-              "text-foreground [&_a]:text-muted-foreground text-sm whitespace-pre-line [&_a]:hover:underline",
-              !showFullIntro && "line-clamp-3"
-            )}
-          >
-            {parseText(briefIntro, { urls: bioUrlEntities })}
-          </p>
-          {briefIntro.length > 150 && (
-            <Button
-              variant="link"
-              size="sm"
-              className="h-auto p-0 text-xs"
-              onClick={() => setShowFullIntro((prev) => !prev)}
-            >
-              {showFullIntro ? "Show less" : "Show more"}
-            </Button>
-          )}
-        </section>
-      )}
+      {briefIntro && <BriefIntro text={briefIntro} urls={bioUrlEntities} />}
 
       <Separator />
 

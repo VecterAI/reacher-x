@@ -360,6 +360,10 @@ function sanitizeLinkedInPostForWorkflow(
 
       const rawType = asString(mediaRecord.type);
       const url = asString(mediaRecord.url);
+      const posterUrl = asString(mediaRecord.posterUrl);
+      if (!url && rawType === "video" && posterUrl) {
+        return { type: "video", unavailable: true, posterUrl };
+      }
       const normalizedType = normalizeLinkedInMediaType(rawType, url);
       if (!normalizedType || !url) {
         return null;
@@ -368,7 +372,7 @@ function sanitizeLinkedInPostForWorkflow(
       return compactObject({
         type: normalizedType,
         url,
-        posterUrl: asString(mediaRecord.posterUrl),
+        posterUrl,
         title: asString(mediaRecord.title),
         description: asString(mediaRecord.description),
         faviconUrl: asString(mediaRecord.faviconUrl),
@@ -429,6 +433,30 @@ export function sanitizeLinkedInProfileForWorkflow(
 ): Record<string, unknown> {
   const geo = isRecord(value.geo) ? value.geo : null;
   const positions = Array.isArray(value.position) ? value.position : [];
+  const rawLanguages = Array.isArray(value.languages) ? value.languages : [];
+  const sanitizedLanguages = compactArray(
+    rawLanguages.slice(0, 12).map((item) => {
+      if (typeof item === "string") {
+        const name = asString(item);
+        return name ? { name } : null;
+      }
+      const language = isRecord(item) ? item : null;
+      if (!language) {
+        return null;
+      }
+      const name =
+        asString(language.name) ??
+        asString(language.language) ??
+        asString(language.title);
+      if (!name) {
+        return null;
+      }
+      return compactObject({
+        name,
+        proficiency: asString(language.proficiency) ?? asString(language.level),
+      });
+    })
+  );
   const profileUrl = asString(value.url);
   const usernameFromUrl = profileUrl
     ? extractLinkedInUsername(profileUrl)
@@ -472,7 +500,9 @@ export function sanitizeLinkedInProfileForWorkflow(
     description: asString(value.description),
     website: asString(value.website),
     profilePictureURL:
-      asString(value.profilePictureURL) ?? asString(value.avatarUrl),
+      asString(value.profilePictureURL) ??
+      asString(value.profilePicture) ??
+      asString(value.avatarUrl),
     geo:
       geo && asString(geo.full)
         ? {
@@ -482,6 +512,8 @@ export function sanitizeLinkedInProfileForWorkflow(
           ? { full: asString(value.location) }
           : undefined,
     position: sanitizedPositions.length > 0 ? sanitizedPositions : undefined,
+    languages: sanitizedLanguages.length > 0 ? sanitizedLanguages : undefined,
+    profileLanguage: asString(value.profileLanguage),
   });
 }
 

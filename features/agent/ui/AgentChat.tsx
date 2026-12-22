@@ -1,6 +1,10 @@
 "use client";
 
 import { useApproveOutreachPlan } from "@/shared/hooks/useApproveOutreachPlan";
+import {
+  captureClientErrorMessage,
+  getClientErrorMessage,
+} from "@/shared/lib/errors";
 
 /**
  * AgentChat - Main agent chat interface with streaming support
@@ -39,6 +43,7 @@ import {
   resolveReasoningDisclosureRequest,
 } from "../lib/reasoningDisclosure";
 import { getUIMessageDisplayText } from "../lib/uiMessageText";
+import { buildRecentAutocompleteMessages } from "@/shared/lib/autocomplete/inlineAutocomplete";
 import {
   indexSetupProfileSnapshotsByAssistantMessage,
   type SetupProfileSnapshot,
@@ -3342,8 +3347,11 @@ export function AgentChat({
       toast.success("Starting a fresh setup from step one.");
     } catch (error) {
       toast.error("Could not reset setup", {
-        description:
-          error instanceof Error ? error.message : "Please try again.",
+        description: captureClientErrorMessage(
+          error,
+          "Please try again.",
+          "AgentChat"
+        ),
       });
     }
   }, [
@@ -3374,8 +3382,11 @@ export function AgentChat({
       toast.success("Draft removed. Switched back to your workspace.");
     } catch (error) {
       toast.error("Could not delete draft", {
-        description:
-          error instanceof Error ? error.message : "Please try again.",
+        description: captureClientErrorMessage(
+          error,
+          "Please try again.",
+          "AgentChat"
+        ),
       });
     }
   }, [
@@ -3428,9 +3439,11 @@ export function AgentChat({
       });
     } catch (error) {
       toast.error(
-        error instanceof Error
-          ? error.message
-          : "Could not retry. Please try again."
+        captureClientErrorMessage(
+          error,
+          "Could not retry. Please try again.",
+          "AgentChat"
+        )
       );
     }
   }, [retrySetup, setupSessionForInlineCard]);
@@ -3533,14 +3546,37 @@ export function AgentChat({
 
     agentComposerApi.insertEmoji("@");
   }, [agentComposerApi, isComposerLocked]);
+  const recentAgentAutocompleteMessages = useMemo(
+    () =>
+      buildRecentAutocompleteMessages(
+        displayMessages
+          .filter(
+            (message) => message.role === "user" || message.role === "assistant"
+          )
+          .map((message) => ({
+            role: message.role === "user" ? "user" : "assistant",
+            text: getUIMessageDisplayText(message),
+          }))
+      ),
+    [displayMessages]
+  );
+
   const agentInlineAutocompleteContext = useMemo(
     () => ({
       surfaceLabel: "agent_chat",
+      workspaceId: effectiveWorkspaceId ?? undefined,
       prospectId,
       threadId: effectiveThreadId ?? threadId,
       platform: "generic" as const,
+      recentMessages: recentAgentAutocompleteMessages,
     }),
-    [effectiveThreadId, prospectId, threadId]
+    [
+      effectiveThreadId,
+      effectiveWorkspaceId,
+      prospectId,
+      recentAgentAutocompleteMessages,
+      threadId,
+    ]
   );
 
   // Track if we've synced generatedThreadId to URL
@@ -4090,7 +4126,7 @@ export function AgentChat({
                       className="mb-6"
                     >
                       <SystemMessage variant="error">
-                        {error.message || "Please try again."}
+                        {getClientErrorMessage(error, "Please try again.")}
                       </SystemMessage>
                     </MessageScrollerItem>
                   )}
@@ -4100,8 +4136,10 @@ export function AgentChat({
                       className="mb-6"
                     >
                       <SystemMessage variant="warning">
-                        {workspaceStatusQuery.error.message ||
-                          "Workspace status is unavailable. Agent actions may be limited until this resolves."}
+                        {getClientErrorMessage(
+                          workspaceStatusQuery.error,
+                          "Workspace status is unavailable. Agent actions may be limited until this resolves."
+                        )}
                       </SystemMessage>
                     </MessageScrollerItem>
                   )}

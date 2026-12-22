@@ -289,6 +289,7 @@ export async function recordProviderRequestOutcome(args: {
   httpStatus?: number;
   error?: unknown;
   healthEvidence?: boolean;
+  affectsCircuit?: boolean;
 }) {
   const failure =
     args.outcome === "error"
@@ -317,6 +318,7 @@ export async function recordProviderRequestOutcome(args: {
           ? (args.healthEvidence ?? (args.usage?.billableUnits ?? 0) > 0)
           : (args.healthEvidence ??
             isProviderHealthEvidenceHttpStatus(args.httpStatus)),
+      affectsCircuit: args.affectsCircuit,
     }
   );
 }

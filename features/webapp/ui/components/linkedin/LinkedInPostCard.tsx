@@ -200,7 +200,11 @@ export const LinkedInPostCard: React.FC<LinkedInPostCardProps> = ({
               />
             </div>
           )}
-        <LinkedInMediaGrid media={post.media} className="mt-2" />
+        <LinkedInMediaGrid
+          media={post.media}
+          postUrl={post.url}
+          className="mt-2"
+        />
         {effectiveQuotedPost && (
           <div className="mt-2">
             <QuoteLinkedInCard

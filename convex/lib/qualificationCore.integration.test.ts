@@ -285,4 +285,17 @@ describe("direct strong qualification and profile evidence", () => {
     }
     expect(robustGenerateObject).not.toHaveBeenCalled();
   });
+  test("prompt treats profileLanguage and localized labels as valid language evidence", async () => {
+    vi.mocked(robustGenerateObject).mockResolvedValueOnce(
+      response("not_matched")
+    );
+    await qualifyProspectCore(params);
+    const prompt = vi.mocked(robustGenerateObject).mock.calls[0]?.[0].prompt;
+    expect(prompt).toContain("profile or either language criterion");
+    expect(prompt).toContain("profileLanguage / LinkedIn profile language");
+    expect(prompt).toContain("Английский");
+    expect(prompt).toContain(
+      "Do not treat omitting that language from a languages list as counterevidence"
+    );
+  });
 });

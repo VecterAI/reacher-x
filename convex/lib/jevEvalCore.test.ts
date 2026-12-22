@@ -201,6 +201,16 @@ describe("buildJevQualificationState", () => {
     expect(bundle.state.verdict_rules).toContain(
       "Missing fields, absent data, or inconclusive signals are NEVER not_matched"
     );
+    expect(bundle.state.verdict_rules).toContain(
+      "profile or either language criterion (never an activity-only criterion)"
+    );
+    expect(bundle.state.verdict_rules).toContain(
+      "matching profileLanguage, or prospect-authored profile text, posts, or localized field labels"
+    );
+    expect(bundle.state.verdict_rules).toContain("Английский");
+    expect(bundle.state.verdict_rules).toContain(
+      "omitting that language from a languages list is not counterevidence"
+    );
     const icpContext = bundle.state.icp_context as Record<string, unknown>;
     expect(icpContext.pain_points).toEqual(["switching from competitor"]);
     expect(icpContext.discovery_queries).toEqual(["I use"]);

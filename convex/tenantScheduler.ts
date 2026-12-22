@@ -40,6 +40,10 @@ import {
   deriveHighLoadNotice,
 } from "./lib/tenantSchedulerCore";
 import { areAutonomousJobsPaused } from "./lib/autonomousJobHelpers";
+import {
+  formatBlockedWorkMessage,
+  type BackgroundWorkBlockReason,
+} from "./lib/backgroundWorkGuards";
 import { resolvePoolLimits } from "./lib/benchmarkConcurrency";
 import {
   completeTenantJob,
@@ -1154,11 +1158,19 @@ export const handleWorkflowAdmissionComplete = internalMutation({
       return null;
     }
 
-    const returnValue = args.result.returnValue as { workflowId?: string };
+    const returnValue = args.result.returnValue as {
+      workflowId?: string;
+      blockedReasons?: BackgroundWorkBlockReason[];
+    };
     if (!returnValue.workflowId) {
+      // Blocked work never ran, so it must not look like a success.
+      const { blockedReasons } = returnValue;
       await completeTenantJob(ctx, {
         jobId: args.context.jobId,
-        status: "succeeded",
+        status: blockedReasons ? "cancelled" : "succeeded",
+        errorMessage: blockedReasons
+          ? formatBlockedWorkMessage(blockedReasons)
+          : undefined,
       });
       return null;
     }

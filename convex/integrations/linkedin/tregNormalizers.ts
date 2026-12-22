@@ -1,4 +1,6 @@
+import { isLinkedInCdnImageUrl } from "../../../shared/lib/linkedin/media";
 import { getLinkedInActivityTimestamp } from "../../../shared/lib/linkedin/post";
+import { longestText } from "../../../shared/lib/utils/text/longestText";
 import { extractLinkedInUsername } from "../../../shared/lib/utils/url/socialProfiles";
 import { getCurrentUTCTimestamp } from "../../../shared/lib/utils/time/timeUtils";
 import type {
@@ -13,7 +15,7 @@ import type {
 } from "./getProfile";
 import type { LinkedInProfilePost } from "./getProfilePosts";
 import type { LinkedInPerson } from "./searchPeople";
-import type { LinkedInPost } from "./searchPosts";
+import type { LinkedInMediaContent, LinkedInPost } from "./searchPosts";
 
 type LooseRecord = Record<string, unknown>;
 
@@ -72,6 +74,82 @@ function unwrapOutput(raw: unknown): LooseRecord {
   return root;
 }
 
+/** Renames snake_case fields, so each field has 1 name whichever vendor sent it. */
+function toCamelCaseKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(toCamelCaseKeys);
+  const record = asRecord(value);
+  if (!record) return value;
+  return Object.fromEntries(
+    Object.entries(record).map(([key, item]) => [
+      key.replace(/(?<=[a-z0-9])_([a-z0-9])/g, (_match, letter: string) =>
+        letter.toUpperCase()
+      ),
+      toCamelCaseKeys(item),
+    ])
+  );
+}
+
+/** Steps through the wrappers vendors put around 1 person or company. */
+function unwrapEntity(value: unknown): LooseRecord {
+  const record = asRecord(Array.isArray(value) ? value[0] : value);
+  if (!record) return {};
+  const inner =
+    record.element ??
+    asRecordArray(record.rows)[0] ??
+    record.output ??
+    record.data ??
+    record.profile;
+  return asRecord(inner) ? unwrapEntity(inner) : record;
+}
+
+/**
+ * Reads 1 person or company. A routed answer has only a few fields in `output`
+ * and keeps the vendor's full answer, with photo and banner, in `raw`.
+ */
+function readEntity(raw: unknown): LooseRecord {
+  const root = asRecord(raw);
+  const vendor = asRecord(
+    toCamelCaseKeys(unwrapEntity(root?._treg ? root.raw : raw))
+  );
+  if (!root?._treg) return vendor ?? {};
+  return overlay(asRecord(toCamelCaseKeys(root.output)), vendor);
+}
+
+function isEmptyOverlayValue(value: unknown): boolean {
+  return (
+    value === null ||
+    value === undefined ||
+    (typeof value === "string" && value.trim().length === 0) ||
+    (Array.isArray(value) && value.length === 0)
+  );
+}
+
+/** Puts `top` over `base`, but an empty field never hides a filled one. */
+function overlay(
+  base: LooseRecord | null,
+  top: LooseRecord | null
+): LooseRecord {
+  const merged = { ...base };
+  for (const [key, value] of Object.entries(top ?? {})) {
+    if (!isEmptyOverlayValue(value)) merged[key] = value;
+  }
+  return merged;
+}
+
+/** Vendors send an image as a link, as `{ url, sizes }`, or as a list of sizes. */
+function getImageUrl(...values: unknown[]): string | undefined {
+  for (const value of values) {
+    const image = asRecord(value);
+    const largest = asRecordArray(image?.sizes ?? value)
+      .filter((size) => asString(size.url))
+      .sort((a, b) => (asNumber(b.width) ?? 0) - (asNumber(a.width) ?? 0))[0];
+    const url =
+      asString(value) ?? asString(image?.url) ?? asString(largest?.url);
+    if (url) return url;
+  }
+  return undefined;
+}
+
 const MAX_JS_DATE_MS = 8_640_000_000_000_000;
 
 function toValidDateTimestampMs(ms: number): number | undefined {
@@ -110,6 +188,12 @@ function parseTimestampMs(value: unknown): number | undefined {
   return undefined;
 }
 
+/** "Feb" or "February" becomes 2, anything else 0. */
+function getMonthIndex(value: unknown): number {
+  const name = asString(value)?.slice(0, 3).toLowerCase() ?? "";
+  return MONTH_INDEX_BY_ABBR[name] ?? 0;
+}
+
 function parseDatePart(input: unknown): {
   year: number;
   month: number;
@@ -119,11 +203,11 @@ function parseDatePart(input: unknown): {
   if (rec) {
     return {
       year: asNumber(rec.year) ?? 0,
-      month: asNumber(rec.month) ?? 0,
+      month: asNumber(rec.month) ?? getMonthIndex(rec.month),
       day: asNumber(rec.day) ?? 0,
     };
   }
-  const str = asString(input);
+  const str = typeof input === "number" ? String(input) : asString(input);
   if (!str || /present/i.test(str)) {
     return { year: 0, month: 0, day: 0 };
   }
@@ -131,7 +215,7 @@ function parseDatePart(input: unknown): {
   if (monthYear) {
     return {
       year: Number(monthYear[2]),
-      month: MONTH_INDEX_BY_ABBR[monthYear[1].toLowerCase()] ?? 0,
+      month: getMonthIndex(monthYear[1]),
       day: 0,
     };
   }
@@ -297,6 +381,14 @@ export function normalizeTregPeopleSearchPage(
     root.people ?? root.elements ?? root.results ?? root.items
   );
 
+  // Exa's photos are only in the vendor's full answer.
+  const vendorPhotos = new Map(
+    asRecordArray(asRecord(asRecord(raw)?.raw)?.results).map((item) => [
+      extractLinkedInUsername(asString(item.url) ?? ""),
+      asString(item.image),
+    ])
+  );
+
   const people: LinkedInPerson[] = [];
   for (const row of rows) {
     const rawUrl =
@@ -340,13 +432,15 @@ export function normalizeTregPeopleSearchPage(
       asString(row.headline) ??
       (title && company ? `${title} at ${company}` : (title ?? ""));
 
-    const photoRecord = asRecord(row.photo);
+    const vendorPhoto = vendorPhotos.get(publicIdentifier);
     const profilePictureURL =
-      asString(row.profilePictureURL) ??
-      asString(row.profilePictureUrl) ??
-      asString(row.photo) ??
-      asString(photoRecord?.url) ??
-      "";
+      getImageUrl(
+        row.profilePictureURL,
+        row.profilePictureUrl,
+        row.photo,
+        // Skips LinkedIn's grey placeholder image.
+        vendorPhoto && isLinkedInCdnImageUrl(vendorPhoto) ? vendorPhoto : null
+      ) ?? "";
 
     people.push({
       urn: urn || profileID || url,
@@ -403,6 +497,19 @@ function extractActivityIdFromPostUrl(url?: string): string | undefined {
   return undefined;
 }
 
+/** The original post inside a repost. Harvestapi calls it `repost`. */
+function getResharedRecord(record: LooseRecord): LooseRecord | null {
+  return (
+    asRecord(record.resharedPostContent) ??
+    asRecord(record.resharedPost) ??
+    asRecord(record.repost)
+  );
+}
+
+function getPostHeader(record: LooseRecord): string | undefined {
+  return asString(record.header) ?? asString(asRecord(record.header)?.text);
+}
+
 function normalizeHarvestOrGenericPost(
   record: LooseRecord
 ): LinkedInPost | null {
@@ -430,7 +537,13 @@ function normalizeHarvestOrGenericPost(
     asString(record.commentary) ??
     "";
 
-  const authorRec = asRecord(record.author) ?? asRecord(record.profile) ?? {};
+  // Anyapi puts the author's fields on the post itself.
+  const authorRec = asRecord(record.author) ??
+    asRecord(record.profile) ?? {
+      name: record.authorName,
+      url: record.authorUrl,
+      image: record.avatarUrl,
+    };
   const avatarRec = asRecord(authorRec.avatar);
   const authorUrl =
     asString(authorRec.url) ?? asString(authorRec.linkedinUrl) ?? "";
@@ -453,6 +566,7 @@ function normalizeHarvestOrGenericPost(
     parseTimestampMs(record.datePublished) ??
     parseTimestampMs(record.date) ??
     parseTimestampMs(record.createdAt) ??
+    parseTimestampMs(record.createdUtc) ??
     getLinkedInActivityTimestamp(urn) ??
     getCurrentUTCTimestamp();
   const postedAtRec = asRecord(record.postedAt);
@@ -486,13 +600,22 @@ function normalizeHarvestOrGenericPost(
       mediaContent.push({ type: "image", url });
     }
   }
-  const postVideo = asRecord(record.postVideo);
-  const videoUrl = asString(postVideo?.videoUrl) ?? asString(record.videoUrl);
-  if (videoUrl) {
-    mediaContent.push({ type: "video", url: videoUrl });
+  const video = getPostVideo(record);
+  if (video) mediaContent.push(video);
+
+  // Scrapecreators lists a post's images as plain links.
+  for (const item of Array.isArray(record.images) ? record.images : []) {
+    const url = asString(item);
+    if (url) mediaContent.push({ type: "image", url });
   }
 
+  const resharedRec = getResharedRecord(record);
+
   return {
+    header: getPostHeader(record),
+    resharedPostContent: resharedRec
+      ? (normalizeHarvestOrGenericPost(resharedRec) ?? undefined)
+      : undefined,
     urn,
     postID,
     postURL,
@@ -507,6 +630,7 @@ function normalizeHarvestOrGenericPost(
         asString(authorRec.profilePictureURL) ??
         asString(authorRec.profilePictureUrl) ??
         asString(avatarRec?.url) ??
+        asString(authorRec.image) ??
         "",
     },
     postedAt: {
@@ -519,6 +643,7 @@ function normalizeHarvestOrGenericPost(
         asNumber(engagementRec.totalReactions) ??
         asNumber(engagementRec.likes) ??
         asNumber(record.reactionCount) ??
+        asNumber(record.likeCount) ??
         0,
       commentsCount:
         asNumber(engagementRec.commentsCount) ??
@@ -548,7 +673,9 @@ export function normalizeTregSearchPostsPage(
   hasMore: boolean;
   nextPaginationToken: string | null;
 } {
-  const root = unwrapOutput(raw);
+  const output = unwrapOutput(raw);
+  // Anyapi answers with `output.data.posts`.
+  const root = asRecord(output.data) ?? output;
   const rows = asRecordArray(
     root.elements ??
       root.posts ??
@@ -609,20 +736,28 @@ function normalizePositionEntry(entry: LooseRecord): LinkedInPosition {
     companyName:
       asString(entry.companyName) ??
       asString(entry.name) ??
+      asString(entry.company) ??
       asString(companyRec?.name) ??
       "",
     companyUsername:
       asString(entry.companyUsername) ??
       asString(entry.companyPublicId) ??
+      asString(entry.companyUniversalName) ??
       asString(companyRec?.universalName) ??
       "",
     companyURL:
       asString(entry.companyURL) ??
       asString(entry.companyLinkedinUrl) ??
+      asString(entry.companyUrl) ??
+      asString(entry.url) ??
       asString(companyRec?.linkedinUrl) ??
       "",
     companyLogo:
-      asString(entry.companyLogo) ?? asString(companyRec?.logoUrl) ?? "",
+      getImageUrl(
+        entry.companyLogo,
+        entry.companyLogoUrl,
+        companyRec?.logoUrl
+      ) ?? "",
     companyIndustry:
       asString(entry.companyIndustry) ?? asString(companyRec?.industry) ?? "",
     companyStaffCountRange: asString(entry.companyStaffCountRange) ?? "",
@@ -643,12 +778,25 @@ function normalizePositionEntry(entry: LooseRecord): LinkedInPosition {
   };
 }
 
+function normalizeEducation(entry: LooseRecord): LooseRecord {
+  return {
+    ...entry,
+    ...parseDateRange(
+      undefined,
+      entry.start ?? entry.startDate ?? entry.startYear,
+      entry.end ?? entry.endDate ?? entry.endYear
+    ),
+    schoolName: entry.schoolName ?? entry.school ?? entry.title,
+    schoolLogo: getImageUrl(entry.schoolLogo, entry.instituteLogoUrl),
+  };
+}
+
 /** Normalize full LinkedIn profile from fetchinio, treg routed, or harvestapi. */
 export function normalizeTregUserProfile(raw: unknown): {
   profile: LinkedInProfile;
   supplemental: TregProfileSupplemental;
 } {
-  const root = unwrapOutput(raw);
+  const root = readEntity(raw);
   const profileUrl = asString(root.url) ?? asString(root.linkedinUrl) ?? "";
   const username =
     asString(root.publicIdentifier) ??
@@ -657,7 +805,10 @@ export function normalizeTregUserProfile(raw: unknown): {
     "";
   const profileId =
     asString(root.profileId) ??
-    asString(root.id)?.replace(/^urn:li:fsd_profile:/i, "") ??
+    (asString(root.entityUrn) ?? asString(root.id))?.replace(
+      /^urn:li:fsd_profile:/i,
+      ""
+    ) ??
     username;
   const urn =
     asString(root.urn) ??
@@ -678,6 +829,7 @@ export function normalizeTregUserProfile(raw: unknown): {
     asString(locationRec?.linkedinText) ??
     asString(locationRec?.full) ??
     asString(root.location) ??
+    asString(root.locality) ??
     "";
   const geoCountry =
     asString(root.geoCountryName) ?? asString(locationRec?.country) ?? "";
@@ -718,11 +870,12 @@ export function normalizeTregUserProfile(raw: unknown): {
         return { name: item.trim(), proficiency: "" };
       }
       const rec = asRecord(item);
-      const name = asString(rec?.name);
+      const name =
+        asString(rec?.name) ?? asString(rec?.language) ?? asString(rec?.title);
       if (!name) return null;
       return {
         name,
-        proficiency: asString(rec?.proficiency) ?? "",
+        proficiency: asString(rec?.proficiency) ?? asString(rec?.level) ?? "",
       };
     })
     .filter(
@@ -751,16 +904,24 @@ export function normalizeTregUserProfile(raw: unknown): {
     isCreator: asBoolean(root.creator) ?? asBoolean(root.isCreator) ?? false,
     isPremium: asBoolean(root.premium) ?? asBoolean(root.isPremium) ?? false,
     profilePicture:
-      asString(root.profilePictureUrl) ??
-      asString(root.profilePicture) ??
-      asString(root.photo) ??
+      getImageUrl(
+        root.profilePictureUrl,
+        root.photo,
+        root.profilePicture,
+        root.avatarUrl,
+        root.avatar,
+        root.image,
+        root.profilePic
+      ) ?? "",
+    // `description` can be a short tagline while `about` has the full bio.
+    summary: longestText(root.description, root.about, root.summary) ?? "",
+    // Brightdata calls the headline `position` and fetchinio calls it `title`,
+    // which is the job title elsewhere.
+    headline:
+      asString(root.headline) ??
+      asString(root.position) ??
+      asString(root.title) ??
       "",
-    summary:
-      asString(root.description) ??
-      asString(root.about) ??
-      asString(root.summary) ??
-      "",
-    headline: asString(root.title) ?? asString(root.headline) ?? "",
     geo: {
       country: geoCountry,
       city: geoCity,
@@ -771,11 +932,9 @@ export function normalizeTregUserProfile(raw: unknown): {
     fullPositions: positions,
     skills,
     languages,
-    educations: Array.isArray(root.educations)
-      ? root.educations
-      : Array.isArray(root.education)
-        ? root.education
-        : [],
+    educations: asRecordArray(root.educations ?? root.education).map(
+      normalizeEducation
+    ),
     certifications: Array.isArray(root.certifications)
       ? root.certifications
       : [],
@@ -783,11 +942,20 @@ export function normalizeTregUserProfile(raw: unknown): {
 
   const supplemental: TregProfileSupplemental = {
     followerCount:
-      asNumber(root.followerCount) ?? asNumber(root.followersCount),
+      asNumber(root.followerCount) ??
+      asNumber(root.followersCount) ??
+      asNumber(root.followers),
     connectionsCount:
-      asNumber(root.connectionsCount) ?? asNumber(root.connectionCount),
-    backgroundImageUrl:
-      asString(root.coverImageUrl) ?? asString(root.backgroundImageUrl),
+      asNumber(root.connectionsCount) ??
+      asNumber(root.connectionCount) ??
+      asNumber(root.connections),
+    backgroundImageUrl: getImageUrl(
+      root.coverImageUrl,
+      root.backgroundImageUrl,
+      root.coverPicture,
+      root.bannerImage,
+      root.cover
+    ),
     contactInfo:
       emailAddress || phoneNumber || websites.length > 0
         ? { emailAddress, phoneNumber, websites }
@@ -795,6 +963,23 @@ export function normalizeTregUserProfile(raw: unknown): {
   };
 
   return { profile, supplemental };
+}
+
+/**
+ * Reads a post's video. A video without a playable URL keeps its thumbnail, so
+ * the card can still show it and link to the post.
+ */
+function getPostVideo(record: LooseRecord): LinkedInMediaContent | null {
+  const postVideo = asRecord(record.postVideo);
+  const url = asString(postVideo?.videoUrl) ?? asString(record.videoUrl);
+  const posterUrl = asString(postVideo?.thumbnailUrl);
+  return url || posterUrl
+    ? {
+        type: "video",
+        ...(url ? { url } : {}),
+        ...(posterUrl ? { posterUrl } : {}),
+      }
+    : null;
 }
 
 function normalizeProfilePostRecord(
@@ -822,11 +1007,10 @@ function normalizeProfilePostRecord(
 
   const authorRec = asRecord(record.author) ?? asRecord(record.profile);
   const avatarRec = asRecord(authorRec?.avatar);
-  const headerRec = asRecord(record.header);
   const engagementRec =
     asRecord(record.engagements) ?? asRecord(record.engagement);
 
-  const mediaContent: Array<{ type?: string; url?: string }> = [];
+  const mediaContent: NonNullable<LinkedInProfilePost["mediaContent"]> = [];
   for (const item of asRecordArray(record.mediaContent)) {
     const url = asString(item.url);
     if (url) mediaContent.push({ type: asString(item.type), url });
@@ -848,14 +1032,10 @@ function normalizeProfilePostRecord(
   if (singleImage && !mediaContent.some((m) => m.url === singleImage)) {
     mediaContent.push({ type: "image", url: singleImage });
   }
-  const singleVideo =
-    asString(record.videoUrl) ?? asString(asRecord(record.postVideo)?.videoUrl);
-  if (singleVideo) {
-    mediaContent.push({ type: "video", url: singleVideo });
-  }
+  const video = getPostVideo(record);
+  if (video) mediaContent.push(video);
 
-  const resharedRec =
-    asRecord(record.resharedPostContent) ?? asRecord(record.resharedPost);
+  const resharedRec = getResharedRecord(record);
   const resharedPostContent = resharedRec
     ? (normalizeProfilePostRecord(resharedRec) ?? undefined)
     : undefined;
@@ -869,7 +1049,7 @@ function normalizeProfilePostRecord(
         asString(record.linkedinUrl) ??
         asString(record.shareLinkedinUrl)
     ),
-    header: asString(record.header) ?? asString(headerRec?.text),
+    header: getPostHeader(record),
     text,
     postedAt,
     author: authorRec
@@ -920,13 +1100,19 @@ export function normalizeTregProfilePostsPage(
   nextCursor: string | null;
 } {
   const root = unwrapOutput(raw);
-  const rows = asRecordArray(
-    root.posts ??
-      root.elements ??
-      root.items ??
-      root.results ??
-      (Array.isArray(raw) ? raw : [])
-  );
+  // A routed answer shortens each post and keeps the vendor's full posts, with
+  // their reposts, in `raw`.
+  const vendorPosts = asRecordArray(asRecord(asRecord(raw)?.raw)?.elements);
+  const rows =
+    vendorPosts.length > 0
+      ? vendorPosts
+      : asRecordArray(
+          root.posts ??
+            root.elements ??
+            root.items ??
+            root.results ??
+            (Array.isArray(raw) ? raw : [])
+        );
   const normalized = rows
     .map(normalizeProfilePostRecord)
     .filter((post): post is LinkedInProfilePost => post !== null);
@@ -1167,20 +1353,22 @@ function formatStaffCountRange(value: unknown): string {
 
 /** Normalize company profile from fetchinio, treg routed, or harvestapi. */
 export function normalizeTregCompany(raw: unknown): LinkedInCompany {
-  const root = unwrapOutput(raw);
-  const hq = normalizeHeadquarter(asRecord(root.headquarter));
+  const entity = readEntity(raw);
+  const root = overlay(entity, asRecord(entity.company));
   const locations = asRecordArray(root.locations).map(normalizeHeadquarter);
+  const hq = asRecord(root.headquarter)
+    ? normalizeHeadquarter(asRecord(root.headquarter))
+    : (locations.find((location) => location.headquarter) ??
+      normalizeHeadquarter(asRecord(root.location)));
   const industries = Array.isArray(root.industriesV2)
     ? root.industriesV2.filter(
         (item): item is string => typeof item === "string"
       )
     : Array.isArray(root.industries)
-      ? root.industries.filter(
-          (item): item is string => typeof item === "string"
+      ? root.industries.flatMap(
+          (item) => asString(item) ?? asString(asRecord(item)?.name) ?? []
         )
-      : asString(root.industry)
-        ? [asString(root.industry)!]
-        : [];
+      : [asString(root.industry) ?? asString(root.industries) ?? []].flat();
   const specialities = Array.isArray(root.specialities)
     ? root.specialities.filter(
         (item): item is string => typeof item === "string"
@@ -1200,28 +1388,47 @@ export function normalizeTregCompany(raw: unknown): LinkedInCompany {
       "",
     name: asString(root.name) ?? "",
     universalName:
-      asString(root.publicIdentifier) ?? asString(root.universalName) ?? "",
+      asString(root.publicIdentifier) ??
+      asString(root.universalName) ??
+      asString(root.handle) ??
+      asString(root.slug) ??
+      "",
     linkedinUrl: asString(root.url) ?? asString(root.linkedinUrl) ?? "",
-    description: asString(root.description) ?? "",
-    type: asString(root.companyType) ?? asString(root.type) ?? "",
+    description: asString(root.description) ?? asString(root.about) ?? "",
+    type:
+      asString(root.companyType) ??
+      asString(root.type) ??
+      asString(root.organizationType) ??
+      "",
     images: {
       logo:
-        asString(root.logoUrl) ?? asString(asRecord(root.images)?.logo) ?? "",
+        getImageUrl(root.logoUrl, asRecord(root.images)?.logo, root.logo) ?? "",
       cover:
-        asString(root.coverImageUrl) ??
-        asString(asRecord(root.images)?.cover) ??
-        "",
+        getImageUrl(
+          root.coverImageUrl,
+          root.coverImage,
+          asRecord(root.images)?.cover,
+          root.backgroundCover
+        ) ?? "",
     },
-    staffCount: asNumber(root.employeeCount) ?? asNumber(root.staffCount) ?? 0,
+    staffCount:
+      asNumber(root.employeeCount) ??
+      asNumber(root.staffCount) ??
+      asNumber(root.employeesInLinkedin) ??
+      0,
     headquarter: hq,
     locations,
     industriesV2: industries,
     specialities,
     website: asString(root.websiteUrl) ?? asString(root.website) ?? "",
-    founded: parseDatePart(root.foundedOn ?? root.founded),
-    followerCount: asNumber(root.followerCount) ?? 0,
+    founded: parseDatePart(root.foundedOn ?? root.founded ?? root.foundedYear),
+    followerCount:
+      asNumber(root.followerCount) ?? asNumber(root.followers) ?? 0,
     staffCountRange: formatStaffCountRange(
-      root.employeeCountRange ?? root.staffCountRange
+      root.employeeCountRange ??
+        root.staffCountRange ??
+        root.companySize ??
+        root.size
     ),
     crunchbaseUrl: asString(root.crunchbaseUrl),
     fundingData: fundingData ?? undefined,
@@ -1313,6 +1520,10 @@ export function toLinkedInSearchPostFromProfilePost(
   const postID = extractActivityNumericId(post.urn);
   const postURL = buildPostUrlFromUrn(post.urn, post.url);
   return {
+    header: post.header,
+    resharedPostContent: post.resharedPostContent
+      ? toLinkedInSearchPostFromProfilePost(post.resharedPostContent, "")
+      : undefined,
     urn: post.urn,
     postID,
     postURL,
@@ -1339,12 +1550,7 @@ export function toLinkedInSearchPostFromProfilePost(
       reactions: null,
     },
     mediaContent: (post.mediaContent ?? [])
-      .filter((item): item is { type?: string; url: string } =>
-        Boolean(item.url)
-      )
-      .map((item) => ({
-        type: item.type ?? "image",
-        url: item.url,
-      })),
+      .filter((item) => item.url || item.posterUrl)
+      .map((item) => ({ ...item, type: item.type ?? "image" })),
   };
 }
