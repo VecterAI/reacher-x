@@ -870,11 +870,12 @@ export function normalizeTregUserProfile(raw: unknown): {
         return { name: item.trim(), proficiency: "" };
       }
       const rec = asRecord(item);
-      const name = asString(rec?.name);
+      const name =
+        asString(rec?.name) ?? asString(rec?.language) ?? asString(rec?.title);
       if (!name) return null;
       return {
         name,
-        proficiency: asString(rec?.proficiency) ?? "",
+        proficiency: asString(rec?.proficiency) ?? asString(rec?.level) ?? "",
       };
     })
     .filter(

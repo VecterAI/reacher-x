@@ -10,6 +10,7 @@ import {
   normalizeQualificationPositionDate,
 } from "./qualificationDiscoveryEvidenceCore";
 import { prepareQualificationCandidates } from "./qualificationEvidenceCore";
+import { sanitizeLinkedInProfileForWorkflow } from "./workflowSafeProspect";
 
 const prospect = {
   _id: "prospect",
@@ -377,6 +378,63 @@ describe("LinkedIn role dates and experience summary (#161)", () => {
     expect(result?.profileData.experienceSummary).toEqual({
       yearsSinceFirstRole: 12,
       yearsInCurrentRole: 1,
+    });
+  });
+
+  test("preserves LinkedIn languages and discovery profileLanguage in profileData and citable text", async () => {
+    const profileWithLanguages = {
+      ...profile,
+      languages: [
+        { name: "Russian", proficiency: "NATIVE_OR_BILINGUAL" },
+        { language: "English", level: "FULL_PROFESSIONAL" },
+        "German",
+      ],
+    };
+    const prospectWithLang = {
+      ...prospect,
+      discoveryContext: {
+        linkedinSurface: "people" as const,
+        linkedinProfileLanguage: "ru",
+      },
+    } as Doc<"prospects">;
+    const mock = context();
+    mock.runAction
+      .mockReset()
+      .mockResolvedValueOnce({ success: true, profile: profileWithLanguages })
+      .mockResolvedValueOnce({ posts: [] });
+
+    const result = await collectQualificationDiscoveryEvidence(
+      mock.ctx,
+      prospectWithLang
+    );
+    expect(result?.profileData.languages).toEqual([
+      { name: "Russian", proficiency: "NATIVE_OR_BILINGUAL" },
+      { name: "English", proficiency: "FULL_PROFESSIONAL" },
+      { name: "German" },
+    ]);
+    expect(result?.profileData.profileLanguage).toBe("ru");
+
+    const profileText = getQualificationProfileText(result!.profileData);
+    expect(profileText).toContain(
+      "Languages: Russian (Native or bilingual), English (Full professional), German"
+    );
+    expect(profileText).toContain("LinkedIn profile language: Russian (ru)");
+  });
+
+  test("sanitizeLinkedInProfileForWorkflow caps languages at 12 and preserves profileLanguage", () => {
+    const sanitized = sanitizeLinkedInProfileForWorkflow({
+      username: "growth-pm",
+      profileLanguage: "ru",
+      languages: Array.from({ length: 15 }, (_, index) => ({
+        name: `Language ${index + 1}`,
+        proficiency: "PROFESSIONAL_WORKING",
+      })),
+    });
+    expect(sanitized.profileLanguage).toBe("ru");
+    expect(sanitized.languages).toHaveLength(12);
+    expect((sanitized.languages as Array<{ name: string }>)[0]).toEqual({
+      name: "Language 1",
+      proficiency: "PROFESSIONAL_WORKING",
     });
   });
 });

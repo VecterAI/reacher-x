@@ -433,6 +433,30 @@ export function sanitizeLinkedInProfileForWorkflow(
 ): Record<string, unknown> {
   const geo = isRecord(value.geo) ? value.geo : null;
   const positions = Array.isArray(value.position) ? value.position : [];
+  const rawLanguages = Array.isArray(value.languages) ? value.languages : [];
+  const sanitizedLanguages = compactArray(
+    rawLanguages.slice(0, 12).map((item) => {
+      if (typeof item === "string") {
+        const name = asString(item);
+        return name ? { name } : null;
+      }
+      const language = isRecord(item) ? item : null;
+      if (!language) {
+        return null;
+      }
+      const name =
+        asString(language.name) ??
+        asString(language.language) ??
+        asString(language.title);
+      if (!name) {
+        return null;
+      }
+      return compactObject({
+        name,
+        proficiency: asString(language.proficiency) ?? asString(language.level),
+      });
+    })
+  );
   const profileUrl = asString(value.url);
   const usernameFromUrl = profileUrl
     ? extractLinkedInUsername(profileUrl)
@@ -488,6 +512,8 @@ export function sanitizeLinkedInProfileForWorkflow(
           ? { full: asString(value.location) }
           : undefined,
     position: sanitizedPositions.length > 0 ? sanitizedPositions : undefined,
+    languages: sanitizedLanguages.length > 0 ? sanitizedLanguages : undefined,
+    profileLanguage: asString(value.profileLanguage),
   });
 }
 
