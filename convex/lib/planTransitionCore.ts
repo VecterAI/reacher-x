@@ -6,7 +6,14 @@ import type { PolarSubscriptionLike } from "./planCycleUtils";
 import { upgradePlan } from "./planCore";
 import { reconcilePlanUsageForUser } from "./planUsageCore";
 import { scheduleWorkspaceCapacityReconciliationForUser } from "./workspaceCapacityCore";
-import { getComplimentaryGrant, getHigherPlanTier } from "./planGrantCore";
+import {
+  getComplimentaryGrant,
+  getHigherPlanTier,
+  getPendingComplimentaryGrant,
+  replaceComplimentaryGrant,
+  resolveGrantExpiry,
+} from "./planGrantCore";
+import { normalizeEmailAddress } from "../../shared/lib/utils/contact/contactUtils";
 import {
   getCurrentUTCTimestamp,
   parseIsoToTimestamp,
@@ -94,4 +101,42 @@ export async function applyPlanTransition(
   );
 
   await scheduleWorkspaceCapacityReconciliationForUser(ctx, args.userId);
+}
+
+/**
+ * Atomically claims a pending pre-signup grant for a verified email address.
+ * Relative durationDays start counting from claim time, not pre-grant time.
+ */
+export async function claimPendingComplimentaryGrantForUser(
+  ctx: MutationCtx,
+  args: { userId: Id<"users">; email: string }
+): Promise<boolean> {
+  const normalized = normalizeEmailAddress(args.email);
+  if (!normalized) return false;
+  const pending = await getPendingComplimentaryGrant(ctx, normalized);
+  if (!pending) return false;
+  await ctx.db.delete(pending._id);
+
+  const now = getCurrentUTCTimestamp();
+  if (pending.expiresAt !== undefined && pending.expiresAt <= now) {
+    return false;
+  }
+  const expiresAt =
+    pending.expiresAt !== undefined
+      ? pending.expiresAt
+      : pending.durationDays !== undefined
+        ? resolveGrantExpiry(now, { durationDays: pending.durationDays })
+        : undefined;
+  if (expiresAt === undefined) {
+    return false;
+  }
+
+  await replaceComplimentaryGrant(ctx, {
+    userId: args.userId,
+    tier: pending.tier,
+    prospectsLimit: pending.prospectsLimit,
+    expiresAt,
+  });
+  await refreshUserPlanFromBilling(ctx, args.userId);
+  return true;
 }

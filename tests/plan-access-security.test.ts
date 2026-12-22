@@ -19,5 +19,13 @@ test("reusable email-based tester plan administration remains internal", () => {
     testerPlansSource,
     /export const revokeTesterPlanByEmail = internalMutation/
   );
+  assert.match(
+    testerPlansSource,
+    /export const claimPendingGrantForVerifiedEmailInternal = internalMutation/
+  );
+  assert.match(
+    testerPlansSource,
+    /export const verifyAndClaimPendingGrantInternal = internalAction/
+  );
   assert.match(testerPlansSource, /refreshUserPlanFromBilling/);
 });

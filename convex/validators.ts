@@ -1353,8 +1353,18 @@ export const complimentaryPlanGrantValidator = v.object({
   createdAt: v.number(),
 });
 
+export const pendingComplimentaryPlanGrantValidator = v.object({
+  email: v.string(),
+  tier: paidPlanTierValidator,
+  prospectsLimit: v.optional(v.number()),
+  durationDays: v.optional(v.number()),
+  expiresAt: v.optional(v.number()),
+  createdAt: v.number(),
+});
+
 export const testerPlanSummaryValidator = v.object({
-  userId: v.id("users"),
+  userId: v.optional(v.id("users")),
+  pending: v.boolean(),
   email: v.string(),
   tier: planTierValidator,
   prospectsLimit: v.number(),
@@ -1366,6 +1376,7 @@ export const testerPlanSummaryValidator = v.object({
     v.object({
       tier: paidPlanTierValidator,
       prospectsLimit: v.optional(v.number()),
+      durationDays: v.optional(v.number()),
       expiresAt: v.optional(v.number()),
     }),
     v.null()
