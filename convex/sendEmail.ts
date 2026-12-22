@@ -11,10 +11,11 @@ export const sendWelcomeEmail = action({
   args: sendWelcomeEmailArgsValidator,
   handler: async (ctx, { email }) => {
     const logEvent = getWideEventLogger(ctx);
-    const resend = new Resend(process.env.RESEND_API_KEY);
-    if (!process.env.RESEND_API_KEY) {
+    const apiKey = process.env.RESEND_API_KEY?.trim();
+    if (!apiKey) {
       throw new Error("RESEND_API_KEY is not set in environment variables");
     }
+    const resend = new Resend(apiKey);
 
     try {
       const recipientDomain = email.split("@")[1] ?? "unknown";
@@ -28,12 +29,21 @@ export const sendWelcomeEmail = action({
 
       const html = await render(WaitlistConfirmationEmail());
 
-      await resend.emails.send({
+      const result = await resend.emails.send({
         from: "ReacherX <noreply@transactional.reacherx.com>",
         to: email,
         subject: "You're on the wait-list!",
         html: html,
       });
+      if (result.error) {
+        throw new Error(
+          `Resend failed to send waitlist email: ${
+            result.error.message ||
+            result.error.name ||
+            "Unknown provider error"
+          }`
+        );
+      }
     } catch (error) {
       logEvent?.error(error, {
         email_delivery: {
