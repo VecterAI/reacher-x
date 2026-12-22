@@ -14,6 +14,7 @@ import {
 import { getCurrentUTCTimestamp } from "../shared/lib/utils/time/timeUtils";
 import { getWorkspaceUseCase } from "../shared/lib/workspaceUseCases";
 import {
+  buildInlineAutocompleteReplyContext,
   clampInlineAutocompleteSuggestion,
   getInlineAutocompletePromptWindow,
   INLINE_AUTOCOMPLETE_MAX_OUTPUT_TOKENS,
@@ -243,6 +244,7 @@ export const getInlineSuggestion = action({
       v.union(v.literal("raw"), v.literal("x_post"))
     ),
     replyToText: v.optional(v.string()),
+    parentPostText: v.optional(v.string()),
     replyToAuthorHandle: v.optional(v.string()),
     recentMessages: v.optional(v.array(recentMessageValidator)),
     useCaseKey: v.optional(v.string()),
@@ -297,10 +299,12 @@ export const getInlineSuggestion = action({
       platform: args.platform,
     });
     const budgetContext = buildBudgetContext(args);
-    const replyTargetText = truncateContext(
-      args.replyToText,
-      MAX_REPLY_CONTEXT_CHARS
-    );
+    const replyContext = buildInlineAutocompleteReplyContext({
+      replyToText: args.replyToText,
+      parentPostText: args.parentPostText,
+      surfaceLabel: args.surfaceLabel,
+      maxChars: MAX_REPLY_CONTEXT_CHARS,
+    });
     const toneHint = truncateContext(args.toneHint, MAX_TONE_HINT_CHARS);
 
     const systemPrompt = `You are an ultra-fast inline ghost-text autocomplete engine inside ReacherX.
@@ -325,7 +329,7 @@ Rules:
       args.replyToAuthorHandle
         ? `Replying to: ${args.replyToAuthorHandle}`
         : null,
-      replyTargetText ? `Post being replied to:\n${replyTargetText}` : null,
+      replyContext,
       recentMessagesContext,
       toneHint ? `Tone hint: ${toneHint}` : null,
       styleProfile

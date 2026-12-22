@@ -181,7 +181,7 @@ export async function checkProspectLimit(
   const now = getCurrentUTCTimestamp();
   const userPlan = await getOrCreateUserPlan(ctx, userId);
   const tier: Tier = userPlan.tier;
-  const limit = getProspectLimit(tier);
+  const limit = userPlan.prospectsLimit;
   const [subscription, complimentaryGrant] = await Promise.all([
     polar.getCurrentSubscription(ctx, { userId }),
     getComplimentaryGrant(ctx, userId),

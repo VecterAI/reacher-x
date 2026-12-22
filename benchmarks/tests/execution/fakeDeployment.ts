@@ -101,6 +101,20 @@ export function fakeDeployment(
       createdAt: 1_000,
     }),
     "benchmarkPeopleSearch:findRunWorkspace": () => null,
+    // One fixed setup unless a test scripts otherwise.
+    "benchmarkPeopleSearch:setupCriteria": () => ({
+      criteria: [
+        {
+          kind: "required",
+          category: "profile_fit",
+          evidence: "either",
+          weight: 5,
+          terms: ["synthetic"],
+          label: "Synthetic fit",
+          description: "A synthetic profile fit.",
+        },
+      ],
+    }),
     "benchmarkPeopleSearch:startWorkspace": () => null,
     "benchmarkPeopleSearch:runCosts": () => ({
       providers: {},

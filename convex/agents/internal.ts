@@ -5,6 +5,7 @@
 // These are called by both standalone tools and the searchProspects orchestrator
 
 import {
+  ensureStrictPeopleQueryCoverage,
   resolvePeopleQueryStage,
   hasDiscoveryEntityCoverage,
 } from "../lib/discoveryQueryPlanningCore";
@@ -379,17 +380,20 @@ function buildSocialQueryActionResult(args: {
       )
     : [];
   const linkedinPeopleQueries = args.includeLinkedInPeople
-    ? dedupeQueryItems(
-        args.object.linkedinPeopleQueries.map((item) => ({
-          ...item,
-          stage: resolvePeopleQueryStage(
-            item.query,
-            item.stage,
-            args.targetingSpec
-          ),
-        })),
-        "linkedin"
-      ).slice(0, MAX_SOCIAL_QUERY_ITEMS_PER_GROUP)
+    ? ensureStrictPeopleQueryCoverage(
+        dedupeQueryItems(
+          args.object.linkedinPeopleQueries.map((item) => ({
+            ...item,
+            stage: resolvePeopleQueryStage(
+              item.query,
+              item.stage,
+              args.targetingSpec
+            ),
+          })),
+          "linkedin"
+        ).slice(0, MAX_SOCIAL_QUERY_ITEMS_PER_GROUP),
+        args.targetingSpec
+      )
     : [];
 
   const metadataMap = new Map<string, SocialQueryMetadata>();

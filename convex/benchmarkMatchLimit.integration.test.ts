@@ -487,7 +487,10 @@ describe("benchmark match limit", () => {
         internal.workflows.qualification.runQualificationWorkflow,
         { prospectId: undecided, workspaceId }
       )
-    ).toEqual({ workflowId: "" });
+    ).toEqual({
+      workflowId: "",
+      blockedReasons: ["benchmark_match_limit_reached"],
+    });
     // Queued enrichment past the first N is parked and its claim released.
     expect(
       await t.action(internal.workflows.enrichment.runEnrichmentWorkflow, {
@@ -495,7 +498,10 @@ describe("benchmark match limit", () => {
         workspaceId,
         claimToken: "pending:claim",
       })
-    ).toEqual({ workflowId: "" });
+    ).toEqual({
+      workflowId: "",
+      blockedReasons: ["benchmark_match_limit_reached"],
+    });
 
     const state = await t.run(async (ctx) => ({
       workspace: await ctx.db.get(workspaceId),

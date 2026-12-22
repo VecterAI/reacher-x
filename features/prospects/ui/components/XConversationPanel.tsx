@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { getOutboundMessageFailure } from "@/shared/lib/platforms/outboundMessageFailure";
+import { captureClientErrorMessage } from "@/shared/lib/errors";
 import { useAction, useMutation, useQuery } from "convex/react";
 import type { SerializedEditorState } from "lexical";
 import { useRouter } from "next/navigation";
@@ -38,7 +39,7 @@ import { ProspectPlatformAvatar } from "@/shared/ui/components/ProspectPlatformA
 import { cn } from "@/shared/lib/utils";
 import { extractTextFromEditorState } from "@/shared/lib/utils";
 import { extractTwitterUsername } from "@/shared/lib/utils/url/socialProfiles";
-import { NewReleasesIcon } from "@/shared/ui/components/icons";
+import { BadgeCheck } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { useDebouncedDraftSync } from "@/features/agent/hooks/useDebouncedDraftSync";
@@ -1100,10 +1101,11 @@ export function XConversationPanel({
         });
       } catch (reactionError) {
         toast.error("Could not update X/Twitter Chat reaction", {
-          description:
-            reactionError instanceof Error
-              ? reactionError.message
-              : "Please try again.",
+          description: captureClientErrorMessage(
+            reactionError,
+            "Please try again.",
+            "XConversationPanel"
+          ),
         });
       }
     },
@@ -1310,8 +1312,8 @@ export function XConversationPanel({
                               {data.prospect.displayName}
                             </h2>
                             {data.prospect.verified ? (
-                              <NewReleasesIcon
-                                className="mr-0.5 size-3.5 shrink-0 fill-current"
+                              <BadgeCheck
+                                className="mr-0.5 size-3.5 shrink-0"
                                 aria-hidden="true"
                               />
                             ) : null}

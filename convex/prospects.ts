@@ -95,10 +95,16 @@ import {
 } from "./lib/planUsageState";
 import {
   getWorkflowEvidencePostId,
+  sanitizeLinkedInProfileForWorkflow,
   sanitizeProspectDataForWorkflow,
   sanitizeProspectEvidencePostsForWorkflow,
   sanitizeWorkflowValue,
 } from "./lib/workflowSafeProspect";
+import {
+  canReuseQualificationEvidenceForEnrichment,
+  resolveLinkedInEvidenceFreshnessMs,
+  resolveLinkedInFinanceKeywordSearchMaxCalls,
+} from "./lib/linkedinEvidenceReuseCore";
 import {
   buildSetupPreviewCapacityResetPatch,
   canWriteSetupPreviewProspectBatch,
@@ -106,7 +112,10 @@ import {
 import { logger } from "../shared/lib/logger";
 import { hydrateTwitterProfileLinkMetadata } from "./lib/twitterProfileLinkResolver";
 import { reconcileDisqualifiedProspectOutreach } from "./lib/disqualificationOutreachCore";
-import { extractDisplayName } from "./lib/prospectIdentityCore";
+import {
+  extractAvatarUrl,
+  extractDisplayName,
+} from "./lib/prospectIdentityCore";
 import {
   normalizeTwitterUrlEntities,
   type TwitterUrlEntity,
@@ -779,6 +788,34 @@ export const getProspectWorkflowDataInternal = internalQuery({
       return null;
     }
 
+    const nowMs = getCurrentUTCTimestamp();
+    const freshnessEnv =
+      typeof process !== "undefined"
+        ? process.env?.LINKEDIN_EVIDENCE_FRESHNESS_HOURS
+        : undefined;
+    const financeMaxCallsEnv =
+      typeof process !== "undefined"
+        ? process.env?.LINKEDIN_FINANCE_KEYWORD_SEARCH_MAX_CALLS
+        : undefined;
+    const freshnessMs = resolveLinkedInEvidenceFreshnessMs(freshnessEnv);
+    const financeKeywordSearchMaxCalls =
+      resolveLinkedInFinanceKeywordSearchMaxCalls(financeMaxCallsEnv);
+    const hasStoredEvidencePosts = Array.isArray(prospect.evidencePosts);
+    const sanitizedQualificationProfileData =
+      prospect.platform === "linkedin" &&
+      isRecord(prospect.qualificationProfileData)
+        ? sanitizeLinkedInProfileForWorkflow(prospect.qualificationProfileData)
+        : undefined;
+    const isQualificationEvidenceFresh =
+      prospect.platform === "linkedin" &&
+      canReuseQualificationEvidenceForEnrichment({
+        qualificationProfileData: sanitizedQualificationProfileData,
+        qualificationEvidenceFetchedAt: prospect.qualificationEvidenceFetchedAt,
+        hasStoredEvidencePosts,
+        nowMs,
+        freshnessMs,
+      });
+
     return sanitizeWorkflowValue({
       _id: prospect._id,
       _creationTime: prospect._creationTime,
@@ -797,6 +834,14 @@ export const getProspectWorkflowDataInternal = internalQuery({
       enrichmentStatus: prospect.enrichmentStatus,
       matchedKeywords: prospect.matchedKeywords,
       discoveryContext: prospect.discoveryContext,
+      linkedinUserUrn: prospect.linkedinUserUrn,
+      socialProfiles: prospect.socialProfiles,
+      qualificationProfileData: sanitizedQualificationProfileData,
+      qualificationEvidenceFetchedAt: prospect.qualificationEvidenceFetchedAt,
+      enrichmentEvidenceFetchedAt: prospect.enrichmentEvidenceFetchedAt,
+      hasStoredEvidencePosts,
+      isQualificationEvidenceFresh,
+      financeKeywordSearchMaxCalls,
       finance: prospect.finance
         ? {
             displayValue: prospect.finance.displayValue,
@@ -804,7 +849,7 @@ export const getProspectWorkflowDataInternal = internalQuery({
         : undefined,
       data: sanitizeProspectDataForWorkflow(prospect.data, prospect.platform),
       evidencePosts: sanitizeProspectEvidencePostsForWorkflow(
-        Array.isArray(prospect.evidencePosts) ? prospect.evidencePosts : [],
+        hasStoredEvidencePosts ? prospect.evidencePosts : [],
         prospect.platform
       ),
     });
@@ -2266,6 +2311,7 @@ export const updateProspectEnrichment = internalMutation({
       )
     ),
     evidencePosts: v.optional(v.array(v.any())),
+    enrichmentEvidenceFetchedAt: v.optional(v.number()),
     socialProfiles: v.optional(
       v.object({
         twitter: v.optional(
@@ -2332,6 +2378,8 @@ export const updateProspectEnrichment = internalMutation({
     if (args.painPoints !== undefined) updateData.painPoints = args.painPoints;
     if (args.evidencePosts !== undefined)
       updateData.evidencePosts = args.evidencePosts;
+    if (args.enrichmentEvidenceFetchedAt !== undefined)
+      updateData.enrichmentEvidenceFetchedAt = args.enrichmentEvidenceFetchedAt;
     if (args.socialProfiles !== undefined)
       updateData.socialProfiles = args.socialProfiles;
     if (args.enrichedAt !== undefined) updateData.enrichedAt = args.enrichedAt;
@@ -2362,6 +2410,57 @@ export const updateProspectEnrichment = internalMutation({
     }
 
     return { success: true, skipped: false };
+  },
+});
+
+/**
+ * Cache lazily fetched LinkedIn contact info on a prospect without overwriting
+ * existing populated contact values when the lookup returned empty fields.
+ */
+export const saveProspectContactInfoInternal = internalMutation({
+  args: {
+    prospectId: v.id("prospects"),
+    email: v.optional(v.string()),
+    emailSource: v.optional(prospectContactSourceValidator),
+    phone: v.optional(v.string()),
+    phoneSource: v.optional(prospectContactSourceValidator),
+    websiteUrl: v.optional(v.string()),
+    fetchedAt: v.optional(v.number()),
+  },
+  returns: v.object({
+    updated: v.boolean(),
+  }),
+  handler: async (ctx, args) => {
+    const prospect = await ctx.db.get(args.prospectId);
+    if (!prospect) {
+      return { updated: false };
+    }
+
+    const patch: Record<string, unknown> = {
+      contactInfoFetchedAt: args.fetchedAt,
+      updatedAt: getCurrentUTCTimestamp(),
+    };
+
+    if (args.email) {
+      patch.email = args.email;
+      if (args.emailSource) {
+        patch.emailSource = args.emailSource;
+      }
+    }
+
+    if (args.phone) {
+      patch.phone = args.phone;
+      if (args.phoneSource) {
+        patch.phoneSource = args.phoneSource;
+      }
+    }
+
+    if (args.websiteUrl && !prospect.websiteUrl) {
+      patch.websiteUrl = args.websiteUrl;
+    }
+
+    await ctx.db.patch(args.prospectId, patch);
+    return { updated: true };
   },
 });
 
@@ -3480,6 +3579,7 @@ export const listStalePendingQualificationCandidatesInternal = internalQuery({
       workspaceId: v.id("workspaces"),
       qualificationWorkflowId: v.optional(v.string()),
       qualificationLastFailure: v.optional(qualificationFailureValidator),
+      qualificationRecoveryCheckedAt: v.optional(v.number()),
       updatedAt: v.number(),
     })
   ),
@@ -3492,35 +3592,66 @@ export const listStalePendingQualificationCandidatesInternal = internalQuery({
       "in_progress",
       "converted",
     ] as const;
-    const pages = await Promise.all(
-      origins.flatMap((origin) =>
-        activeStatuses.map((status) =>
-          ctx.db
-            .query("prospects")
-            .withIndex(
-              "by_qualification_status_and_origin_and_status_and_updated_at",
-              (q) =>
-                q
+    const listRows = async (checked: boolean, count: number) => {
+      // Bound reads on checked rows so recently edited prospects cannot cause
+      // an unbounded scan inside a single Convex query transaction.
+      const scanLimit = checked
+        ? Math.min(Math.max(count * 4, 50), 100)
+        : count;
+      const pages = await Promise.all(
+        origins.flatMap((origin) =>
+          activeStatuses.map(async (status) => {
+            const candidates = await ctx.db
+              .query("prospects")
+              .withIndex("by_qualification_recovery_queue", (q) => {
+                const queue = q
                   .eq("qualificationStatus", "pending")
                   .eq("origin", origin)
-                  .eq("status", status)
-                  .lte("updatedAt", args.cutoff)
-            )
-            .order("asc")
-            .take(limit)
+                  .eq("status", status);
+                return checked
+                  ? queue
+                      .gte("qualificationRecoveryCheckedAt", 0)
+                      .lte("qualificationRecoveryCheckedAt", args.cutoff)
+                  : queue
+                      .eq("qualificationRecoveryCheckedAt", undefined)
+                      .lte("updatedAt", args.cutoff);
+              })
+              .order("asc")
+              .take(scanLimit);
+            // Skips recently edited checked prospects without spending a slot.
+            return checked
+              ? candidates
+                  .filter((prospect) => prospect.updatedAt <= args.cutoff)
+                  .slice(0, count)
+              : candidates;
+          })
         )
-      )
+      );
+      return pages
+        .flat()
+        .sort(
+          (left, right) =>
+            (left.qualificationRecoveryCheckedAt ?? left.updatedAt) -
+            (right.qualificationRecoveryCheckedAt ?? right.updatedAt)
+        )
+        .slice(0, count);
+    };
+
+    // Prospects recovery left alone before get a fifth of the batch plus any
+    // unused slots, so neither group can hold up the other.
+    const unchecked = await listRows(false, limit);
+    const checked = await listRows(
+      true,
+      Math.max(Math.floor(limit / 5), limit - unchecked.length)
     );
-    const rows = pages
-      .flat()
-      .sort((left, right) => left.updatedAt - right.updatedAt)
-      .slice(0, limit);
+    const rows = [...unchecked.slice(0, limit - checked.length), ...checked];
 
     return rows.map((prospect) => ({
       prospectId: prospect._id,
       workspaceId: prospect.workspaceId,
       qualificationWorkflowId: prospect.qualificationWorkflowId,
       qualificationLastFailure: prospect.qualificationLastFailure,
+      qualificationRecoveryCheckedAt: prospect.qualificationRecoveryCheckedAt,
       updatedAt: prospect.updatedAt,
     }));
   },
@@ -3561,6 +3692,7 @@ export const claimQualificationFailureRetryInternal = internalMutation({
             failure.workflowAttemptCount ?? 1
           ),
       },
+      qualificationRecoveryCheckedAt: undefined,
       updatedAt: args.now,
     });
     return true;
@@ -3601,8 +3733,10 @@ export const resetQualificationFailureForWorkspaceInternal = internalMutation({
       });
     let cleared = 0;
     for (const prospect of page.page) {
+      if (prospect.qualificationStatus !== "pending") {
+        continue;
+      }
       if (
-        prospect.qualificationStatus === "pending" &&
         prospect.qualificationLastFailure &&
         hasReachedQualificationRetryCap(
           prospect.qualificationLastFailure.workflowAttemptCount ?? 0
@@ -3610,9 +3744,14 @@ export const resetQualificationFailureForWorkspaceInternal = internalMutation({
       ) {
         await ctx.db.patch(prospect._id, {
           qualificationLastFailure: undefined,
+          qualificationRecoveryCheckedAt: undefined,
           updatedAt: getCurrentUTCTimestamp(),
         });
         cleared += 1;
+      } else if (prospect.qualificationRecoveryCheckedAt !== undefined) {
+        await ctx.db.patch(prospect._id, {
+          qualificationRecoveryCheckedAt: undefined,
+        });
       }
     }
     return {
@@ -3621,6 +3760,29 @@ export const resetQualificationFailureForWorkspaceInternal = internalMutation({
       hasMore: !page.isDone,
       continueCursor: page.continueCursor,
     };
+  },
+});
+
+/** Records that recovery left a prospect alone because its workflow still owns it. */
+export const markQualificationRecoveryCheckedInternal = internalMutation({
+  args: {
+    prospectId: v.id("prospects"),
+    expectedUpdatedAt: v.number(),
+    expectedCheckedAt: v.optional(v.number()),
+    now: v.number(),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const prospect = await ctx.db.get(args.prospectId);
+    if (
+      prospect?.updatedAt === args.expectedUpdatedAt &&
+      prospect.qualificationRecoveryCheckedAt === args.expectedCheckedAt
+    ) {
+      await ctx.db.patch(args.prospectId, {
+        qualificationRecoveryCheckedAt: args.now,
+      });
+    }
+    return null;
   },
 });
 
@@ -3658,6 +3820,13 @@ export const claimPendingQualificationRecoveryInternal = internalMutation({
       };
     }
 
+    // Without this mark a prospect that cannot be claimed stays the oldest one
+    // and takes a slot in every batch.
+    const markChecked = () =>
+      ctx.db.patch(args.prospectId, {
+        qualificationRecoveryCheckedAt: args.now,
+      });
+
     // Capped prospects keep their failure state until a manual resume clears
     // the counter; the recovery cron must not resurrect them on its own.
     if (
@@ -3665,6 +3834,7 @@ export const claimPendingQualificationRecoveryInternal = internalMutation({
         prospect.qualificationLastFailure?.workflowAttemptCount ?? 0
       )
     ) {
+      await markChecked();
       return {
         claimed: false,
         scheduled: false,
@@ -3674,6 +3844,7 @@ export const claimPendingQualificationRecoveryInternal = internalMutation({
 
     const workspace = await ctx.db.get(prospect.workspaceId);
     if (!workspace || !isWorkspaceAutomationActive(workspace)) {
+      await markChecked();
       return {
         claimed: false,
         scheduled: false,
@@ -3708,6 +3879,7 @@ export const claimPendingQualificationRecoveryInternal = internalMutation({
       limitState.limitReached ||
       (await isParkedByBenchmarkMatchLimit(ctx, workspace, prospect._id))
     ) {
+      await markChecked();
       return {
         claimed: false,
         scheduled: false,
@@ -3720,6 +3892,7 @@ export const claimPendingQualificationRecoveryInternal = internalMutation({
       : undefined;
     const retryDue = retryAt === undefined || retryAt <= args.now;
     if (!retryDue && args.expectedWorkflowId === undefined) {
+      await markChecked();
       return {
         claimed: false,
         scheduled: false,
@@ -3729,6 +3902,7 @@ export const claimPendingQualificationRecoveryInternal = internalMutation({
 
     await ctx.db.patch(args.prospectId, {
       qualificationWorkflowId: undefined,
+      qualificationRecoveryCheckedAt: undefined,
       updatedAt: args.now,
     });
 
@@ -3792,7 +3966,12 @@ export const saveQualificationDiscoveryEvidenceInternal = internalMutation({
         args.expectedTargetingFingerprint
     )
       return null;
+    // People search often has no photo, and lists and cards read it from here.
+    const photoUrl = extractAvatarUrl(args.profileData);
     await ctx.db.patch(args.prospectId, {
+      ...(photoUrl && !extractAvatarUrl(prospect.data)
+        ? { data: { ...prospect.data, profilePictureURL: photoUrl } }
+        : {}),
       qualificationProfileData: args.profileData,
       qualificationEvidenceFetchedAt: getCurrentUTCTimestamp(),
       evidencePosts: mergeEvidencePosts(

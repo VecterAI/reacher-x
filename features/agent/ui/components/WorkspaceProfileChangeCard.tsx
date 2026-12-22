@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
+import { captureClientErrorMessage } from "@/shared/lib/errors";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import {
@@ -13,7 +14,7 @@ import {
 import { Button } from "@/shared/ui/components/Button";
 import { InlineFeatureStrip } from "@/shared/ui/components/InlineFeatureStrip";
 import { Skeleton } from "@/shared/ui/components/Skeleton";
-import { ChangeHistoryIcon, OpenInNewIcon } from "@/shared/ui/components/icons";
+import { ExternalLink, Triangle } from "lucide-react";
 
 function getStatusLabel(status: string) {
   if (status === "applied") return "Changes applied →";
@@ -110,8 +111,11 @@ export function WorkspaceProfileChangeCard({
       toast.error("This proposal is no longer pending.");
     } catch (error) {
       toast.error("Could not approve proposal", {
-        description:
-          error instanceof Error ? error.message : "Please try again.",
+        description: captureClientErrorMessage(
+          error,
+          "Please try again.",
+          "WorkspaceProfileChangeCard"
+        ),
       });
     } finally {
       setPendingAction(null);
@@ -126,8 +130,11 @@ export function WorkspaceProfileChangeCard({
       });
     } catch (error) {
       toast.error("Could not reject proposal", {
-        description:
-          error instanceof Error ? error.message : "Please try again.",
+        description: captureClientErrorMessage(
+          error,
+          "Please try again.",
+          "WorkspaceProfileChangeCard"
+        ),
       });
     } finally {
       setPendingAction(null);
@@ -174,7 +181,7 @@ export function WorkspaceProfileChangeCard({
         leading={
           <>
             <div className="border-border shrink-0 rounded-md border p-1">
-              <ChangeHistoryIcon className="text-foreground size-4 fill-current" />
+              <Triangle className="text-foreground size-4" />
             </div>
             <span
               className="min-w-0 truncate text-sm font-medium"
@@ -226,7 +233,7 @@ export function WorkspaceProfileChangeCard({
                 disabled={pendingAction !== null}
                 onClick={handleOpenPanel}
               >
-                <OpenInNewIcon className="fill-current" />
+                <ExternalLink className="size-4" />
               </Button>
             ) : null}
           </>

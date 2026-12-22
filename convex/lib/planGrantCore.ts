@@ -53,19 +53,36 @@ export async function getComplimentaryGrant(
     .unique();
 }
 
+export function validateGrantProspectsLimit(
+  prospectsLimit: number | undefined
+): number | undefined {
+  if (prospectsLimit === undefined) return undefined;
+  if (!Number.isSafeInteger(prospectsLimit) || prospectsLimit < 1) {
+    throw new Error("prospectsLimit must be a positive whole number.");
+  }
+  return prospectsLimit;
+}
+
 /** Replacing the document gives every grant a distinct expiration-job identity. */
 export async function replaceComplimentaryGrant(
   ctx: MutationCtx,
   grant: {
     userId: Id<"users">;
     tier: PaidPlanTier;
+    prospectsLimit?: number;
     expiresAt?: number;
   }
 ) {
+  const validatedProspectsLimit = validateGrantProspectsLimit(
+    grant.prospectsLimit
+  );
   const existing = await getComplimentaryGrant(ctx, grant.userId);
   if (existing) await ctx.db.delete(existing._id);
   const grantId = await ctx.db.insert("complimentaryPlanGrants", {
     ...grant,
+    ...(validatedProspectsLimit !== undefined
+      ? { prospectsLimit: validatedProspectsLimit }
+      : {}),
     createdAt: getCurrentUTCTimestamp(),
   });
   if (grant.expiresAt !== undefined) {

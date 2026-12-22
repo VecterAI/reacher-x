@@ -14,7 +14,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/shared/ui/components/Popover";
-import { CalendarTodayIcon } from "@/shared/ui/components/icons";
+import { Calendar as CalendarIcon } from "lucide-react";
 
 const DATE_FORMAT = "yyyy-MM-dd";
 const DATE_PLACEHOLDER = "YYYY-MM-DD";
@@ -133,7 +133,7 @@ function SingleDateInput({
             disabled={disabled}
             aria-label={`Open calendar for ${ariaLabel}`}
           >
-            <CalendarTodayIcon className="size-3.5 fill-current" />
+            <CalendarIcon className="size-3.5" />
           </Button>
         </PopoverTrigger>
         <PopoverContent className="w-auto p-0" align="end">

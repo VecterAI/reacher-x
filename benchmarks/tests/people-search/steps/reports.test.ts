@@ -6,6 +6,7 @@ import {
   aggregateReport,
   decide,
   learningPairs,
+  setupMismatch,
   keywordSearchCapLine,
   matchLimitLines,
   renderSegmentReport,
@@ -31,8 +32,13 @@ const judged = (
 });
 
 test("learning pairs need both conditions completed and fully judged; a genuine empty search counts as 0", () => {
+  // Both conditions of a prompt shared one setup.
   const ran = (taskId: string) =>
-    (["on", "off"] as const).map((learning) => ({ taskId, learning }));
+    (["on", "off"] as const).map((learning) => ({
+      taskId,
+      learning,
+      record: { criteriaHash: `setup-${taskId}` },
+    }));
   const cases = [
     judged("p01", "on", true, 1),
     judged("p01", "on", true, 2),
@@ -84,6 +90,45 @@ test("learning pairs need both conditions completed and fully judged; a genuine 
     unjudged.incomplete.map((item) => item.reason),
     ["not judged yet", "not judged yet"]
   );
+});
+
+test("learning on and off are compared only when both workspaces shared one setup", () => {
+  const pair = (taskId: string, on: string | null, off?: string | null) => [
+    { taskId, learning: "on" as const, record: { criteriaHash: on } },
+    off === undefined
+      ? { taskId, learning: "off" as const, record: {} }
+      : { taskId, learning: "off" as const, record: { criteriaHash: off } },
+  ];
+  const cases = ["p01", "p02", "p03", "p04"].flatMap((taskId) => [
+    judged(taskId, "on", true),
+    judged(taskId, "off", false),
+  ]);
+  const targets = cases.map((item) => item.unitId);
+  const { pairs, incomplete } = learningPairs(
+    [
+      ...pair("p01", "a", "a"),
+      // The #122 pilot: each workspace ran its own setup.
+      ...pair("p02", "a", "b"),
+      // A record from before the hash existed.
+      ...pair("p03", "a"),
+      ...pair("p04", null, "a"),
+    ],
+    cases,
+    [],
+    targets
+  );
+  assert.deepEqual(pairs, [{ taskId: "p01", on: 1, off: 0 }]);
+  assert.deepEqual(
+    incomplete.map((item) => [item.taskId, item.learning]),
+    [
+      ["p02", "on and off"],
+      ["p03", "on and off"],
+      ["p04", "on and off"],
+    ]
+  );
+  assert.match(incomplete[0]!.reason, /set up differently/);
+  assert.match(incomplete[1]!.reason, /no criteria hash/);
+  assert.equal(setupMismatch(pair("p05", "x", "x"), "p05"), null);
 });
 
 const workspace = (taskId: string) => {

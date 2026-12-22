@@ -183,14 +183,18 @@ These are Convex deployment variables.
 
 ### LinkedIn
 
-| Variable                 | Purpose                                                       |
-| ------------------------ | ------------------------------------------------------------- |
-| `LINKDAPI_API_KEY`       | LinkedIn discovery, profile, company, post, and comment reads |
-| `UNIPILE_API_KEY`        | Connected-account messaging and LinkedIn actions              |
-| `UNIPILE_BASE_URL`       | Unipile API base URL/DSN                                      |
-| `UNIPILE_WEBHOOK_SECRET` | Validates Unipile webhook requests                            |
+| Variable                                    | Purpose                                                                                                     |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `TREG_API_KEY`                              | `treg.to` team/agent API key for LinkedIn discovery, profile, company, post, and comment reads              |
+| `LINKEDIN_DATA_PROVIDER`                    | Optional override: `treg` or `linkdapi` (defaults to `treg` when `TREG_API_KEY` is set)                     |
+| `LINKDAPI_API_KEY`                          | Legacy/fallback LinkdAPI key for LinkedIn discovery, profile, company, post, and comment reads              |
+| `LINKEDIN_EVIDENCE_FRESHNESS_HOURS`         | Optional hours to reuse stored LinkedIn qualification/enrichment evidence before live reads (default: `24`) |
+| `LINKEDIN_FINANCE_KEYWORD_SEARCH_MAX_CALLS` | Optional per-prospect cap on enrichment finance keyword post-search calls (`0` disables; default: `3`)      |
+| `UNIPILE_API_KEY`                           | Connected-account messaging and LinkedIn actions                                                            |
+| `UNIPILE_BASE_URL`                          | Unipile API base URL/DSN                                                                                    |
+| `UNIPILE_WEBHOOK_SECRET`                    | Validates Unipile webhook requests                                                                          |
 
-These are Convex deployment variables. LinkdAPI is the LinkedIn read plane; Unipile is the connected-account auth/write plane.
+These are Convex deployment variables. `treg.to` (or LinkdAPI when selected) is the LinkedIn read plane; Unipile is the connected-account auth/write plane.
 
 Prefer `UNIPILE_BASE_URL`. The client also accepts `UNIPILE_API_URL` and `UNIPILE_DSN` as fallback names, in that order, when earlier values are empty. Set only one; the client normalizes a DSN or API URL to its base URL.
 
@@ -287,20 +291,21 @@ Model variable names represent stable workloads, not permanent model families. C
 
 Values are OpenRouter model IDs unless otherwise noted.
 
-| Variable                      | Code default                      | Workload                                                                                                                                              |
-| ----------------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AI_FAST_MODEL`               | Routing-preset `fast` model       | Fast general generation path                                                                                                                          |
-| `AI_REASONING_MODEL`          | Routing-preset `reasoning` model  | Higher-judgment general reasoning path                                                                                                                |
-| `AI_AUTOCOMPLETE_MODEL`       | `google/gemma-4-26b-a4b-it`       | Inline composer autocomplete (latency-sorted, reasoning disabled)                                                                                     |
-| `AI_ONBOARDING_MODEL`         | `openai/gpt-6-luna-pro`           | Shared strong route for onboarding, targeting criteria, synthetic examples, revisions, prospecting keyword/query planning, and prospect qualification |
-| `INLINE_AUTOCOMPLETE_ENABLED` | Production: `1`; development: `0` | Inline composer autocomplete. Accepts `1/0`, `true/false`, `yes/no`, or `on/off`.                                                                     |
-| `AI_SETUP_AGENT_MODEL`        | `openai/gpt-6-luna`               | Interactive workspace setup chat agent                                                                                                                |
-| `AI_MAIN_AGENT_MODEL`         | `openai/gpt-6-luna`               | Fixed model for interactive workspace main chat and interactive prospect chat                                                                         |
-| `AI_OUTREACH_AGENT_MODEL`     | `openai/gpt-6-luna-pro`           | Fixed model for autonomous background outreach generation (auto-plans for >= 90 fit prospects, batch plans, and adaptive outreach)                    |
-| `AI_VISION_MODEL`             | `moonshotai/kimi-k2.6`            | Image/GIF understanding for multimodal turns                                                                                                          |
-| `AI_TEXT_EMBEDDING_MODEL`     | `openai/text-embedding-3-small`   | Agent-memory and RAG embeddings                                                                                                                       |
-| `AI_JEV_MODEL`                | `typesafe/jev-1.13`               | TypeSafe Jev System One decision model used by the replay evaluation tooling and the qualification pre-filter                                         |
-| `JEV_PREFILTER_MODE`          | `off`                             | Qualification pre-filter mode. `off` skips it entirely; `shadow` records what it would decide without changing qualification behavior                 |
+| Variable                         | Code default                      | Workload                                                                                                                                                 |
+| -------------------------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AI_FAST_MODEL`                  | Routing-preset `fast` model       | Fast general generation path                                                                                                                             |
+| `AI_REASONING_MODEL`             | Routing-preset `reasoning` model  | Higher-judgment general reasoning path                                                                                                                   |
+| `AI_AUTOCOMPLETE_MODEL`          | `google/gemma-4-26b-a4b-it`       | Inline composer autocomplete (latency-sorted, reasoning disabled)                                                                                        |
+| `AI_ONBOARDING_MODEL`            | `openai/gpt-6-luna-pro`           | Shared strong route for onboarding, targeting criteria, synthetic examples, revisions, prospecting keyword/query planning, and prospect qualification    |
+| `INLINE_AUTOCOMPLETE_ENABLED`    | Production: `1`; development: `0` | Inline composer autocomplete. Accepts `1/0`, `true/false`, `yes/no`, or `on/off`.                                                                        |
+| `AI_SETUP_AGENT_MODEL`           | `openai/gpt-6-luna`               | Interactive workspace setup chat agent                                                                                                                   |
+| `AI_MAIN_AGENT_MODEL`            | `openai/gpt-6-luna`               | Fixed model for interactive workspace main chat and interactive prospect chat                                                                            |
+| `AI_OUTREACH_AGENT_MODEL`        | `openai/gpt-6-luna-pro`           | Fixed model for autonomous background outreach generation (auto-plans for >= 90 fit prospects, batch plans, and adaptive outreach)                       |
+| `AI_VISION_MODEL`                | `moonshotai/kimi-k2.6`            | Image/GIF understanding for multimodal turns                                                                                                             |
+| `AI_TEXT_EMBEDDING_MODEL`        | `openai/text-embedding-3-small`   | Agent-memory and RAG embeddings                                                                                                                          |
+| `AI_JEV_MODEL`                   | `typesafe/jev-1.16`               | TypeSafe Jev System One decision model used by the replay evaluation tooling and the qualification pre-filter                                            |
+| `JEV_PREFILTER_MODE`             | `off`                             | Qualification pre-filter mode. `off` skips it; `shadow` logs decisions only; `enforce` disqualifies high-confidence hard fails before paid qualification |
+| `QUALIFICATION_CHECKS_PER_CYCLE` | Unset (uncapped)                  | Optional cap on non-preview qualification checks started per workspace per prospecting cycle. Excess prospects stay pending for the next cycle           |
 
 `OPENROUTER_ROUTING_PRESET` is the fallback for `AI_FAST_MODEL` and `AI_REASONING_MODEL` when those role variables are unset:
 
@@ -330,9 +335,9 @@ Do **not** use free OpenRouter models (such as Nvidia Nemotron `:free` variants)
 
 ### Jev Decision Model And Qualification Pre-Filter
 
-`AI_JEV_MODEL` selects the TypeSafe Jev System One decision model, reached through the OpenRouter Decisions API with the shared `OPENROUTER_API_KEY`. Unlike the generative roles above, Jev returns typed answers with probabilities instead of generated text, and output tokens are not billed. It is used by the read-only replay evaluation (`npx convex run jevEvalActions:runJevReplayEval`) and by the qualification pre-filter.
+`AI_JEV_MODEL` selects the TypeSafe Jev System One decision model, reached through the OpenRouter Decisions API (`/api/v1/decisions`) with the shared `OPENROUTER_API_KEY`. Unlike the generative roles above, Jev returns typed answers with probabilities instead of generated text, and output tokens are not billed. It is used by the read-only replay evaluation (`npx convex run jevEvalActions:runJevReplayEval`) and by the qualification pre-filter.
 
-`JEV_PREFILTER_MODE` controls the pre-filter step in the qualification workflow. `off` (the code default) skips the step entirely. `shadow` asks Jev for hard-fail signals — a matched exclusion criterion, a missed required criterion, or a near-certain bot account — before paid qualification runs, and records what it would have decided in `jevPrefilterShadowEvents` without changing qualification behavior. Only high-confidence signals are recorded as would-kill decisions; the shadow step never blocks or alters qualification and cannot fail the workflow.
+`JEV_PREFILTER_MODE` controls the pre-filter step in the qualification workflow. `off` (the code default) skips the step entirely. `shadow` asks Jev for hard-fail signals (a matched exclusion criterion, a missed required criterion, or a near-certain bot account) before paid qualification runs, and records what it would have decided in `jevPrefilterShadowEvents` without changing qualification behavior. `enforce` uses the same high-confidence hard-fail check to disqualify obvious misses before paid qualification runs, skipping tenure/experience criteria and falling through to normal qualification on any error. When a prospect has no posts yet, the pre-filter evaluates substantive profile data against non-activity criteria instead of skipping.
 
 ### Stateful Agent Model Continuity
 

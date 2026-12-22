@@ -11,10 +11,21 @@ import {
 } from "./validators";
 import { getCurrentUTCTimestamp } from "../shared/lib/utils/time/timeUtils";
 
+export type JevPrefilterMode = "off" | "shadow" | "enforce";
+
+export function resolveJevPrefilterMode(
+  raw: string | undefined
+): JevPrefilterMode {
+  const normalized = raw?.trim();
+  if (normalized === "enforce") return "enforce";
+  if (normalized === "shadow") return "shadow";
+  return "off";
+}
+
 export const getJevPrefilterModeInternal = internalQuery({
   args: {},
-  handler: () => {
-    return env.JEV_PREFILTER_MODE?.trim() === "shadow" ? "shadow" : "off";
+  handler: (): JevPrefilterMode => {
+    return resolveJevPrefilterMode(env.JEV_PREFILTER_MODE);
   },
 });
 

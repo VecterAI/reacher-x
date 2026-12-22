@@ -60,6 +60,7 @@ export type UserPlan = {
   tier: PlanTier;
   subscriptionTier?: PlanTier;
   prospectsLimit: number;
+  customProspectsLimit?: number;
   workspacesLimit: number;
   currentProspectsCount: number;
   currentProspectsCycleStart?: number;

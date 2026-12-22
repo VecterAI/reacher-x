@@ -4,16 +4,19 @@ import * as React from "react";
 import { useAction } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { useRouter, usePathname } from "next/navigation";
+import {
+  captureClientErrorMessage,
+  getConvexErrorMessage,
+} from "@/shared/lib/errors";
 import { formatLargeNumber } from "@/shared/lib/utils";
 import { cn } from "@/shared/lib/utils";
 import {
-  QuickPhrasesIcon,
-  RepeatIcon,
-  FavoriteIcon,
-  InsertChartIcon,
-  FilledFavoriteIcon,
-  RepeatOneIcon,
-} from "@/shared/ui/components/icons";
+  ChartColumn,
+  Heart,
+  MessageCircle,
+  Repeat,
+  Repeat1,
+} from "lucide-react";
 import type { Tweet } from "@/features/threads/types";
 import { Button } from "@/shared/ui/components/Button";
 import { logger } from "@/shared/lib/logger";
@@ -72,6 +75,11 @@ function getAnimatedPartsFromCount(count?: number | string): {
  * Prevents exposing technical details (JSON, stack traces, HTTP codes) in toasts.
  */
 function getUserFriendlyErrorMessage(error: unknown): string {
+  const convexMessage = getConvexErrorMessage(error);
+  if (convexMessage) {
+    return convexMessage;
+  }
+
   const raw = error instanceof Error ? error.message : String(error ?? "");
   const lower = raw.toLowerCase();
 
@@ -116,7 +124,11 @@ function getUserFriendlyErrorMessage(error: unknown): string {
     return "Your message is too long. Please shorten it and try again.";
   }
 
-  return "Something went wrong. Please try again.";
+  return captureClientErrorMessage(
+    error,
+    "Something went wrong. Please try again.",
+    "TweetFooter"
+  );
 }
 
 function mergeCachedViewerState(
@@ -148,6 +160,7 @@ function TweetActionButton({
   ariaLabel,
   onClick,
   active = false,
+  fillWhenActive = false,
   activeClassName,
   id,
 }: {
@@ -157,6 +170,7 @@ function TweetActionButton({
   ariaLabel: string;
   onClick?: (e: React.MouseEvent) => void;
   active?: boolean;
+  fillWhenActive?: boolean;
   activeClassName?: string;
   id?: string;
 }) {
@@ -165,7 +179,10 @@ function TweetActionButton({
   const { value, suffix, decimals } = getAnimatedPartsFromCount(count);
   const content = (
     <>
-      <Icon className="fill-current" aria-hidden="true" />
+      <Icon
+        className={cn("size-4", fillWhenActive && active && "fill-current")}
+        aria-hidden="true"
+      />
       {showLabel && (
         <AnimatedNumber
           value={value}
@@ -507,18 +524,12 @@ export function TweetFooter({
       >
         <div className="flex items-center gap-3 font-mono">
           <PassiveTweetMetric
-            icon={QuickPhrasesIcon}
+            icon={MessageCircle}
             count={formattedReplyCount}
           />
-          <PassiveTweetMetric icon={RepeatIcon} count={formattedRepeatSum} />
-          <PassiveTweetMetric
-            icon={FavoriteIcon}
-            count={formattedFavoriteCount}
-          />
-          <PassiveTweetMetric
-            icon={InsertChartIcon}
-            count={formattedViewsCount}
-          />
+          <PassiveTweetMetric icon={Repeat} count={formattedRepeatSum} />
+          <PassiveTweetMetric icon={Heart} count={formattedFavoriteCount} />
+          <PassiveTweetMetric icon={ChartColumn} count={formattedViewsCount} />
         </div>
       </footer>
     );
@@ -534,7 +545,7 @@ export function TweetFooter({
       <div className="flex items-center gap-2">
         {/* Reply: opens panel with post + composer */}
         <TweetActionButton
-          icon={QuickPhrasesIcon}
+          icon={MessageCircle}
           count={formattedReplyCount}
           ariaLabel={`Reply (${formattedReplyCount})`}
           onClick={handleReplyClick}
@@ -554,9 +565,9 @@ export function TweetFooter({
               )}
             >
               {isRetweeted ? (
-                <RepeatOneIcon className="fill-current" aria-hidden />
+                <Repeat1 className="size-4" aria-hidden />
               ) : (
-                <RepeatIcon className="fill-current" aria-hidden />
+                <Repeat className="size-4" aria-hidden />
               )}
               {showRepeatLabel && (
                 <AnimatedNumber
@@ -581,15 +592,16 @@ export function TweetFooter({
         </DropdownMenu>
         {/* Like: toggles like on click */}
         <TweetActionButton
-          icon={isLiked ? FilledFavoriteIcon : FavoriteIcon}
+          icon={Heart}
           count={formattedFavoriteCount}
           ariaLabel={`Like (${formattedFavoriteCount})`}
           onClick={handleLikeToggle}
           active={isLiked}
+          fillWhenActive
         />
         {/* Views: link to post */}
         <TweetActionButton
-          icon={InsertChartIcon}
+          icon={ChartColumn}
           count={formattedViewsCount}
           href={postHref}
           ariaLabel={`View impressions (${formattedViewsCount})`}
@@ -612,7 +624,7 @@ function PassiveTweetMetric({
 
   return (
     <span className="inline-flex items-center gap-1">
-      <Icon className="fill-current" aria-hidden="true" />
+      <Icon className="size-4" aria-hidden="true" />
       {showLabel ? (
         <AnimatedNumber
           value={value}

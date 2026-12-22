@@ -1,19 +1,43 @@
 import type {
-  QualificationCoreParams,
-  QualificationResult,
-} from "../../../convex/lib/qualificationCore";
-import type {
   ArtifactReference,
   EntityType,
   LearningCondition,
 } from "../../core/types";
 
-// Aligned with the production function. Telemetry and routing belong to execution;
-// `now` is required so the replay sees the same "today" as the original run.
-export type FrozenQualificationInput = Omit<
-  QualificationCoreParams,
-  "telemetry" | "routing" | "now"
-> & { now: number };
+// Standalone mirror of QualificationCoreParams in convex/lib/qualificationCore.ts.
+// Telemetry and routing belong to execution; `now` is required so the replay
+// sees the same "today" as the original run.
+export type FrozenQualificationInput = Readonly<{
+  platform: "twitter" | "linkedin";
+  evidencePosts: Array<Record<string, unknown>>;
+  externalArticles?: Array<{
+    sourcePostId: string;
+    url: string;
+    author?: string;
+    text: string;
+  }>;
+  discoveryQueries: string[];
+  totalKeywords: number;
+  profileData: Record<string, unknown>;
+  profileEvidence?: { url: string; authorId: string; text: string };
+  targetingSpec: Record<string, unknown>;
+  icpDescription?: string;
+  syntheticTargetingExamples?: string;
+  icpPainPoints?: string[];
+  useCaseKey?: string;
+  relevantMemories?: string[];
+  workspaceMemoryPolicy?: string;
+  complianceInstructions?: string[];
+  similarQualifiedCases?: string[];
+  similarDisqualifiedCases?: string[];
+  now: number;
+}>;
+
+export type ReplayQualificationResult = Readonly<{
+  qualified: boolean;
+  score: number;
+  reasoning: string;
+}>;
 
 export type ReplayCase = Readonly<{
   caseId: string;
@@ -38,7 +62,7 @@ export type ReplayOutcome = Readonly<
   } & (
     | {
         status: "ok";
-        result: Pick<QualificationResult, "qualified" | "score" | "reasoning">;
+        result: ReplayQualificationResult;
       }
     | { status: "error"; error: string }
   )

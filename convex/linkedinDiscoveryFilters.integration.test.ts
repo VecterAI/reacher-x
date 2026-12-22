@@ -54,6 +54,7 @@ async function execute(applyProviderFilters?: boolean) {
         people: [],
         matchedQueriesByPostId: {},
         matchedQueriesByPersonUrn: {},
+        matchedProfileLanguageByPersonUrn: {},
         errors: [],
         queryStats: queries.map((query) => ({
           query,

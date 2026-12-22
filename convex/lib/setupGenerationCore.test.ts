@@ -47,10 +47,40 @@ describe("setup generation boundaries", () => {
     expect(system).not.toContain("competitor_users");
     expect(system).toContain("Counterfactual check");
     expect(system).toContain("sourceQuote");
-    expect(system).toContain("Do not classify all words");
+    expect(system).toContain(
+      "concrete constraints the user states plainly in their own words"
+    );
     expect(system).toContain(
       "A strong preference can have weight=5 without becoming required"
     );
+  });
+
+  it("treats plainly stated constraints as required while keeping hedged and inferred traits preferred", () => {
+    const generationSystem = buildProfileGenerationPrompt("recruiting");
+    const revisionSystem = buildProfileRevisionPrompt("recruiting");
+
+    for (const system of [generationSystem, revisionSystem]) {
+      expect(system).toContain(
+        "location, language, years of experience, seniority"
+      );
+      expect(system).toContain('"ideally", "preferably", "bonus if"');
+      expect(system).toContain("traits you infer that the user did not state");
+      expect(system).toContain(
+        'Find software engineers based in London with at least 5 years of experience" makes software engineering, London location, and 5+ years of experience required.'
+      );
+      expect(system).toContain(
+        'Find software engineers, ideally in London, bonus if they speak French" keeps software engineering required and marks London and French as preferred.'
+      );
+      expect(system).toContain(
+        "Use kind=exclusion only for exclusions explicitly stated by the user."
+      );
+      expect(system).toContain(
+        "Write every exclusion criterion's label and description affirmatively as the excluded trait itself"
+      );
+      expect(system).toContain(
+        "qualification rejects a prospect when verdict=matched on an exclusion criterion."
+      );
+    }
   });
 
   it("asks an ICP revision for profiles only", () => {

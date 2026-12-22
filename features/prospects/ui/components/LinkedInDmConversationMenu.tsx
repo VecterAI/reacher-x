@@ -1,12 +1,7 @@
 "use client";
 import { toast } from "sonner";
 import { Button } from "@/shared/ui/components/Button";
-import {
-  ContentCopyIcon,
-  MoreHorizIcon,
-  OpenInNewIcon,
-  PersonIcon,
-} from "@/shared/ui/components/icons";
+import { Copy, ExternalLink, MoreHorizontal, User } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -40,7 +35,7 @@ export function LinkedInDmConversationMenu({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="outline" size="xsIcon" aria-label="Conversation menu">
-          <MoreHorizIcon className="fill-muted-foreground" />
+          <MoreHorizontal className="text-muted-foreground size-4" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
@@ -50,13 +45,13 @@ export function LinkedInDmConversationMenu({
           <DropdownMenuItem
             onClick={onViewLinkedInProfile ?? handleOpenLinkedIn}
           >
-            <OpenInNewIcon className="fill-current" aria-hidden />
+            <ExternalLink className="size-4" aria-hidden />
             View LinkedIn profile
           </DropdownMenuItem>
         ) : null}
         {profileUrl ? (
           <DropdownMenuItem onClick={handleCopyProfile}>
-            <ContentCopyIcon className="fill-current" aria-hidden />
+            <Copy className="size-4" aria-hidden />
             Copy profile link
           </DropdownMenuItem>
         ) : null}
@@ -64,7 +59,7 @@ export function LinkedInDmConversationMenu({
           <>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={() => onViewProfile()}>
-              <PersonIcon className="fill-current" aria-hidden />
+              <User className="size-4" aria-hidden />
               View profile
             </DropdownMenuItem>
           </>

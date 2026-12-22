@@ -260,8 +260,8 @@ describe("direct strong qualification and profile evidence", () => {
       expect(result.criterionResults[0].verdict).toBe(
         evidence === "activity" ? "unknown" : "matched"
       );
-      // Existing formula rewards either/activity intent; profile-only intent does not earn those points.
-      expect(result.qualified).toBe(evidence === "either");
+      // Verified profile evidence satisfies profile and either criteria, but not activity-only criteria.
+      expect(result.qualified).toBe(evidence !== "activity");
       if (evidence !== "activity") expect(result.score).toBeGreaterThan(0);
       expect(result.matchReasoning).not.toContain("usage");
     }
@@ -284,5 +284,18 @@ describe("direct strong qualification and profile evidence", () => {
       expect(result.evidenceCount).toBe(0);
     }
     expect(robustGenerateObject).not.toHaveBeenCalled();
+  });
+  test("prompt treats profileLanguage and localized labels as valid language evidence", async () => {
+    vi.mocked(robustGenerateObject).mockResolvedValueOnce(
+      response("not_matched")
+    );
+    await qualifyProspectCore(params);
+    const prompt = vi.mocked(robustGenerateObject).mock.calls[0]?.[0].prompt;
+    expect(prompt).toContain("profile or either language criterion");
+    expect(prompt).toContain("profileLanguage / LinkedIn profile language");
+    expect(prompt).toContain("Английский");
+    expect(prompt).toContain(
+      "Do not treat omitting that language from a languages list as counterevidence"
+    );
   });
 });

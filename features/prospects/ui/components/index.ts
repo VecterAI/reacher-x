@@ -60,6 +60,7 @@ export { ProspectWaitingState } from "./ProspectWaitingState";
 export type { ProspectWaitingStateProps } from "./ProspectWaitingState";
 export { ProspectListFilterPanel } from "./ProspectListFilterPanel";
 export { ProspectListSortPanel } from "./ProspectListSortPanel";
+export { VirtualProspectGrid } from "./VirtualProspectGrid";
 export { ProspectsToolbar } from "./ProspectsToolbar";
 export type {
   ProspectsToolbarProps,

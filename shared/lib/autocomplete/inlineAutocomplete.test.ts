@@ -1,10 +1,12 @@
 import { describe, expect, test } from "vitest";
 import {
+  buildInlineAutocompleteReplyContext,
   buildRecentAutocompleteMessages,
   clampInlineAutocompleteSuggestion,
   INLINE_AUTOCOMPLETE_MAX_RECENT_MESSAGES,
   normalizeInlineAutocompleteSuggestion,
 } from "@/shared/lib/autocomplete/inlineAutocomplete";
+import { getXPostWeightedLength } from "@/shared/lib/twitter/xPostTextLimit";
 
 describe("buildRecentAutocompleteMessages", () => {
   test("drops empty entries, normalizes whitespace, truncates long turns, and caps to most recent messages", () => {
@@ -68,5 +70,71 @@ describe("clampInlineAutocompleteSuggestion", () => {
 
     expect(clamped.length).toBeGreaterThan(0);
     expect(`${beforeCursor}${clamped}`.length).toBeLessThanOrEqual(280);
+  });
+
+  test("distinguishes X weighted length from raw length for CJK characters", () => {
+    const beforeCursor = "a".repeat(277);
+    const clamped = clampInlineAutocompleteSuggestion({
+      suggestion: "你好",
+      beforeCursor,
+      maxLength: 280,
+      characterCountMode: "x_post",
+    });
+
+    expect(clamped).toBe("你");
+    expect(
+      getXPostWeightedLength(`${beforeCursor}${clamped}`)
+    ).toBeLessThanOrEqual(280);
+  });
+
+  test("accepts full URL when X weighted length fits even if partial prefixes exceed raw counting", () => {
+    const beforeCursor = `${"a".repeat(256)} `;
+    const suggestion = "https://verylongexampledomain.com";
+    expect(getXPostWeightedLength(beforeCursor)).toBe(257);
+
+    const clamped = clampInlineAutocompleteSuggestion({
+      suggestion,
+      beforeCursor,
+      maxLength: 280,
+      characterCountMode: "x_post",
+    });
+
+    expect(clamped).toBe(suggestion);
+    expect(getXPostWeightedLength(`${beforeCursor}${clamped}`)).toBe(280);
+  });
+});
+
+describe("buildInlineAutocompleteReplyContext", () => {
+  test("preserves the target comment even when the parent LinkedIn post exceeds the cap", () => {
+    const parentPostText = `Alex Rivera: ${"Context sentence. ".repeat(90)}`;
+    const replyToText = "How did you handle rate limits on day one?";
+
+    const result = buildInlineAutocompleteReplyContext({
+      parentPostText,
+      replyToText,
+      surfaceLabel: "linkedin_comment_thread",
+      maxChars: 900,
+    });
+
+    expect(result).not.toBeNull();
+    expect(result!.length).toBeLessThanOrEqual(900);
+    expect(result).toContain("Parent post:\n");
+    expect(result).toContain(`Comment being replied to:\n${replyToText}`);
+  });
+
+  test("uses accurate labels for DM replies vs post replies", () => {
+    expect(
+      buildInlineAutocompleteReplyContext({
+        replyToText: "Works for Tuesday?",
+        surfaceLabel: "linkedin_dm_composer",
+      })
+    ).toBe("Message being replied to:\nWorks for Tuesday?");
+
+    expect(
+      buildInlineAutocompleteReplyContext({
+        replyToText: "Warm context beats volume.",
+        surfaceLabel: "linkedin_comment_thread",
+      })
+    ).toBe("Post being replied to:\nWarm context beats volume.");
   });
 });

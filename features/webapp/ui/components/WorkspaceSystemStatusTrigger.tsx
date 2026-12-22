@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { getWorkspaceSystemStatusDotClassName } from "@/features/webapp/lib/workspaceSystemStatusTone";
 import { Button } from "@/shared/ui/components/Button";
-import { ChangeHistoryIcon } from "@/shared/ui/components/icons";
+import { Triangle } from "lucide-react";
 import { cn } from "@/shared/lib/utils";
 import {
   Tooltip,
@@ -41,10 +41,7 @@ export function WorkspaceSystemStatusTrigger({
               onClick={() => setOpen(true)}
               className="relative"
             >
-              <ChangeHistoryIcon
-                aria-hidden="true"
-                className="size-4 fill-current"
-              />
+              <Triangle aria-hidden="true" className="size-4" />
               <span className="ring-background absolute top-0 right-0 size-2 translate-x-1/4 -translate-y-1/4 rounded-full ring-2">
                 <span
                   className={cn("block size-full rounded-full", dotClassName)}

@@ -7,7 +7,7 @@ import {
   AvatarFallback,
   AvatarImage,
 } from "@/shared/ui/components/Avatar";
-import { LinkIcon, NewReleasesIcon } from "@/shared/ui/components/icons";
+import { BadgeCheck, Link2 } from "lucide-react";
 import { cn, formatLargeNumber } from "@/shared/lib/utils";
 
 type LinkedInSummaryPosition = {
@@ -158,8 +158,8 @@ export function LinkedInProfileSummaryHeader({
                   </span>
                 )}
                 {profile.isPremium ? (
-                  <NewReleasesIcon
-                    className="size-3.5 shrink-0 fill-current"
+                  <BadgeCheck
+                    className="size-3.5 shrink-0"
                     aria-hidden="true"
                   />
                 ) : null}
@@ -227,7 +227,7 @@ export function LinkedInProfileSummaryHeader({
           if (primaryWebsite) {
             items.push(
               <li key="web" className="inline-flex items-center gap-1">
-                <LinkIcon className="fill-muted-foreground" />
+                <Link2 className="text-muted-foreground size-4" />
                 <Link
                   href={primaryWebsite.url}
                   target="_blank"

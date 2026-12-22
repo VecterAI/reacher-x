@@ -41,14 +41,14 @@ import type { BlogAuthorProfile } from "@/features/blog/lib/blogAuthorHelpers";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/components/Button";
 import {
-  ChangeHistoryIcon,
-  CheckCircleIcon,
-  CognitionIcon,
-  ErrorIcon,
-  OpenInNewIcon,
-  RadioButtonUncheckedIcon,
-  XChatIcon,
-} from "@/shared/ui/components/icons";
+  Brain,
+  CheckCircle2,
+  Circle,
+  CircleAlert,
+  ExternalLink,
+  Triangle,
+} from "lucide-react";
+import { XChatIcon } from "@/shared/ui/components/icons";
 import {
   agentArtifactCatalog,
   type AgentArtifactEnvelope,
@@ -104,19 +104,15 @@ function getArtifactProgressStatusIcon(
 ) {
   switch (status) {
     case "completed":
-      return (
-        <CheckCircleIcon className="h-4 w-4 fill-current text-green-500" />
-      );
+      return <CheckCircle2 className="h-4 w-4 text-green-500" />;
     case "failed":
-      return <ErrorIcon className="h-4 w-4 fill-current text-red-500" />;
+      return <CircleAlert className="h-4 w-4 text-red-500" />;
     case "running":
       // Artifacts are persisted launch-time snapshots. A live spinner here
       // would incorrectly claim the workflow is still active on old turns.
-      return <RadioButtonUncheckedIcon className="h-4 w-4 text-blue-500" />;
+      return <Circle className="h-4 w-4 text-blue-500" />;
     default:
-      return (
-        <RadioButtonUncheckedIcon className="text-muted-foreground h-4 w-4" />
-      );
+      return <Circle className="text-muted-foreground h-4 w-4" />;
   }
 }
 
@@ -451,7 +447,7 @@ function MemoryArtifactCard({
   return (
     <Marker role="status" className="w-full gap-2 py-0.5 text-xs">
       <MarkerIcon className="border-border bg-background text-primary flex size-5 items-center justify-center rounded-md border">
-        <CognitionIcon className="text-primary size-3.5 fill-current" />
+        <Brain className="text-primary size-3.5" />
       </MarkerIcon>
       <MarkerContent className="flex min-w-0 flex-1 items-center justify-between gap-2">
         <span className="text-muted-foreground truncate text-xs leading-none font-medium">
@@ -466,7 +462,7 @@ function MemoryArtifactCard({
           title="Open in Agent observability"
           onClick={() => router.push(href)}
         >
-          <OpenInNewIcon className="size-3.5 fill-current" />
+          <ExternalLink className="size-3.5" />
         </Button>
       </MarkerContent>
     </Marker>
@@ -495,68 +491,18 @@ function DmDraftArtifactCard({
   );
   const platform =
     liveActionRequestData?.platform ?? props.platform ?? "twitter";
-  const liveStatus = liveActionRequestData?.status ?? props.status;
   const liveDraftContent =
     liveActionRequestData?.content ?? props.draftContent ?? null;
 
-  if (platform === "linkedin") {
-    return (
-      <div className="bg-muted/30 space-y-3 rounded-lg border p-3">
-        <div className="space-y-1">
-          <p className="text-sm font-medium">{props.title}</p>
-          {props.message ? (
-            <p className="text-muted-foreground text-xs">{props.message}</p>
-          ) : null}
-          {liveDraftContent ? (
-            <p className="bg-background/80 rounded-md border px-2 py-1 text-xs whitespace-pre-wrap">
-              {liveDraftContent}
-            </p>
-          ) : null}
-        </div>
-
-        <InlineFeatureStrip
-          leading={
-            <>
-              <div className="border-border rounded-md border p-1">
-                <ChangeHistoryIcon className="text-foreground size-4 fill-current" />
-              </div>
-              <span className="text-sm font-medium">
-                {liveStatus === "completed"
-                  ? "LinkedIn result →"
-                  : "Review LinkedIn draft →"}
-              </span>
-            </>
-          }
-          trailing={
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={() => {
-                onOpenPanel?.({
-                  kind: "dm",
-                  platform: "linkedin",
-                  prospectId: props.prospectId,
-                  actionRequestId: props.actionRequestId,
-                  draftText: liveDraftContent ?? undefined,
-                });
-              }}
-            >
-              {liveStatus === "completed" ? "Open result" : "Review"}
-            </Button>
-          }
-        />
-      </div>
-    );
-  }
-
   return (
     <InlineDmPreviewCard
+      platform={platform}
       prospectId={props.prospectId}
       actionRequestId={props.actionRequestId}
       onOpenPanel={() => {
         onOpenPanel?.({
           kind: "dm",
-          platform: "twitter",
+          platform,
           prospectId: props.prospectId,
           actionRequestId: props.actionRequestId,
           draftText: liveDraftContent ?? undefined,
@@ -726,7 +672,7 @@ function TwitterActionArtifactCard({
         leading={
           <>
             <div className="border-border rounded-md border p-1">
-              <ChangeHistoryIcon className="text-foreground size-4 fill-current" />
+              <Triangle className="text-foreground size-4" />
             </div>
             <span className="text-sm font-medium">
               Connect X/Twitter account →
@@ -808,7 +754,7 @@ function TwitterActionArtifactCard({
         leading={
           <>
             <div className="border-border rounded-md border p-1">
-              <ChangeHistoryIcon className="text-foreground size-4 fill-current" />
+              <Triangle className="text-foreground size-4" />
             </div>
             <span className="text-sm font-medium">
               {liveStatus === "pending_approval"
@@ -877,7 +823,7 @@ function TwitterActionArtifactCard({
                     });
                   }}
                 >
-                  <OpenInNewIcon className="fill-current" />
+                  <ExternalLink className="size-4" />
                 </Button>
               </>
             ) : null}

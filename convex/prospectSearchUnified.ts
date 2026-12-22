@@ -94,6 +94,11 @@ export const searchProspectsUnified = action({
     unifiedCursor: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<UnifiedSearchResult> => {
+    await ctx.runQuery(
+      internal.prospectSummaries.validateWorkspaceProspectAccessInternal,
+      { workspaceId: args.workspaceId }
+    );
+
     const q = args.searchQuery.trim();
     if (!q) {
       throw new Error("searchQuery is required");

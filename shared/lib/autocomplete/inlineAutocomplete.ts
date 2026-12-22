@@ -21,6 +21,7 @@ export type InlineAutocompleteContext = {
   maxLength?: number;
   characterCountMode?: InlineAutocompleteCharacterCountMode;
   replyToText?: string;
+  parentPostText?: string;
   replyToAuthorHandle?: string;
   recentMessages?: InlineAutocompleteMessage[];
   useCaseKey?: string;
@@ -219,6 +220,101 @@ export function normalizeInlineAutocompleteSuggestion(args: {
   });
 }
 
+const MIN_PARENT_POST_CONTEXT_CHARS = 24;
+const COMMENT_TARGET_MAX_RESERVED_CHARS = 600;
+
+function truncateInlineContextText(
+  value: string | null | undefined,
+  maxChars: number
+): string | null {
+  if (!value || maxChars <= 0) {
+    return null;
+  }
+
+  const normalized = value.replace(/\s+/g, " ").trim();
+  if (!normalized) {
+    return null;
+  }
+
+  if (normalized.length <= maxChars) {
+    return normalized;
+  }
+
+  if (maxChars === 1) {
+    return "…";
+  }
+
+  return `${normalized.slice(0, maxChars - 1).trimEnd()}…`;
+}
+
+/**
+ * Formats reply context with separate budgets for parent post and target
+ * comment so a long LinkedIn post never pushes the comment past the cap.
+ */
+export function buildInlineAutocompleteReplyContext(args: {
+  replyToText?: string;
+  parentPostText?: string;
+  surfaceLabel?: string;
+  maxChars?: number;
+}): string | null {
+  const maxChars = args.maxChars ?? 900;
+  const normalizedReply =
+    args.replyToText?.replace(/\s+/g, " ").trim() || undefined;
+  const normalizedPost =
+    args.parentPostText?.replace(/\s+/g, " ").trim() || undefined;
+
+  if (!normalizedReply && !normalizedPost) {
+    return null;
+  }
+
+  if (normalizedReply && normalizedPost) {
+    const parentLabel = "Parent post:\n";
+    const separator = "\n\n";
+    const commentLabel = "Comment being replied to:\n";
+    const labelOverhead =
+      parentLabel.length + separator.length + commentLabel.length;
+
+    const maxCommentOnly = Math.max(1, maxChars - commentLabel.length);
+    const spaceLeftAfterPost =
+      maxChars - labelOverhead - Math.min(normalizedPost.length, maxChars);
+    const commentBudget = Math.min(
+      maxCommentOnly,
+      Math.max(COMMENT_TARGET_MAX_RESERVED_CHARS, spaceLeftAfterPost)
+    );
+    const formattedReply = truncateInlineContextText(
+      normalizedReply,
+      commentBudget
+    );
+    if (!formattedReply) {
+      return null;
+    }
+
+    const remainingForPost = maxChars - labelOverhead - formattedReply.length;
+    if (remainingForPost >= MIN_PARENT_POST_CONTEXT_CHARS) {
+      const formattedPost = truncateInlineContextText(
+        normalizedPost,
+        remainingForPost
+      );
+      if (formattedPost) {
+        return `${parentLabel}${formattedPost}${separator}${commentLabel}${formattedReply}`;
+      }
+    }
+
+    return `${commentLabel}${formattedReply}`;
+  }
+
+  if (normalizedReply) {
+    const label = args.surfaceLabel?.includes("dm")
+      ? "Message being replied to:"
+      : "Post being replied to:";
+    const formattedReply = truncateInlineContextText(normalizedReply, maxChars);
+    return formattedReply ? `${label}\n${formattedReply}` : null;
+  }
+
+  const formattedPost = truncateInlineContextText(normalizedPost, maxChars);
+  return formattedPost ? `Post being replied to:\n${formattedPost}` : null;
+}
+
 export function clampInlineAutocompleteSuggestion(args: {
   suggestion: string;
   beforeCursor: string;
@@ -246,6 +342,13 @@ export function clampInlineAutocompleteSuggestion(args: {
   if (args.characterCountMode === "x_post") {
     if (getXPostWeightedLength(currentText) >= maxLength) {
       return "";
+    }
+
+    if (
+      getXPostWeightedLength(`${beforeCursor}${suggestion}${afterCursor}`) <=
+      maxLength
+    ) {
+      return suggestion;
     }
 
     let accepted = "";

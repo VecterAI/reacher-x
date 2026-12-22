@@ -9,14 +9,10 @@ import {
 } from "./MarketingLayout";
 import { MarketingDemo } from "./MarketingDemo";
 import { MarketingCapabilityCarousel } from "./MarketingCapabilityCarousel";
+import { ArrowUpRight, Brain, Image, Mic, SquarePlay } from "lucide-react";
 import {
-  ArrowOutwardIcon,
-  CognitionIcon,
   FilledLinkedinIcon,
   FilledTwitterIcon,
-  ImageIcon,
-  MicIcon,
-  VideoLibraryIcon,
 } from "@/shared/ui/components/icons";
 
 function PlatformSearchRow() {
@@ -53,7 +49,7 @@ function CapabilityLink({
       className={buttonVariants({ variant: "outline", className: "mt-8" })}
     >
       {children}
-      <ArrowOutwardIcon className="size-4 shrink-0 fill-current" />
+      <ArrowUpRight className="size-4 shrink-0" />
     </Link>
   );
 }
@@ -81,9 +77,9 @@ function PlansCopy() {
 function MarketingFeatureTitle({ children }: { children: ReactNode }) {
   // MarketingFeature titles accept ReactNode; headings that name app
   // features render the app's own icon inline at text size, right before
-  // the word it describes. Mask-based icons need fill-current to show.
+  // the word it describes.
   return (
-    <span className="[&_svg]:mr-[0.18em] [&_svg]:inline [&_svg]:size-[0.72em] [&_svg]:shrink-0 [&_svg]:fill-current [&_svg]:align-[-0.06em]">
+    <span className="[&_svg]:mr-[0.18em] [&_svg]:inline [&_svg]:size-[0.72em] [&_svg]:shrink-0 [&_svg]:align-[-0.06em]">
       {children}
     </span>
   );
@@ -132,11 +128,11 @@ function MarketingCapabilities() {
         title={
           <MarketingFeatureTitle>
             {"Send "}
-            <MicIcon aria-hidden="true" />
+            <Mic className="size-4" aria-hidden="true" />
             {"voice notes, "}
-            <ImageIcon aria-hidden="true" />
+            <Image className="size-4" aria-hidden="true" />
             {"images, and "}
-            <VideoLibraryIcon aria-hidden="true" />
+            <SquarePlay className="size-4" aria-hidden="true" />
             {"video."}
           </MarketingFeatureTitle>
         }
@@ -159,7 +155,7 @@ function MarketingCapabilities() {
         title={
           <MarketingFeatureTitle>
             {"Agent, with a "}
-            <CognitionIcon aria-hidden="true" />
+            <Brain className="size-4" aria-hidden="true" />
             {"memory."}
           </MarketingFeatureTitle>
         }

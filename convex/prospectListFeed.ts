@@ -648,6 +648,11 @@ export const getOpenedProspectSummariesInternal = internalQuery({
   },
   handler: async (ctx, args) => {
     const user = await requireUser(ctx, { notFoundMessage: "User not found" });
+    await requireOwnedWorkspace(ctx, args.workspaceId, {
+      user,
+      notFoundMessage: "Workspace not found",
+      notAuthorizedMessage: "Not authorized to view this workspace",
+    });
     const rows = await getProspectSummariesByProspectIds(ctx.db, args);
     return (await withOpenedState(ctx.db, user._id, { page: rows })).page;
   },

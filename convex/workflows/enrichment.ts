@@ -34,6 +34,11 @@ import {
 import { getNestedRecord, getStringProperty } from "../lib/typeGuards";
 import { isWorkspaceAutomationActive } from "../lib/workspaceSystem";
 import {
+  getProviderCircuitRetryAt,
+  type BackgroundWorkBlockReason,
+} from "../lib/backgroundWorkGuards";
+import { getCurrentUTCTimestamp } from "../../shared/lib/utils/time/timeUtils";
+import {
   sanitizeLinkedInCompanyDataForWorkflow,
   sanitizeLinkedInContactInfoForWorkflow,
   sanitizeLinkedInProfileForWorkflow,
@@ -51,6 +56,13 @@ import { enqueueTenantJobWithRetry } from "../lib/tenantSchedulerEnqueue";
 import { completeTenantJob } from "../lib/tenantSchedulerHelpers";
 import { awaitRetriedActionResult } from "../lib/retrierWorkflow";
 import { KEYWORD_POST_SEARCH_PURPOSE } from "../lib/benchmarkLinkdApiCap";
+import {
+  DEFAULT_LINKEDIN_FINANCE_KEYWORD_SEARCH_MAX_CALLS,
+  LINKEDIN_FINANCE_KEYWORDS,
+  hasUsableQualificationProfileData,
+  shouldRunLinkedInFinanceKeywordSearch,
+  type WorkspaceFinanceTargetingShape,
+} from "../lib/linkedinEvidenceReuseCore";
 import type { UserPostsSearchResult } from "../integrations/linkedin/searchUserPosts";
 
 // ============================================================================
@@ -58,17 +70,7 @@ import type { UserPostsSearchResult } from "../integrations/linkedin/searchUserP
 // ============================================================================
 
 /** Finance-related keywords to search for in user's posts */
-const FINANCE_KEYWORDS = [
-  "MRR",
-  "ARR",
-  "revenue",
-  "raised",
-  "funding",
-  "Series A",
-  "Series B",
-  "profit",
-  "valuation",
-];
+const FINANCE_KEYWORDS = [...LINKEDIN_FINANCE_KEYWORDS];
 
 /** Max finance posts to fetch per user */
 const MAX_FINANCE_POSTS = 10;
@@ -128,6 +130,7 @@ function rehydrateEnrichmentResultEvidence(
 type PreparedEnrichmentResult = {
   result: EnrichmentResult;
   evidencePosts: EvidencePost[];
+  enrichmentEvidenceFetchedAt?: number;
 };
 
 // ============================================================================
@@ -437,6 +440,7 @@ export const enrichmentWorkflow = workflow.define({
         prospectData,
         qualificationEvidence,
         icps,
+        workspace: workspace as WorkspaceFinanceTargetingShape,
         workspaceId: args.workspaceId,
         workspaceName,
         routing: isSetupPreview ? "onboarding" : "reasoning",
@@ -503,6 +507,12 @@ export const enrichmentWorkflow = workflow.define({
             };
           }
         ),
+        ...(preparedResult.enrichmentEvidenceFetchedAt !== undefined
+          ? {
+              enrichmentEvidenceFetchedAt:
+                preparedResult.enrichmentEvidenceFetchedAt,
+            }
+          : {}),
         activityLogDescription:
           enrichmentResult.enrichmentStatus !== "failed"
             ? `Found profile details and ${enrichmentResult.painPoints.length} need${enrichmentResult.painPoints.length !== 1 ? "s" : ""}.`
@@ -839,37 +849,59 @@ async function enrichTwitterProspect(
 
 /**
  * Enrich a LinkedIn prospect.
- * Fetches the profile first so downstream post queries use a profile URN.
- * LinkedIn enrichment is active, though LinkedIn still has narrower platform
- * coverage than X in other parts of the product.
+ * Reuses fresh qualification evidence (profile + recent posts) when present to
+ * avoid duplicate provider calls. Never fetches paid contact info up front
+ * (contact info is fetched lazily on demand and cached). Gates and caps the
+ * finance keyword post search based on already-fetched posts and workspace
+ * targeting signals.
  */
-async function enrichLinkedInProspect(
+export async function enrichLinkedInProspect(
   step: WorkflowCtx,
   params: {
     prospect: Record<string, unknown>;
     prospectData: Record<string, unknown>;
     qualificationEvidence: EvidencePost[];
     icps: ICP[];
+    workspace?: WorkspaceFinanceTargetingShape;
     workspaceId: Id<"workspaces">;
     workspaceName: string;
     routing?: ModelRouting;
   }
-) {
+): Promise<PreparedEnrichmentResult> {
   const {
     prospect,
     prospectData,
     qualificationEvidence,
     icps,
+    workspace,
     workspaceId,
     workspaceName,
     routing,
   } = params;
 
-  const { username, profileUrn } =
-    resolveLinkedInProspectProfileIdentifiers(prospect);
+  const qualificationProfileData = hasUsableQualificationProfileData(
+    prospect.qualificationProfileData
+  )
+    ? prospect.qualificationProfileData
+    : undefined;
+  const reuseFreshQualificationEvidence =
+    prospect.isQualificationEvidenceFresh === true &&
+    qualificationProfileData !== undefined;
 
-  if (!username && !profileUrn) {
-    // No identifier, use existing data only - use step.runAction for Node.js runtime
+  const initialIdentifiers =
+    resolveLinkedInProspectProfileIdentifiers(prospect);
+  const qualificationIdentifiers = qualificationProfileData
+    ? resolveLinkedInProspectProfileIdentifiers({
+        data: qualificationProfileData,
+      })
+    : {};
+  const username =
+    initialIdentifiers.username ?? qualificationIdentifiers.username;
+  const profileUrn =
+    initialIdentifiers.profileUrn ?? qualificationIdentifiers.profileUrn;
+
+  if (!username && !profileUrn && !reuseFreshQualificationEvidence) {
+    // No identifier and no fresh stored profile, use existing data only
     const workflowSafeEvidence = toWorkflowSafeEvidencePosts(
       qualificationEvidence
     );
@@ -893,32 +925,114 @@ async function enrichLinkedInProspect(
     };
   }
 
-  const profileResult = await step
-    .runAction(internal.integrations.linkedin.getProfile.getProfile, {
-      username,
-      urn: profileUrn,
-      includeContactInfo: true,
-    })
-    .catch((error: unknown) => {
-      enrichmentWorkflowLogger.warn(
-        "LinkedIn profile fetch failed",
-        { workspaceName, username, profileUrn },
-        error instanceof Error ? error : new Error(String(error))
+  let sanitizedProfile: Record<string, unknown> | undefined;
+  let freeProfileContactInfo: Record<string, unknown> | undefined;
+  let recentPosts: EvidencePost[] = [];
+  let fetchedLiveRecentPosts = false;
+  let resolvedProfileUrn = profileUrn;
+
+  if (reuseFreshQualificationEvidence && qualificationProfileData) {
+    // Qualification already fetched and persisted this profile and its recent
+    // posts within the freshness window; skip live profile and recent-posts reads.
+    sanitizedProfile = sanitizeLinkedInProfileForWorkflow(
+      qualificationProfileData
+    );
+    resolvedProfileUrn =
+      normalizeLinkedInProfileQueryUrn(
+        getStringProperty(sanitizedProfile, "urn")
+      ) ?? profileUrn;
+  } else {
+    const profileResult = await step
+      .runAction(internal.integrations.linkedin.getProfile.getProfile, {
+        username,
+        urn: profileUrn,
+        // Contact info is fetched lazily on demand (profile panel / outreach)
+        // instead of up front for every enriched match.
+        includeContactInfo: false,
+      })
+      .catch((error: unknown) => {
+        enrichmentWorkflowLogger.warn(
+          "LinkedIn profile fetch failed",
+          { workspaceName, username, profileUrn },
+          error instanceof Error ? error : new Error(String(error))
+        );
+        return { success: false, profile: null, contactInfo: undefined };
+      });
+
+    if (profileResult.success && profileResult.profile) {
+      sanitizedProfile = sanitizeLinkedInProfileForWorkflow(
+        profileResult.profile as unknown as Record<string, unknown>
       );
-      return { success: false, profile: null, contactInfo: undefined };
-    });
+      // On treg.to, free profile fields (e.g. websites) may come back on the
+      // single profile call even with includeContactInfo: false.
+      freeProfileContactInfo = profileResult.contactInfo as
+        | Record<string, unknown>
+        | undefined;
+    }
 
-  const resolvedProfileUrn =
-    normalizeLinkedInProfileQueryUrn(
-      getStringProperty(
-        profileResult.profile as Record<string, unknown> | undefined,
-        "urn"
-      )
-    ) ?? profileUrn;
+    resolvedProfileUrn =
+      normalizeLinkedInProfileQueryUrn(
+        getStringProperty(
+          profileResult.profile as Record<string, unknown> | undefined,
+          "urn"
+        )
+      ) ?? profileUrn;
 
-  const [financePostsResult, recentPostsResult] = resolvedProfileUrn
-    ? await Promise.all([
-        awaitRetriedActionResult(step, {
+    if (resolvedProfileUrn) {
+      const recentPostsResult = await step
+        .runAction(
+          internal.integrations.linkedin.getProfilePosts
+            .getProfilePostsInternal,
+          {
+            urn: resolvedProfileUrn,
+            maxPosts: MAX_LINKEDIN_RECENT_POSTS,
+          }
+        )
+        .then((result) => ({
+          posts: result.posts,
+          fetchedLive: !result.unavailableReason,
+        }))
+        .catch((error: unknown) => {
+          enrichmentWorkflowLogger.warn(
+            "LinkedIn recent posts fetch failed",
+            { workspaceName, username, profileUrn: resolvedProfileUrn },
+            error instanceof Error ? error : new Error(String(error))
+          );
+          return { posts: [], fetchedLive: false };
+        });
+
+      fetchedLiveRecentPosts = recentPostsResult.fetchedLive;
+      recentPosts = convertToEvidencePosts(
+        sanitizeProspectEvidencePostsForWorkflow(
+          (recentPostsResult.posts || []) as unknown as Array<
+            Record<string, unknown>
+          >,
+          "linkedin"
+        ),
+        "linkedin"
+      );
+    }
+  }
+
+  const basePosts = deduplicateEvidencePosts([
+    ...qualificationEvidence,
+    ...recentPosts,
+  ]);
+
+  const financeKeywordSearchMaxCalls =
+    typeof prospect.financeKeywordSearchMaxCalls === "number" &&
+    Number.isFinite(prospect.financeKeywordSearchMaxCalls)
+      ? prospect.financeKeywordSearchMaxCalls
+      : DEFAULT_LINKEDIN_FINANCE_KEYWORD_SEARCH_MAX_CALLS;
+  const financeSearchDecision = shouldRunLinkedInFinanceKeywordSearch({
+    maxCalls: financeKeywordSearchMaxCalls,
+    workspace,
+    existingPosts: basePosts,
+  });
+
+  const financePostsResult =
+    resolvedProfileUrn && financeSearchDecision.shouldRun
+      ? await awaitRetriedActionResult(step, {
           start:
             internal.integrations.linkedin.searchUserPostsQueue
               .startUserPostsSearchForResult,
@@ -926,6 +1040,7 @@ async function enrichLinkedInProspect(
             urn: resolvedProfileUrn,
             keywords: FINANCE_KEYWORDS,
             maxPosts: MAX_FINANCE_POSTS,
+            maxCalls: financeSearchDecision.maxCalls,
             // The only LinkdAPI calls the development benchmark cap counts;
             // a refusal ends the search with the posts already found.
             purpose: KEYWORD_POST_SEARCH_PURPOSE,
@@ -940,29 +1055,8 @@ async function enrichLinkedInProspect(
               error instanceof Error ? error : new Error(String(error))
             );
             return { success: false, posts: [], matchedKeywords: [] };
-          }),
-        step
-          .runAction(
-            internal.integrations.linkedin.getProfilePosts
-              .getProfilePostsInternal,
-            {
-              urn: resolvedProfileUrn,
-              maxPosts: MAX_LINKEDIN_RECENT_POSTS,
-            }
-          )
-          .catch((error: unknown) => {
-            enrichmentWorkflowLogger.warn(
-              "LinkedIn recent posts fetch failed",
-              { workspaceName, username, profileUrn: resolvedProfileUrn },
-              error instanceof Error ? error : new Error(String(error))
-            );
-            return { posts: [], nextCursor: null };
-          }),
-      ])
-    : [
-        { success: false, posts: [], matchedKeywords: [] },
-        { posts: [], nextCursor: null },
-      ];
+          })
+      : { success: false, posts: [], matchedKeywords: [] };
 
   // Convert finance posts to EvidencePost format
   const financePosts = convertToEvidencePosts(
@@ -975,31 +1069,11 @@ async function enrichLinkedInProspect(
     "linkedin"
   );
 
-  const recentPosts = convertToEvidencePosts(
-    sanitizeProspectEvidencePostsForWorkflow(
-      (recentPostsResult.posts || []) as unknown as Array<
-        Record<string, unknown>
-      >,
-      "linkedin"
-    ),
-    "linkedin"
-  );
-
   // Merge and deduplicate all posts
-  const allPosts = deduplicateEvidencePosts([
-    ...qualificationEvidence,
-    ...recentPosts,
-    ...financePosts,
-  ]);
+  const allPosts = deduplicateEvidencePosts([...basePosts, ...financePosts]);
 
   // Fetch company data if this is a company profile
   let companyData: Record<string, unknown> | undefined;
-  const sanitizedProfile =
-    profileResult.success && profileResult.profile
-      ? sanitizeLinkedInProfileForWorkflow(
-          profileResult.profile as unknown as Record<string, unknown>
-        )
-      : undefined;
   const linkedinUrl = getStringProperty(sanitizedProfile, "linkedinUrl") || "";
 
   if (linkedinUrl.includes("/company/")) {
@@ -1033,7 +1107,7 @@ async function enrichLinkedInProspect(
     {
       profile,
       contactInfo: sanitizeLinkedInContactInfoForWorkflow(
-        profileResult.contactInfo as Record<string, unknown> | undefined
+        freeProfileContactInfo
       ),
       companyData,
       evidencePosts: workflowSafeEvidence,
@@ -1046,6 +1120,9 @@ async function enrichLinkedInProspect(
   return {
     result: rehydrateEnrichmentResultEvidence(enrichmentResult, allPosts),
     evidencePosts: allPosts,
+    ...(fetchedLiveRecentPosts && enrichmentResult.enrichmentStatus !== "failed"
+      ? { enrichmentEvidenceFetchedAt: enrichmentResult.enrichedAt }
+      : {}),
   };
 }
 
@@ -1064,7 +1141,13 @@ export const runEnrichmentWorkflow = internalAction({
     force: v.optional(v.boolean()),
     tenantJobId: v.optional(v.id("tenantJobs")),
   },
-  handler: async (ctx, args): Promise<{ workflowId: string }> => {
+  handler: async (
+    ctx,
+    args
+  ): Promise<{
+    workflowId: string;
+    blockedReasons?: BackgroundWorkBlockReason[];
+  }> => {
     const releaseClaim = async () => {
       if (!args.claimToken) {
         return;
@@ -1107,8 +1190,19 @@ export const runEnrichmentWorkflow = internalAction({
       { workspaceId: args.workspaceId, prospectId: args.prospectId }
     );
     if (!gate.allowed) {
-      await releaseClaim();
-      return { workflowId: "" };
+      if (gate.reasons.includes("provider_circuit_open")) {
+        await ctx.runMutation(
+          internal.workflows.enrichment.retryEnrichmentAfterCircuitInternal,
+          {
+            prospectId: args.prospectId,
+            claimToken: args.claimToken,
+            force: args.force,
+          }
+        );
+      } else {
+        await releaseClaim();
+      }
+      return { workflowId: "", blockedReasons: gate.reasons };
     }
 
     let wfId = "";
@@ -1147,6 +1241,48 @@ export const runEnrichmentWorkflow = internalAction({
     }
 
     return { workflowId: wfId };
+  },
+});
+
+/**
+ * Release the claim and schedule enrichment again once the provider should be
+ * back. Both happen in one transaction, because no recovery job picks up
+ * enrichment that was released without a new start.
+ */
+export const retryEnrichmentAfterCircuitInternal = internalMutation({
+  args: {
+    prospectId: v.id("prospects"),
+    claimToken: v.optional(v.string()),
+    force: v.optional(v.boolean()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const prospect = await ctx.db.get(args.prospectId);
+    // Any other claim means another enrichment run already took over.
+    if (!prospect || prospect.enrichmentWorkflowId !== args.claimToken) {
+      return null;
+    }
+    if (args.claimToken) {
+      await ctx.db.patch(args.prospectId, {
+        enrichmentWorkflowId: undefined,
+        updatedAt: getCurrentUTCTimestamp(),
+      });
+    }
+
+    await ctx.scheduler.runAt(
+      await getProviderCircuitRetryAt(
+        ctx,
+        prospect.platform,
+        getCurrentUTCTimestamp()
+      ),
+      internal.workflows.enrichment.startEnrichment,
+      {
+        prospectId: prospect._id,
+        workspaceId: prospect.workspaceId,
+        force: args.force,
+      }
+    );
+    return null;
   },
 });
 

@@ -6,7 +6,16 @@
 import { internalAction } from "../../lib/functionBuilders";
 import { v } from "convex/values";
 import { logger } from "../../../shared/lib/logger";
-import { requestLinkdApiData } from "./linkdapiClient";
+import { extractLinkedInUsername } from "../../../shared/lib/utils/url/socialProfiles";
+import { LinkdApiRequestError, requestLinkdApiData } from "./linkdapiClient";
+import { ProviderCircuitOpenError } from "../../lib/providerReliability";
+import { isTregLinkedInProvider } from "./providerConfig";
+import { withLinkedInProfileUrnFallback } from "./profileIdentity";
+import { TregRequestError } from "./tregClient";
+import {
+  fetchTregLinkedInContactInfo,
+  fetchTregLinkedInProfile,
+} from "./tregOperations";
 const linkedInProfileLogger = logger.withScope("LinkedInGetProfile");
 
 // ============================================================================
@@ -67,12 +76,27 @@ export interface LinkedInContactInfo {
     url: string;
     category: string;
   }>;
+  /** 1 of the lookups failed, so a missing email or phone may still exist. */
+  incomplete?: boolean;
 }
 
 /** Combined profile result */
 export interface ProfileResult {
   success: boolean;
   profile?: LinkedInProfile;
+  contactInfo?: LinkedInContactInfo;
+  /** LinkdAPI has these on its own overview endpoint instead. */
+  overview?: {
+    backgroundImageURL?: string;
+    connectionsCount?: number;
+    followerCount?: number;
+  };
+  error?: string;
+}
+
+/** Contact-info-only result */
+export interface ContactInfoResult {
+  success: boolean;
   contactInfo?: LinkedInContactInfo;
   error?: string;
 }
@@ -104,6 +128,29 @@ export const getProfile = internalAction({
     }
 
     try {
+      if (isTregLinkedInProvider()) {
+        const result = await fetchTregLinkedInProfile(ctx, {
+          username: args.username,
+          urn: args.urn,
+          includeContactInfo: args.includeContactInfo,
+        });
+        return {
+          success: true,
+          // A provider payload without an id must not leave the profile with an
+          // empty URN: downstream posts lookups gate on it.
+          profile: withLinkedInProfileUrnFallback(result.profile, [
+            args.urn,
+            args.username,
+          ]),
+          contactInfo: result.contactInfo,
+          overview: {
+            backgroundImageURL: result.supplemental.backgroundImageUrl,
+            connectionsCount: result.supplemental.connectionsCount,
+            followerCount: result.supplemental.followerCount,
+          },
+        };
+      }
+
       const profile = await requestLinkdApiData<LinkedInProfile>(ctx, {
         path: "/api/v1/profile/full",
         query: {
@@ -153,6 +200,100 @@ export const getProfile = internalAction({
       return {
         success: false,
         error: errorMessage,
+      };
+    }
+  },
+});
+
+/** Says in plain words why a contact lookup failed, for the profile panel. */
+export function getContactLookupErrorMessage(error: unknown): string {
+  const status =
+    error instanceof TregRequestError || error instanceof LinkdApiRequestError
+      ? error.status
+      : undefined;
+  if (error instanceof ProviderCircuitOpenError || status === 429) {
+    return "Contact lookup is busy right now. Try again in a few minutes.";
+  }
+  if (status === 401 || status === 402 || status === 403) {
+    return "Contact lookup is paused on our side. Please contact support.";
+  }
+  if (status === 400 || status === 404 || status === 422) {
+    return "This LinkedIn profile couldn't be looked up.";
+  }
+  if (error instanceof Error && error.name === "TimeoutError") {
+    return "Contact lookup took too long. Try again.";
+  }
+  return "Contact lookup isn't responding right now. Try again in a few minutes.";
+}
+
+/**
+ * Fetch ONLY LinkedIn contact info without re-fetching `/profile/full`.
+ * Supports both `treg.to` (email and phone lookups) and LinkdAPI
+ * (`/api/v1/profile/contact-info`).
+ */
+export const getContactInfo = internalAction({
+  args: {
+    username: v.optional(v.string()),
+    urn: v.optional(v.string()),
+    profileUrl: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<ContactInfoResult> => {
+    const resolvedUsername =
+      args.username?.trim() ||
+      (args.profileUrl ? extractLinkedInUsername(args.profileUrl) : undefined);
+
+    if (!resolvedUsername && !args.urn?.trim() && !args.profileUrl?.trim()) {
+      return {
+        success: false,
+        error: "Either username, urn, or profileUrl must be provided",
+      };
+    }
+
+    try {
+      if (isTregLinkedInProvider()) {
+        const contactInfo = await fetchTregLinkedInContactInfo(ctx, {
+          username: resolvedUsername,
+          urn: args.urn,
+          profileUrl: args.profileUrl,
+        });
+        return {
+          success: true,
+          contactInfo,
+        };
+      }
+
+      if (!resolvedUsername) {
+        return {
+          success: false,
+          error:
+            "LinkedIn username is required to fetch contact info from LinkdAPI",
+        };
+      }
+
+      const contactInfo = await requestLinkdApiData<LinkedInContactInfo>(ctx, {
+        path: "/api/v1/profile/contact-info",
+        query: {
+          username: resolvedUsername,
+        },
+        consumer: `linkedin.getProfileContactInfo:${resolvedUsername}`,
+      });
+
+      return {
+        success: true,
+        contactInfo,
+      };
+    } catch (error) {
+      linkedInProfileLogger.warn(
+        "Standalone contact info fetch failed",
+        {
+          username: resolvedUsername,
+          urn: args.urn,
+        },
+        error
+      );
+      return {
+        success: false,
+        error: getContactLookupErrorMessage(error),
       };
     }
   },

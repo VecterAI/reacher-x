@@ -14,6 +14,7 @@ import {
 } from "./ai";
 import { logger } from "../../shared/lib/logger";
 import { formatLargeNumber } from "../../shared/lib/utils/encoding/format";
+import { longestText } from "../../shared/lib/utils/text/longestText";
 import { extractLinkedInUsername } from "../../shared/lib/utils/url/socialProfiles";
 import { getCurrentUTCTimestamp } from "../../shared/lib/utils/time/timeUtils";
 import {
@@ -507,7 +508,11 @@ export async function enrichTwitterProfile(params: {
       prospectType: extracted.prospectType,
       displayName: (profileWithResolvedLinks.name as string) || undefined,
       title: extracted.title,
-      briefIntro: (profileWithResolvedLinks.description as string) || undefined,
+      // Some X accounts have a longer bio next to the short profile one.
+      briefIntro: longestText(
+        profileWithResolvedLinks.description,
+        extendedBio
+      ),
       company: extracted.company,
       websiteUrl: hydratedLinks.websiteHref || extractedWebsiteHref,
       websiteHref: hydratedLinks.websiteHref || extractedWebsiteHref,
@@ -679,6 +684,8 @@ export async function enrichLinkedInProfile(params: {
         undefined;
       briefIntro = (profile.summary as string) || undefined;
       company = extracted.company;
+      websiteUrl =
+        (profile.website as string) || extracted.websiteUrl || undefined;
 
       // Position company from first position if not extracted
       if (!company) {
@@ -706,11 +713,13 @@ export async function enrichLinkedInProfile(params: {
       }
     }
 
+    const profileHandle =
+      (profile.publicIdentifier as string) ||
+      (profile.username as string) ||
+      undefined;
     const profileUrl =
       linkedinUrl ||
-      (profile.publicIdentifier
-        ? `https://linkedin.com/in/${profile.publicIdentifier}`
-        : undefined);
+      (profileHandle ? `https://linkedin.com/in/${profileHandle}` : undefined);
     const contactWebsites =
       (contactInfo?.websites as Array<{ url: string }> | undefined)?.map(
         (site) => site.url
@@ -762,9 +771,7 @@ export async function enrichLinkedInProfile(params: {
       socialProfiles: (() => {
         // Extract username from LinkedIn URL using utility
         const linkedinUsername =
-          extractLinkedInUsername(linkedinUrl) ||
-          (profile.publicIdentifier as string) ||
-          undefined;
+          extractLinkedInUsername(linkedinUrl) || profileHandle || undefined;
         const profileUrn = (profile.urn as string) || undefined;
 
         if (!linkedinUsername) return undefined;

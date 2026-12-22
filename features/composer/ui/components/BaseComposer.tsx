@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import { SerializedEditorState } from "lexical";
+import { captureClientErrorMessage } from "@/shared/lib/errors";
 import { cn } from "@/shared/lib/utils";
 import {
   extractTextFromEditorState,
@@ -41,7 +42,7 @@ import {
   MediaUpload,
   ToolbarConfig,
 } from "../../types";
-import { NewReleasesIcon } from "@/shared/ui/components/icons";
+import { BadgeCheck } from "lucide-react";
 import type { MentionEntitySearchResult } from "@/shared/lib/mentions/mentionEntities";
 import { getXPostWeightedLength } from "@/shared/lib/twitter/xPostTextLimit";
 import { useAction, useMutation } from "convex/react";
@@ -1023,8 +1024,11 @@ export function BaseComposer({
                 ? {
                     ...u,
                     status: "error" as const,
-                    error:
-                      error instanceof Error ? error.message : "Upload failed",
+                    error: captureClientErrorMessage(
+                      error,
+                      "Upload failed. Please try again.",
+                      "BaseComposer"
+                    ),
                   }
                 : u
             )
@@ -1439,8 +1443,8 @@ export function BaseComposer({
                         {currentUser.name}
                       </Link>
                       {currentUser.verified && (
-                        <NewReleasesIcon
-                          className="size-3 shrink-0 fill-current"
+                        <BadgeCheck
+                          className="size-3 shrink-0"
                           aria-hidden="true"
                           data-testid="composer-verified-badge"
                         />

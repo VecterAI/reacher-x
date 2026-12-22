@@ -248,6 +248,9 @@ importers:
       "@tanstack/react-table":
         specifier: ^8.21.3
         version: 8.21.3(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+      "@tanstack/react-virtual":
+        specifier: ^3.14.28
+        version: 3.14.28(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       "@vercel/analytics":
         specifier: ^2.0.1
         version: 2.0.1(next@16.4.6(@babel/core@7.29.7)(@opentelemetry/api@1.9.0)(@types/node@25.9.3)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react@19.2.7)
@@ -317,6 +320,9 @@ importers:
       lexical:
         specifier: ^0.45.0
         version: 0.45.0
+      lucide-react:
+        specifier: ^1.91.0
+        version: 1.91.0(@types/react@19.2.17)(react@19.2.7)
       marked:
         specifier: ^18.0.5
         version: 18.0.5
@@ -480,6 +486,9 @@ importers:
       happy-dom:
         specifier: ^21.0.4
         version: 21.0.4
+      libphonenumber-js:
+        specifier: 1.13.16
+        version: 1.13.16
       oxlint:
         specifier: ^1.93.0
         version: 1.93.0
@@ -4319,12 +4328,27 @@ packages:
       react: ">=16.8"
       react-dom: ">=16.8"
 
+  "@tanstack/react-virtual@3.14.28":
+    resolution:
+      {
+        integrity: sha512-zoM4eddIVUsOsunOe26ur+h6YJQbvdzU10a2tKzIovThu5P4SvEyQ+cRx0mbeKfgnR0Mz7KR/NwrZ3GzVnUF/g==,
+      }
+    peerDependencies:
+      react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
+      react-dom: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
+
   "@tanstack/table-core@8.21.3":
     resolution:
       {
         integrity: sha512-ldZXEhOBb8Is7xLs01fR3YEc3DERiz5silj8tnGkFZytt1abEvl/GhUmCE0PMLaMPTa3Jk4HbKmRlHmu+gCftg==,
       }
     engines: { node: ">=12" }
+
+  "@tanstack/virtual-core@3.19.13":
+    resolution:
+      {
+        integrity: sha512-CyCvMm7m5JuvPW6eMPZkZBZk6diySrlUQNNRpQPiEnh2vakyghx82Hw3wW2THFUsl6xJ6uM4lSUaiA2T0oYW8w==,
+      }
 
   "@ts-morph/common@0.27.0":
     resolution:
@@ -8092,6 +8116,12 @@ packages:
     engines: { node: ">=16" }
     hasBin: true
 
+  libphonenumber-js@1.13.16:
+    resolution:
+      {
+        integrity: sha512-tIOCM9yx2Go6d5/ZANe0K+G4AZek1Ymx81HxQpf19Sri4zMP95eQbKdnUGHAvFQ4nx0PeLhFqvAfisTADXj3tQ==,
+      }
+
   lightningcss-android-arm64@1.32.0:
     resolution:
       {
@@ -8392,6 +8422,18 @@ packages:
       }
     peerDependencies:
       react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
+
+  lucide-react@1.91.0:
+    resolution:
+      {
+        integrity: sha512-v8ouIvdloBZ/EMVvyCNvQ9wipkMRlo0XKEotm8cQdquuZOwfhUdh8WFSdCJpejPrFGC6Pjv2PbFajRVH8oZ7Ug==,
+      }
+    peerDependencies:
+      "@types/react": "*"
+      react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
+    peerDependenciesMeta:
+      "@types/react":
+        optional: true
 
   magic-string@0.30.21:
     resolution:
@@ -13973,7 +14015,15 @@ snapshots:
       react: 19.2.7
       react-dom: 19.2.7(react@19.2.7)
 
+  "@tanstack/react-virtual@3.14.28(react-dom@19.2.7(react@19.2.7))(react@19.2.7)":
+    dependencies:
+      "@tanstack/virtual-core": 3.19.13
+      react: 19.2.7
+      react-dom: 19.2.7(react@19.2.7)
+
   "@tanstack/table-core@8.21.3": {}
+
+  "@tanstack/virtual-core@3.19.13": {}
 
   "@ts-morph/common@0.27.0":
     dependencies:
@@ -16318,6 +16368,8 @@ snapshots:
     dependencies:
       isomorphic.js: 0.2.5
 
+  libphonenumber-js@1.13.16: {}
+
   lightningcss-android-arm64@1.32.0:
     optional: true
 
@@ -16458,6 +16510,12 @@ snapshots:
   lucide-react@0.547.0(react@19.2.7):
     dependencies:
       react: 19.2.7
+
+  lucide-react@1.91.0(@types/react@19.2.17)(react@19.2.7):
+    dependencies:
+      react: 19.2.7
+    optionalDependencies:
+      "@types/react": 19.2.17
 
   magic-string@0.30.21:
     dependencies:

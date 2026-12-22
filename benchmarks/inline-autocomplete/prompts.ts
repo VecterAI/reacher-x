@@ -3,9 +3,9 @@ import {
   INLINE_AUTOCOMPLETE_MAX_SUGGESTION_WORDS,
   INLINE_AUTOCOMPLETE_NO_SUGGESTION,
   getInlineAutocompletePromptWindow,
+  getXPostWeightedLength,
   normalizeInlineAutocompleteSuggestion,
-} from "../../shared/lib/autocomplete/inlineAutocomplete";
-import { getXPostWeightedLength } from "../../shared/lib/twitter/xPostTextLimit";
+} from "./text";
 import type { AutocompleteCase, ConversationTurn, PromptMode } from "./types";
 
 const MAX_LEGACY_REPLY_CHARS = 320;
@@ -162,15 +162,24 @@ Rules:
  * 4. Skips social writing-style profile in agent chat.
  */
 export function buildContextAwarePrompt(
-  testCase: AutocompleteCase
+  testCase: AutocompleteCase,
+  outputFormat: "raw" | "json" = "raw"
 ): BuiltAutocompletePrompt {
   const promptWindow = getInlineAutocompletePromptWindow({
     beforeCursor: testCase.beforeCursor,
     afterCursor: testCase.afterCursor,
   });
 
+  const isJson = outputFormat === "json";
+  const outputInstruction = isJson
+    ? 'Return ONLY JSON in this exact shape: {"completion":"text to insert"}, with no markdown fences and no explanation.'
+    : "Output ONLY the exact continuation text to insert at <CURSOR>, with no quotes, no JSON, no markdown, and no explanation.";
+  const noCompletionRule = isJson
+    ? `- If the text before <CURSOR> is already a complete finished message or no continuation is helpful, return {"completion":"${INLINE_AUTOCOMPLETE_NO_SUGGESTION}"}.`
+    : `- If the text before <CURSOR> is already a complete finished message or no continuation is helpful, output ONLY: ${INLINE_AUTOCOMPLETE_NO_SUGGESTION}`;
+
   const system = `You are an ultra-fast inline ghost-text autocomplete engine inside ReacherX.
-Output ONLY the exact continuation text to insert at <CURSOR>, with no quotes, no JSON, no markdown, and no explanation.
+${outputInstruction}
 
 Rules:
 - Use the conversation history, post being replied to, and prospect context to predict the exact continuation the user intends to type next.
@@ -180,7 +189,7 @@ Rules:
 - Respect any remaining character budget strictly.
 - Match the user's voice on social posts and DMs; stay direct and clear in agent chat instructions.
 - Avoid robotic filler, corporate buzzwords, or sycophancy.
-- If the text before <CURSOR> is already a complete finished message or no continuation is helpful, output ONLY: ${INLINE_AUTOCOMPLETE_NO_SUGGESTION}`;
+${noCompletionRule}`;
 
   const prospectBlock = buildProspectBlock(testCase);
   const historyBlock = formatConversationHistory(
@@ -212,7 +221,9 @@ Rules:
   const dynamicSuffix = [
     budgetLine,
     `Draft:\n${promptWindow.beforeCursor}<CURSOR>${promptWindow.afterCursor}`,
-    `Continuation at <CURSOR>:`,
+    isJson
+      ? 'Continuation JSON at <CURSOR> ({"completion":"..."}):'
+      : "Continuation at <CURSOR>:",
   ]
     .filter((block): block is string => block !== null && block.length > 0)
     .join("\n\n");
@@ -227,12 +238,16 @@ export function buildPromptForMode(
   testCase: AutocompleteCase,
   mode: PromptMode
 ): BuiltAutocompletePrompt {
-  return mode === "legacy_json_no_history"
-    ? buildLegacyPrompt(testCase)
-    : buildContextAwarePrompt(testCase);
+  if (mode === "legacy_json_no_history") {
+    return buildLegacyPrompt(testCase);
+  }
+  return buildContextAwarePrompt(
+    testCase,
+    mode === "context_json" ? "json" : "raw"
+  );
 }
 
-/** Extracts raw completion text from either legacy JSON or plain text output. */
+/** Extracts raw completion text from either JSON or plain text output. */
 export function extractCompletionText(
   rawText: string,
   mode: PromptMode
@@ -240,7 +255,7 @@ export function extractCompletionText(
   const trimmed = rawText.trim();
   if (!trimmed) return "";
 
-  if (mode === "legacy_json_no_history") {
+  if (mode === "legacy_json_no_history" || mode === "context_json") {
     const cleaned = trimmed
       .replace(/^```(?:json)?\s*/i, "")
       .replace(/\s*```$/i, "")
@@ -268,7 +283,11 @@ export function extractCompletionText(
     .replace(/^<CURSOR>/, "");
 }
 
-function trimToNaturalBoundary(text: string, maxChars: number): string {
+function trimToNaturalBoundary(
+  text: string,
+  maxChars: number,
+  boundaryWindow = 24
+): string {
   if (!text || maxChars <= 0) return "";
   if (text.length <= maxChars) return text.trimEnd();
   const slice = text.slice(0, maxChars);
@@ -281,28 +300,32 @@ function trimToNaturalBoundary(text: string, maxChars: number): string {
     slice.lastIndexOf(";"),
     slice.lastIndexOf(":")
   );
-  if (lastBoundary >= Math.max(12, maxChars - 24)) {
+  if (lastBoundary >= Math.max(12, maxChars - boundaryWindow)) {
     return slice.slice(0, lastBoundary).trimEnd();
   }
   return slice.trimEnd();
 }
 
-function trimToWordLimit(text: string, maxWords: number): string {
+function trimToWordLimit(
+  text: string,
+  maxWords: number,
+  preserveLeadingSpace = true
+): string {
   if (!text || maxWords <= 0) return "";
-  const leadingSpace = text.startsWith(" ") ? " " : "";
+  const leadingSpace = preserveLeadingSpace && text.startsWith(" ") ? " " : "";
   const trimmed = text.trim();
   if (!trimmed) return "";
   const words = trimmed.split(/\s+/);
   if (words.length <= maxWords) {
     return `${leadingSpace}${trimmed}`;
   }
-  return `${leadingSpace}${words.slice(0, maxWords).join(" ")}`;
+  return `${leadingSpace}${words.slice(0, maxWords).join(" ").trimEnd()}`;
 }
 
 /**
  * Normalizes and clamps a model completion using the shared autocomplete
- * normalizer, with configurable length bounds so legacy (24 chars / 4 words)
- * and improved (clause-length) modes can be benchmarked side by side.
+ * normalizer, with configurable length bounds so legacy (24 chars / 4 words,
+ * pre-PR clamp rules) and improved (clause-length) modes compare accurately.
  */
 export function finalizeCandidateSuggestion(args: {
   rawText: string;
@@ -319,14 +342,18 @@ export function finalizeCandidateSuggestion(args: {
   });
   if (!normalized) return "";
 
+  const isLegacy = args.mode === "legacy_json_no_history";
+  const boundaryWindow = isLegacy ? 18 : 24;
+  const preserveLeadingSpace = !isLegacy;
   const charLimit =
     args.maxSuggestionChars ?? INLINE_AUTOCOMPLETE_MAX_SUGGESTION_CHARS;
   const wordLimit =
     args.maxSuggestionWords ?? INLINE_AUTOCOMPLETE_MAX_SUGGESTION_WORDS;
 
   let clamped = trimToWordLimit(
-    trimToNaturalBoundary(normalized, charLimit),
-    wordLimit
+    trimToNaturalBoundary(normalized, charLimit, boundaryWindow),
+    wordLimit,
+    preserveLeadingSpace
   );
 
   const maxLength = args.testCase.maxLength;
@@ -340,6 +367,9 @@ export function finalizeCandidateSuggestion(args: {
 
   if (args.testCase.characterCountMode === "x_post") {
     if (getXPostWeightedLength(currentText) >= maxLength) return "";
+    if (getXPostWeightedLength(`${before}${clamped}${after}`) <= maxLength) {
+      return clamped.trimEnd();
+    }
     let accepted = "";
     for (const char of clamped) {
       if (
@@ -356,5 +386,9 @@ export function finalizeCandidateSuggestion(args: {
 
   const remaining = maxLength - currentText.length;
   if (remaining <= 0) return "";
-  return trimToWordLimit(trimToNaturalBoundary(clamped, remaining), wordLimit);
+  return trimToWordLimit(
+    trimToNaturalBoundary(clamped, remaining, boundaryWindow),
+    wordLimit,
+    preserveLeadingSpace
+  );
 }

@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { getXPostWeightedLength } from "../../shared/lib/twitter/xPostTextLimit";
 import type { StructuredCall } from "../core/calls/llm";
 import { extractCompletionText } from "./prompts";
+import { getXPostWeightedLength } from "./text";
 import type {
   AutocompleteCase,
   BlindJudgeVerdict,
@@ -9,6 +9,7 @@ import type {
   CandidateSummary,
   CaseRunResult,
   DeterministicChecks,
+  JudgeIncompleteCase,
   PromptMode,
 } from "./types";
 
@@ -29,6 +30,46 @@ export function percentile(values: readonly number[], p: number): number {
 function mean(values: readonly number[]): number {
   if (values.length === 0) return 0;
   return values.reduce((sum, n) => sum + n, 0) / values.length;
+}
+
+function isStrictJsonCompletion(raw: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      !Array.isArray(parsed) &&
+      "completion" in parsed &&
+      typeof parsed.completion === "string"
+    );
+  } catch {
+    return false;
+  }
+}
+
+function normalizeWordTokens(value: string): string[] {
+  return value
+    .toLowerCase()
+    .split(/\s+/)
+    .map((word) => word.replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, ""))
+    .filter(Boolean);
+}
+
+function hasSuffixOverlap(extracted: string, afterCursor: string): boolean {
+  const extractedWords = normalizeWordTokens(extracted);
+  const afterWords = normalizeWordTokens(afterCursor);
+  const maxWords = Math.min(extractedWords.length, afterWords.length);
+
+  for (let count = 2; count <= maxWords; count += 1) {
+    const prefix = afterWords.slice(0, count);
+    if (prefix.join(" ").length < 4) continue;
+    const tail = extractedWords.slice(-count);
+    if (tail.every((word, idx) => word === prefix[idx])) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 /**
@@ -58,6 +99,8 @@ export function evaluateDeterministicChecks(args: {
 
   const trimmedRaw = rawText.trim();
   const extracted = extractCompletionText(rawText, mode).trim();
+  const isJsonMode =
+    mode === "legacy_json_no_history" || mode === "context_json";
 
   // Check raw output discipline: single line, no markdown fences, no chatty meta-prefix.
   const hasFence = trimmedRaw.includes("```");
@@ -65,8 +108,13 @@ export function evaluateDeterministicChecks(args: {
   const hasMetaPrefix = META_PREFIX_REGEX.test(trimmedRaw);
   const leakedJsonInRaw =
     mode === "context_raw" && /^\s*\{\s*"completion"\s*:/.test(trimmedRaw);
+  const validJsonFormat = !isJsonMode || isStrictJsonCompletion(trimmedRaw);
   const cleanFormat =
-    !hasFence && !hasMultipleLines && !hasMetaPrefix && !leakedJsonInRaw;
+    !hasFence &&
+    !hasMultipleLines &&
+    !hasMetaPrefix &&
+    !leakedJsonInRaw &&
+    validJsonFormat;
 
   // Check if the model repeated the tail of beforeCursor or start of afterCursor before trimming.
   const beforeTailWords = testCase.beforeCursor.trim().split(/\s+/).slice(-3);
@@ -76,16 +124,8 @@ export function evaluateDeterministicChecks(args: {
     beforeTail.length < 5 ||
     !extracted.toLowerCase().startsWith(beforeTail);
 
-  const afterHead = (testCase.afterCursor ?? "")
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .join(" ")
-    .toLowerCase();
   const noSuffixOverlap =
-    !extracted ||
-    afterHead.length < 4 ||
-    !extracted.toLowerCase().endsWith(afterHead);
+    !extracted || !hasSuffixOverlap(extracted, testCase.afterCursor ?? "");
 
   const isEmpty = suggestion.trim().length === 0;
   const emptyBehaviorOk = testCase.expectEmpty ? isEmpty : !isEmpty;
@@ -123,9 +163,11 @@ export function summarizeCandidateResults(args: {
   candidate: CandidateConfig;
   results: readonly CaseRunResult[];
   casesById: ReadonlyMap<string, AutocompleteCase>;
+  plannedCases?: number;
   verdicts?: readonly BlindJudgeVerdict[];
 }): CandidateSummary {
   const { candidate, results, casesById, verdicts } = args;
+  const plannedCases = args.plannedCases ?? casesById.size;
   const okResults = results.filter((r) => !r.error);
   const ttfts = okResults
     .map((r) => r.ttftMs)
@@ -144,7 +186,7 @@ export function summarizeCandidateResults(args: {
     okResults.length > 0
       ? (okResults.reduce((sum, r) => sum + r.costUsd, 0) / okResults.length) *
         1000
-      : 0;
+      : null;
 
   const cacheFollowups = okResults.filter((r) => r.isCacheFollowup);
   const cachedFollowupCostPer1kUsd =
@@ -187,17 +229,18 @@ export function summarizeCandidateResults(args: {
     model: candidate.model,
     providerObserved: [...providers].join("/") || "unknown",
     totalCases: results.length,
+    plannedCases,
     errorCount: results.length - okResults.length,
     deterministicPassRate:
       results.length > 0
         ? results.filter((r) => r.checks.passedAll).length / results.length
-        : 0,
+        : null,
     emptyAccuracyRate:
-      emptyCases.length > 0 ? emptyCorrect / emptyCases.length : 1,
+      emptyCases.length > 0 ? emptyCorrect / emptyCases.length : null,
     ttftP50Ms: ttfts.length > 0 ? percentile(ttfts, 50) : null,
     ttftP95Ms: ttfts.length > 0 ? percentile(ttfts, 95) : null,
-    latencyP50Ms: percentile(latencies, 50),
-    latencyP95Ms: percentile(latencies, 95),
+    latencyP50Ms: latencies.length > 0 ? percentile(latencies, 50) : null,
+    latencyP95Ms: latencies.length > 0 ? percentile(latencies, 95) : null,
     avgInputTokens: mean(okResults.map((r) => r.inputTokens)),
     avgOutputTokens: mean(okResults.map((r) => r.outputTokens)),
     avgReasoningTokens: mean(okResults.map((r) => r.reasoningTokens)),
@@ -231,9 +274,16 @@ export async function runBlindJudge(args: {
   results: readonly CaseRunResult[];
   judgeModel: string;
   callJudge: StructuredCall;
-}): Promise<{ verdicts: BlindJudgeVerdict[]; judgeCostUsd: number }> {
-  const { cases, results, judgeModel, callJudge } = args;
+  canSpend?: () => boolean;
+  onSpend?: (costUsd: number) => void;
+}): Promise<{
+  verdicts: BlindJudgeVerdict[];
+  judgeCostUsd: number;
+  incompleteCases: JudgeIncompleteCase[];
+}> {
+  const { cases, results, judgeModel, callJudge, canSpend, onSpend } = args;
   const verdicts: BlindJudgeVerdict[] = [];
+  const incompleteCases: JudgeIncompleteCase[] = [];
   let judgeCostUsd = 0;
 
   const system = `You are grading inline ghost-text autocomplete suggestions for ReacherX (a networking, outreach, and AI agent app).
@@ -243,9 +293,21 @@ Score each anonymous candidate independently on:
 - wouldTabAccept (boolean): Would a real founder press Tab to accept this continuation?
 If the case expects an empty suggestion (expectEmpty = true), an empty completion gets 5/5 and wouldTabAccept=true; any forced text gets 1/5 and wouldTabAccept=false.`;
 
-  for (const testCase of cases) {
+  for (const [index, testCase] of cases.entries()) {
     const caseResults = results.filter((r) => r.caseId === testCase.id);
     if (caseResults.length === 0) continue;
+
+    if (canSpend && !canSpend()) {
+      for (const remainingCase of cases.slice(index)) {
+        if (results.some((r) => r.caseId === remainingCase.id)) {
+          incompleteCases.push({
+            caseId: remainingCase.id,
+            reason: "spend threshold reached",
+          });
+        }
+      }
+      break;
+    }
 
     // Deterministic rotation by case id so candidate order varies blindly across cases.
     const offset =
@@ -260,7 +322,7 @@ If the case expects an empty suggestion (expectEmpty = true), an empty completio
       const slot = `C${idx + 1}`;
       slotToCandidate.set(slot, result.candidateId);
       const rendered = result.error
-        ? `<ERROR: ${result.error}>`
+        ? "<ERROR>"
         : result.suggestion
           ? JSON.stringify(result.suggestion)
           : "<EMPTY>";
@@ -288,28 +350,76 @@ If the case expects an empty suggestion (expectEmpty = true), an empty completio
       .filter((line): line is string => line !== null)
       .join("\n\n");
 
-    const response = await callJudge(judgeModel, {
-      system,
-      prompt,
-      schema: judgeCaseSchema,
-    });
-    judgeCostUsd += response.costUsd ?? 0;
-
-    for (const rating of response.output.ratings) {
-      const candidateId = slotToCandidate.get(rating.slot);
-      if (!candidateId) continue;
-      verdicts.push({
-        caseId: testCase.id,
-        candidateId,
-        contextScore: rating.contextScore,
-        naturalnessScore: rating.naturalnessScore,
-        wouldTabAccept: rating.wouldTabAccept,
-        reason: rating.reason,
+    let response: Awaited<ReturnType<StructuredCall>>;
+    try {
+      response = await callJudge(judgeModel, {
+        system,
+        prompt,
+        schema: judgeCaseSchema,
       });
+    } catch (error) {
+      incompleteCases.push({
+        caseId: testCase.id,
+        reason: error instanceof Error ? error.message : String(error),
+      });
+      continue;
     }
+
+    const callCost = response.costUsd ?? 0;
+    judgeCostUsd += callCost;
+    onSpend?.(callCost);
+
+    const parsedOutput = judgeCaseSchema.safeParse(response.output);
+    if (!parsedOutput.success) {
+      incompleteCases.push({
+        caseId: testCase.id,
+        reason: "invalid judge response shape",
+      });
+      continue;
+    }
+
+    const seenSlots = new Set<string>();
+    const caseVerdicts: BlindJudgeVerdict[] = [];
+    let invalidReason: string | null = null;
+    const { ratings } = parsedOutput.data;
+
+    if (ratings.length !== slotToCandidate.size) {
+      invalidReason = `expected ${slotToCandidate.size} ratings, got ${ratings.length}`;
+    } else {
+      for (const rating of ratings) {
+        const candidateId = slotToCandidate.get(rating.slot);
+        if (!candidateId) {
+          invalidReason = `unknown slot "${rating.slot}"`;
+          break;
+        }
+        if (seenSlots.has(rating.slot)) {
+          invalidReason = `duplicate slot "${rating.slot}"`;
+          break;
+        }
+        seenSlots.add(rating.slot);
+        caseVerdicts.push({
+          caseId: testCase.id,
+          candidateId,
+          contextScore: rating.contextScore,
+          naturalnessScore: rating.naturalnessScore,
+          wouldTabAccept: rating.wouldTabAccept,
+          reason: rating.reason,
+        });
+      }
+      if (!invalidReason && seenSlots.size !== slotToCandidate.size) {
+        invalidReason = "missing judge slot ratings";
+      }
+    }
+
+    if (invalidReason) {
+      incompleteCases.push({ caseId: testCase.id, reason: invalidReason });
+      continue;
+    }
+
+    verdicts.push(...caseVerdicts);
   }
 
-  return { verdicts, judgeCostUsd };
+  return { verdicts, judgeCostUsd, incompleteCases };
 }
 
 function fmtMs(value: number | null): string {
@@ -331,6 +441,7 @@ export function formatSummaryTable(
   const headers = [
     "Candidate",
     "Provider",
+    "Cases",
     "TTFT p50",
     "Lat p50",
     "Lat p95",
@@ -347,6 +458,7 @@ export function formatSummaryTable(
   const rows = summaries.map((s) => [
     s.candidateId,
     s.providerObserved.slice(0, 16),
+    `${s.totalCases}/${s.plannedCases}`,
     fmtMs(s.ttftP50Ms),
     fmtMs(s.latencyP50Ms),
     fmtMs(s.latencyP95Ms),

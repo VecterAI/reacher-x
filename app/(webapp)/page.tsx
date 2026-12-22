@@ -9,6 +9,7 @@ import {
   useTransition,
 } from "react";
 import { useRouter } from "next/navigation";
+import { getClientErrorMessage } from "@/shared/lib/errors";
 import {
   useConvex,
   useMutation,
@@ -32,7 +33,7 @@ import {
 import { Button } from "@/shared/ui/components/Button";
 import { ScrollArea } from "@/shared/ui/components/ScrollArea";
 import { InfiniteScrollTrigger } from "@/shared/ui/components/InfiniteScrollTrigger";
-import { FramePersonIcon } from "@/shared/ui/components/icons";
+import { UserSquare2 } from "lucide-react";
 import {
   PendingProspectsFeedBar,
   ProspectCard,
@@ -48,6 +49,7 @@ import {
   type ProspectsToolbarTabAttention,
   usePanelStack,
   useProspectProfile,
+  VirtualProspectGrid,
 } from "@/features/prospects";
 import {
   PROSPECTS_PER_PAGE,
@@ -66,9 +68,14 @@ import {
   shouldShowProspectWaitingState,
 } from "@/features/prospects/lib/prospectEmptyStateCopy";
 import { DEFAULT_PROSPECT_LIST_SORT } from "@/features/prospects/lib/prospectListSort";
-import { shouldShowProspectFeedSkeleton } from "@/features/prospects/lib/prospectListResults";
+import {
+  shouldShowProspectFeedSkeleton,
+  type ProspectListRow,
+} from "@/features/prospects/lib/prospectListResults";
 import { WorkspaceSystemStatusFeedBar } from "@/features/webapp/ui/components/WorkspaceSystemStatusFeedBar";
 import { buildSetupHref } from "@/shared/lib/urls/setupHref";
+
+const getProspectKey = (prospect: ProspectListRow) => prospect._id;
 
 type WorkspaceSetupStatus =
   | { status: "unauthenticated" }
@@ -206,13 +213,16 @@ export default function ProspectsPage() {
     clearStack();
   }, [clearStack]);
 
-  const handleProspectClick = (id: Id<"prospects">) => {
-    if (isMobile) {
-      router.push(routes.detailHref(id));
-      return;
-    }
-    openProspect(id);
-  };
+  const handleProspectClick = useCallback(
+    (id: Id<"prospects">) => {
+      if (isMobile) {
+        router.push(routes.detailHref(id));
+        return;
+      }
+      openProspect(id);
+    },
+    [isMobile, openProspect, router, routes]
+  );
 
   const setupStatusQuery = useQueryWithStatus(
     api.workspaces.getWorkspaceSetupStatus,
@@ -760,6 +770,24 @@ export default function ProspectsPage() {
     onBrowseLoadMore: browseLoadMore,
   });
 
+  // Stable, so the grid's memoized cells skip cards whose row didn't change.
+  const renderProspectCard = useCallback(
+    (prospect: ProspectListRow) => (
+      <ProspectCard
+        prospect={prospect}
+        highlightKeywords={prospect.matchedKeywords}
+        mode="default"
+        showMenu
+        unread={!prospect.opened}
+        onClick={() => {
+          markSearchResultOpened(prospect.prospectId);
+          handleProspectClick(prospect.prospectId);
+        }}
+      />
+    ),
+    [handleProspectClick, markSearchResultOpened]
+  );
+
   useEffect(() => {
     let cancelled = false;
 
@@ -955,7 +983,10 @@ export default function ProspectsPage() {
                     Could not load {entitiesLower}
                   </p>
                   <p className="text-muted-foreground mt-1 text-sm">
-                    {setupStatusQuery.error.message || "Please try again."}
+                    {getClientErrorMessage(
+                      setupStatusQuery.error,
+                      "Please try again."
+                    )}
                   </p>
                   <Button
                     variant="outline"
@@ -1040,7 +1071,7 @@ export default function ProspectsPage() {
                       title={emptyStateCopy.title}
                       description={emptyStateCopy.description}
                       icon={
-                        <FramePersonIcon className="fill-muted-foreground size-12" />
+                        <UserSquare2 className="text-muted-foreground size-12" />
                       }
                     />
                   ) : showSearchNoMatch ? (
@@ -1053,30 +1084,12 @@ export default function ProspectsPage() {
                     </p>
                   ) : (
                     <div className="min-w-0 pb-8">
-                      <ul
+                      <VirtualProspectGrid
                         aria-busy={isLoadingMore}
-                        className={cn(
-                          "grid min-w-0 gap-3",
-                          "grid-cols-1",
-                          "md:[grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr))]"
-                        )}
-                      >
-                        {displayProspects.map((prospect) => (
-                          <li key={prospect._id} className="min-w-0">
-                            <ProspectCard
-                              prospect={prospect}
-                              highlightKeywords={prospect.matchedKeywords}
-                              mode="default"
-                              showMenu
-                              unread={!prospect.opened}
-                              onClick={() => {
-                                markSearchResultOpened(prospect.prospectId);
-                                handleProspectClick(prospect.prospectId);
-                              }}
-                            />
-                          </li>
-                        ))}
-                      </ul>
+                        items={displayProspects}
+                        getKey={getProspectKey}
+                        renderItem={renderProspectCard}
+                      />
 
                       <InfiniteScrollTrigger
                         hasMore={showLoadMore}

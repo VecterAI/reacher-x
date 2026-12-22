@@ -6,6 +6,8 @@
  */
 "use client";
 
+import { getClientErrorMessage } from "@/shared/lib/errors";
+
 import * as React from "react";
 import { useAction, useMutation, usePaginatedQuery } from "convex/react";
 import { toast } from "sonner";
@@ -27,7 +29,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/shared/ui/components/Tooltip";
-import { SearchIcon, AddIcon } from "@/shared/ui/components/icons";
+import { Plus, Search } from "lucide-react";
 import { InfiniteScrollTrigger } from "@/shared/ui/components/InfiniteScrollTrigger";
 import { ThreadCard, type ThreadData } from "./ThreadCard";
 import { ThreadCardSkeleton } from "./ThreadCardSkeleton";
@@ -298,7 +300,7 @@ export function HistoryPanel({
                       variant="ghost"
                       disabled={prospectArchived}
                     >
-                      <AddIcon className="fill-current" />
+                      <Plus className="size-4" />
                       New
                     </Button>
                   </span>
@@ -318,7 +320,7 @@ export function HistoryPanel({
             {/* Search */}
             <div className="mt-4 mb-0 px-4">
               <div className="relative">
-                <SearchIcon className="fill-muted-foreground absolute top-1/2 left-3 size-4 -translate-y-1/2" />
+                <Search className="text-muted-foreground absolute top-1/2 left-3 size-4 -translate-y-1/2" />
                 <Input
                   placeholder="Search threads..."
                   size="sm"
@@ -342,7 +344,7 @@ export function HistoryPanel({
               <div className="px-4 py-8 text-center text-sm">
                 <p className="font-medium">Could not load thread history</p>
                 <p className="text-muted-foreground mt-1">
-                  {convexReadyError.message || "Please try again."}
+                  {getClientErrorMessage(convexReadyError, "Please try again.")}
                 </p>
               </div>
             ) : displayedThreads.length === 0 ? (

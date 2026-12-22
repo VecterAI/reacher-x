@@ -5,6 +5,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery } from "convex/react";
 import { useFieldArray, useForm, type Resolver } from "react-hook-form";
 import { toast } from "sonner";
+import { captureClientErrorMessage } from "@/shared/lib/errors";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import {
@@ -48,7 +49,8 @@ import {
 import { Input } from "@/shared/ui/components/Input";
 import { Skeleton } from "@/shared/ui/components/Skeleton";
 import { Textarea } from "@/shared/ui/components/TextArea";
-import { AddIcon, DeleteIcon } from "@/shared/ui/components/icons";
+import { Plus } from "lucide-react";
+import { DeleteIcon } from "@/shared/ui/components/icons";
 
 const PANEL_SHELL_CLASS_NAME =
   "bg-background flex h-full min-h-0 w-full max-w-lg flex-1 flex-col overflow-hidden md:min-w-0";
@@ -279,8 +281,11 @@ export function WorkspaceProfileReviewPanel({
       toast.error("This proposal is no longer pending.");
     } catch (error) {
       toast.error("Could not update workspace", {
-        description:
-          error instanceof Error ? error.message : "Please try again.",
+        description: captureClientErrorMessage(
+          error,
+          "Please try again.",
+          "WorkspaceProfileReviewPanel"
+        ),
       });
     }
   });
@@ -571,7 +576,7 @@ export function WorkspaceProfileReviewPanel({
                       })
                     }
                   >
-                    <AddIcon className="fill-current" />
+                    <Plus className="size-4" />
                     Add profile
                   </Button>
                 </form>
@@ -597,7 +602,7 @@ export function WorkspaceProfileReviewPanel({
                         append(normalizeProfilesForForm([profile])[0])
                       }
                     >
-                      <AddIcon className="fill-current" />
+                      <Plus className="size-4" />
                       Restore {profile.title}
                     </Button>
                   ))}

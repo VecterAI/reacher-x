@@ -7,7 +7,10 @@
 "use client";
 
 import * as React from "react";
-import { cn, parseText } from "@/shared/lib/utils";
+import { useAction } from "convex/react";
+import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
+import { cn } from "@/shared/lib/utils";
 import {
   PageLayout,
   PageHeader,
@@ -22,12 +25,12 @@ import {
 } from "@/shared/ui/components/Tabs";
 import { Separator } from "@/shared/ui/components/Separator";
 import { Skeleton } from "@/shared/ui/components/Skeleton";
-import { Button } from "@/shared/ui/components/Button";
 import { usePanelStack } from "../../contexts/PanelStackContext";
 import {
   ProspectProfileHeader,
   type ProspectProfileHeaderProps,
 } from "./ProspectProfileHeader";
+import { BriefIntro } from "./BriefIntro";
 import { PipelineTimeline, type PipelineStage } from "./PipelineTimeline";
 import { ProspectDetailsCard } from "./ProspectDetailsCard";
 import type { ProspectContactSource } from "@/shared/lib/utils/contact/contactUtils";
@@ -79,6 +82,7 @@ export interface ProspectProfileData {
   emailSource?: ProspectContactSource;
   phone?: string;
   phoneSource?: ProspectContactSource;
+  contactInfoFetchedAt?: number;
   finance?: {
     displayValue: string;
     evidencePosts?: unknown[];
@@ -158,7 +162,6 @@ export function ProspectProfilePanel({
   const { popPanel, pushPanel } = usePanelStack();
   const { openProfile } = useTwitterProfileNavigation();
   const [activeTab, setActiveTab] = React.useState<ProfileTab>(initialTab);
-  const [showFullIntro, setShowFullIntro] = React.useState(false);
   const isMobile = useIsMobile();
   const isUiPreview = mode === "ui_preview";
   const isReadOnlyPreview = mode !== "default";
@@ -419,33 +422,14 @@ export function ProspectProfilePanel({
                   <TabsContent value="overview" className="mt-0">
                     {/* Brief Intro */}
                     {prospect.briefIntro && (
-                      <section className="space-y-2 p-4">
-                        <h3 className="text-sm font-medium">Brief intro</h3>
-                        <p
-                          className={cn(
-                            "text-foreground [&_a]:text-muted-foreground text-sm whitespace-pre-line [&_a]:hover:underline",
-                            !showFullIntro && "line-clamp-3"
-                          )}
-                        >
-                          {parseText(
-                            prospect.briefIntro,
-                            { urls: prospect.bioUrlEntities },
-                            {
-                              onMentionClick: (username) =>
-                                void openProfile({ username }),
-                            }
-                          )}
-                        </p>
-                        {prospect.briefIntro.length > 150 && (
-                          <Button
-                            variant="outline"
-                            size="xs"
-                            onClick={() => setShowFullIntro((prev) => !prev)}
-                          >
-                            {showFullIntro ? "Show less" : "Show more"}
-                          </Button>
-                        )}
-                      </section>
+                      <BriefIntro
+                        key={prospect.id}
+                        text={prospect.briefIntro}
+                        urls={prospect.bioUrlEntities}
+                        onMentionClick={(username) =>
+                          void openProfile({ username })
+                        }
+                      />
                     )}
 
                     <Separator orientation="horizontal" className="my-0" />
@@ -462,36 +446,49 @@ export function ProspectProfilePanel({
 
                     {/* Details */}
                     <section className="px-4 py-4">
-                      <ProspectDetailsCard
-                        qualificationReasoning={prospect.qualificationReasoning}
-                        qualificationStatus={prospect.qualificationStatus}
-                        qualificationScore={prospect.qualificationScore}
-                        qualificationSourceCount={
-                          prospect.qualificationSources?.length
-                        }
-                        status={prospect.status}
-                        company={prospect.company}
-                        websiteUrl={prospect.websiteUrl}
-                        websiteHref={prospect.websiteHref}
-                        websiteDisplayText={prospect.websiteDisplayText}
-                        email={prospect.email}
-                        emailSource={prospect.emailSource}
-                        phone={prospect.phone}
-                        phoneSource={prospect.phoneSource}
-                        finance={prospect.finance?.displayValue}
-                        location={prospect.location}
-                        foundViaLabel={
-                          prospect.platform === "twitter"
-                            ? prospect.discoverySource === "conversation_reply"
-                              ? "X reply"
-                              : "X search"
-                            : undefined
-                        }
-                        onFinanceClick={handleFinanceClick}
-                        onQualificationSourcesClick={
-                          handleQualificationSourcesClick
-                        }
-                      />
+                      {mode === "default" ? (
+                        <LiveProspectDetailsCard
+                          prospect={prospect}
+                          onFinanceClick={handleFinanceClick}
+                          onQualificationSourcesClick={
+                            handleQualificationSourcesClick
+                          }
+                        />
+                      ) : (
+                        <ProspectDetailsCard
+                          qualificationReasoning={
+                            prospect.qualificationReasoning
+                          }
+                          qualificationStatus={prospect.qualificationStatus}
+                          qualificationScore={prospect.qualificationScore}
+                          qualificationSourceCount={
+                            prospect.qualificationSources?.length
+                          }
+                          status={prospect.status}
+                          company={prospect.company}
+                          websiteUrl={prospect.websiteUrl}
+                          websiteHref={prospect.websiteHref}
+                          websiteDisplayText={prospect.websiteDisplayText}
+                          email={prospect.email}
+                          emailSource={prospect.emailSource}
+                          phone={prospect.phone}
+                          phoneSource={prospect.phoneSource}
+                          finance={prospect.finance?.displayValue}
+                          location={prospect.location}
+                          foundViaLabel={
+                            prospect.platform === "twitter"
+                              ? prospect.discoverySource ===
+                                "conversation_reply"
+                                ? "X reply"
+                                : "X search"
+                              : undefined
+                          }
+                          onFinanceClick={handleFinanceClick}
+                          onQualificationSourcesClick={
+                            handleQualificationSourcesClick
+                          }
+                        />
+                      )}
                     </section>
 
                     <Separator orientation="horizontal" className="my-0" />
@@ -583,6 +580,121 @@ export function ProspectProfilePanel({
   }
 
   return panel;
+}
+
+/**
+ * Connected details card mounted only in live (`mode="default"`) views so
+ * read-only preview surfaces outside ConvexProvider never invoke `useAction`.
+ */
+function LiveProspectDetailsCard({
+  prospect,
+  onFinanceClick,
+  onQualificationSourcesClick,
+}: {
+  prospect: ProspectProfileData;
+  onFinanceClick?: () => void;
+  onQualificationSourcesClick?: () => void;
+}) {
+  const [isLoadingContactInfo, setIsLoadingContactInfo] = React.useState(false);
+  const [contactInfoError, setContactInfoError] = React.useState<string | null>(
+    null
+  );
+  const getProspectContactInfo = useAction(api.linkedin.getProspectContactInfo);
+  const requestGenerationRef = React.useRef(0);
+
+  React.useEffect(() => {
+    requestGenerationRef.current += 1;
+    setIsLoadingContactInfo(false);
+    setContactInfoError(null);
+  }, [prospect.id]);
+
+  const canLoadContactInfo =
+    prospect.platform === "linkedin" &&
+    Boolean(prospect.id) &&
+    !prospect.email &&
+    !prospect.phone &&
+    prospect.contactInfoFetchedAt === undefined;
+
+  const contactInfoChecked =
+    prospect.platform === "linkedin" &&
+    !prospect.email &&
+    !prospect.phone &&
+    prospect.contactInfoFetchedAt !== undefined;
+
+  const handleLoadContactInfo = React.useCallback(async () => {
+    if (!prospect.id || isLoadingContactInfo) {
+      return;
+    }
+
+    const requestGeneration = requestGenerationRef.current + 1;
+    requestGenerationRef.current = requestGeneration;
+    setIsLoadingContactInfo(true);
+    setContactInfoError(null);
+
+    try {
+      const result = await getProspectContactInfo({
+        prospectId: prospect.id as Id<"prospects">,
+        force: contactInfoChecked,
+      });
+
+      if (requestGenerationRef.current !== requestGeneration) {
+        return;
+      }
+
+      if (result?.error) {
+        setContactInfoError(result.error);
+      }
+    } catch {
+      if (requestGenerationRef.current === requestGeneration) {
+        setContactInfoError(
+          "Couldn't load contact details right now. Try again."
+        );
+      }
+    } finally {
+      if (requestGenerationRef.current === requestGeneration) {
+        setIsLoadingContactInfo(false);
+      }
+    }
+  }, [
+    contactInfoChecked,
+    getProspectContactInfo,
+    isLoadingContactInfo,
+    prospect.id,
+  ]);
+
+  return (
+    <ProspectDetailsCard
+      qualificationReasoning={prospect.qualificationReasoning}
+      qualificationStatus={prospect.qualificationStatus}
+      qualificationScore={prospect.qualificationScore}
+      qualificationSourceCount={prospect.qualificationSources?.length}
+      status={prospect.status}
+      company={prospect.company}
+      websiteUrl={prospect.websiteUrl}
+      websiteHref={prospect.websiteHref}
+      websiteDisplayText={prospect.websiteDisplayText}
+      email={prospect.email}
+      emailSource={prospect.emailSource}
+      phone={prospect.phone}
+      phoneSource={prospect.phoneSource}
+      canLoadContactInfo={canLoadContactInfo}
+      isLoadingContactInfo={isLoadingContactInfo}
+      contactInfoChecked={contactInfoChecked}
+      contactInfoError={contactInfoError}
+      onLoadContactInfo={handleLoadContactInfo}
+      finance={prospect.finance?.displayValue}
+      location={prospect.location}
+      foundViaLabel={
+        prospect.platform === "twitter"
+          ? prospect.discoverySource === "conversation_reply"
+            ? "X reply"
+            : "X search"
+          : undefined
+      }
+      onFinanceClick={onFinanceClick}
+      onQualificationSourcesClick={onQualificationSourcesClick}
+    />
+  );
 }
 
 function dedupePostsById(posts: unknown[]): unknown[] {

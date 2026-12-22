@@ -20,6 +20,8 @@ export interface AnimatedPercentProps {
   suffix?: string;
   /** Whether to animate from 0 on mount. Defaults to true for backward compatibility. */
   animateOnMount?: boolean;
+  /** Render static text instead of mounting NumberFlow. Defaults to true. */
+  animate?: boolean;
 }
 
 /**
@@ -37,6 +39,7 @@ export default function AnimatedPercent({
   decimals = 0,
   suffix = "%",
   animateOnMount = true,
+  animate,
 }: AnimatedPercentProps) {
   const clamped = Math.max(
     min,
@@ -63,6 +66,7 @@ export default function AnimatedPercent({
           useGrouping: false,
         }}
         animateOnMount={animateOnMount}
+        animate={animate}
       />
     </span>
   );

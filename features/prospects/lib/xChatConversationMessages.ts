@@ -96,7 +96,8 @@ export function mergeXChatConversationMessages(
   );
   return mergedMessages.map((message) => {
     const xChatPrefix = `xchat:${session.conversationId}:`;
-    const providerMessageId = message.id.startsWith(xChatPrefix)
+    const isXChatRow = message.id.startsWith(xChatPrefix);
+    const providerMessageId = isXChatRow
       ? message.id.slice(xChatPrefix.length)
       : message.id;
     const update =
@@ -105,7 +106,11 @@ export function mergeXChatConversationMessages(
     return update
       ? {
           ...message,
-          ...(update.text !== undefined ? { text: update.text } : {}),
+          // Never apply decrypted XChat edit text onto surviving legacy rows,
+          // which remain unprefixed and eligible for background autocomplete.
+          ...(update.text !== undefined && isXChatRow
+            ? { text: update.text }
+            : {}),
           ...(update.reactions !== undefined
             ? { reactions: update.reactions }
             : {}),

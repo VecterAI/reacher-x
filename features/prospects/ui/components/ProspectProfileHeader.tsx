@@ -27,17 +27,17 @@ import {
   DropdownMenuTrigger,
 } from "@/shared/ui/components/DropdownMenu";
 import {
-  MoreHorizIcon,
-  NewReleasesIcon,
-  OpenInNewIcon,
-  IosShareIcon,
-  ArchiveIcon,
-  UnarchiveIcon,
-  ContentCopyIcon,
-  ChangeHistoryIcon,
-  MailIcon,
-  XChatIcon,
-} from "@/shared/ui/components/icons";
+  Archive,
+  ArchiveRestore,
+  BadgeCheck,
+  Copy,
+  ExternalLink,
+  Mail,
+  MoreHorizontal,
+  Share,
+  Triangle,
+} from "lucide-react";
+import { XChatIcon } from "@/shared/ui/components/icons";
 import { toast } from "sonner";
 import type { Id, Doc } from "@/convex/_generated/dataModel";
 import { getProspectStatusMenuOptions } from "@/features/prospects/lib/statusMenuOptions";
@@ -280,8 +280,8 @@ export function ProspectProfileHeader({
                 {name}
               </span>
               {verified && (
-                <NewReleasesIcon
-                  className="mr-0.5 size-3.5 shrink-0 fill-current"
+                <BadgeCheck
+                  className="mr-0.5 size-3.5 shrink-0"
                   aria-hidden="true"
                 />
               )}
@@ -323,7 +323,7 @@ export function ProspectProfileHeader({
             }
             onClick={onChatWithAgent}
           >
-            <ChangeHistoryIcon className="fill-current" />
+            <Triangle className="size-4" />
             Agent
           </Button>
         )}
@@ -331,7 +331,7 @@ export function ProspectProfileHeader({
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
           <DropdownMenuTrigger asChild>
             <Button variant="outline" size="xsIcon" aria-label="Profile menu">
-              <MoreHorizIcon className="fill-current" />
+              <MoreHorizontal className="size-4" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
@@ -367,7 +367,7 @@ export function ProspectProfileHeader({
             {!isPreviewMode || preview?.onShareProfile ? (
               <>
                 <DropdownMenuItem onClick={handleShareProfile}>
-                  <IosShareIcon className="fill-current" />
+                  <Share className="size-4" />
                   Share profile
                 </DropdownMenuItem>
 
@@ -387,7 +387,7 @@ export function ProspectProfileHeader({
                   window.open(profileUrl, "_blank", "noopener,noreferrer");
                 }}
               >
-                <OpenInNewIcon className="fill-current" />
+                <ExternalLink className="size-4" />
                 {platform === "twitter"
                   ? "View X/Twitter profile"
                   : `Open on ${platformLabel}`}
@@ -395,7 +395,7 @@ export function ProspectProfileHeader({
             )}
             {profileUrl && (
               <DropdownMenuItem onClick={handleCopyLink}>
-                <ContentCopyIcon className="fill-current" />
+                <Copy className="size-4" />
                 Copy profile link
               </DropdownMenuItem>
             )}
@@ -413,7 +413,7 @@ export function ProspectProfileHeader({
               }
             >
               {platform === "linkedin" ? (
-                <MailIcon className="fill-current" />
+                <Mail className="size-4" />
               ) : (
                 <XChatIcon />
               )}
@@ -433,7 +433,7 @@ export function ProspectProfileHeader({
                   }
                   onClick={handleArchive}
                 >
-                  <ArchiveIcon className="fill-current" />
+                  <Archive className="size-4" />
                   Archive
                 </DropdownMenuItem>
               </>
@@ -447,7 +447,7 @@ export function ProspectProfileHeader({
                   }
                   onClick={handleUnarchive}
                 >
-                  <UnarchiveIcon className="fill-current" />
+                  <ArchiveRestore className="size-4" />
                   Unarchive
                 </DropdownMenuItem>
               </>

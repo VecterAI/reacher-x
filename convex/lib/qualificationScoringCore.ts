@@ -261,9 +261,15 @@ export function calculateTargetingQualificationScore(args: {
     )
       ? 0.75 + rawIntentRatio * 0.25
       : rawIntentRatio;
-  const evidenceCriteria = positiveCriteria.filter(
+  const nonProfileEvidenceCriteria = positiveCriteria.filter(
     (criterion) => criterion.evidence !== "profile"
   );
+  // Fall back to all positive criteria when setup marks every criterion as
+  // profile evidence, matching the profileFit and intent fallback pattern.
+  const evidenceCriteria =
+    nonProfileEvidenceCriteria.length > 0
+      ? nonProfileEvidenceCriteria
+      : positiveCriteria;
   const recencyRatio =
     timingCriteria.length > 0
       ? Math.max(

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { cn } from "@/shared/lib/utils";
-import { NewReleasesIcon } from "@/shared/ui/components/icons";
+import { BadgeCheck } from "lucide-react";
 import Link from "next/link";
 
 export interface ThreadHeaderProps {
@@ -36,7 +36,6 @@ export function ThreadHeader({
   );
 
   const newReleasesIconClass = cn(
-    "fill-current",
     size === "sm" && "w-3 h-3",
     size === "md" && "w-4 h-4",
     size === "lg" && "w-4 h-4"
@@ -82,8 +81,8 @@ export function ThreadHeader({
         )}
 
         {verified && (
-          <NewReleasesIcon
-            className={cn(newReleasesIconClass, "mr-0.5 shrink-0")}
+          <BadgeCheck
+            className={cn(newReleasesIconClass, "mr-0.5 size-4 shrink-0")}
             aria-hidden="true"
           />
         )}

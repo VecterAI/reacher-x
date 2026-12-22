@@ -17,7 +17,7 @@ import {
   SheetTitle,
 } from "@/shared/ui/components/Sheet";
 import { Skeleton } from "@/shared/ui/components/Skeleton";
-import { LeftPanelOpenIcon } from "@/shared/ui/components/icons";
+import { PanelLeft } from "lucide-react";
 import {
   Tooltip,
   TooltipContent,
@@ -287,7 +287,7 @@ const SidebarTrigger = React.forwardRef<
       }}
       {...props}
     >
-      <LeftPanelOpenIcon />
+      <PanelLeft className="size-4" />
       <span className="sr-only">Toggle Sidebar</span>
     </Button>
   );

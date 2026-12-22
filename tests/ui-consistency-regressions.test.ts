@@ -1,45 +1,30 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 const readSource = (file: string) => readFileSync(file, "utf8");
 
-function getApplicationSourceFiles(directory: string): string[] {
-  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) return getApplicationSourceFiles(path);
-    return /\.(?:js|jsx|mjs|cjs|ts|tsx)$/u.test(entry.name) ? [path] : [];
-  });
-}
-
-test("application source does not import Lucide icons", () => {
-  for (const file of ["app", "features", "shared", "convex"].flatMap(
-    getApplicationSourceFiles
-  )) {
-    assert.doesNotMatch(
-      readSource(file),
-      /(?:lucide-react|@lucide)/u,
-      `${file} must use the custom icon library`
-    );
-  }
+test("standard UI icons use lucide-react while custom/brand logos live in shared icons", () => {
+  const iconSource = readSource("shared/ui/components/icons/index.tsx");
+  assert.match(iconSource, /export const DeleteIcon/);
+  assert.match(iconSource, /export const ReacherXIcon/);
+  assert.doesNotMatch(iconSource, /export const PsychologyAltIcon/);
+  assert.doesNotMatch(iconSource, /export const KeyboardArrowDownIcon/);
 });
 
-test("workspace and notification glyphs use the custom icon library", () => {
+test("workspace and notification glyphs use lucide-react", () => {
   const workspaceSource = readSource(
     "features/webapp/workspace/WorkspaceUseCaseCombobox.tsx"
   );
   const notificationSource = readSource(
     "features/webapp/ui/components/notifications/NotificationsInbox.tsx"
   );
-  const iconSource = readSource("shared/ui/components/icons/index.tsx");
 
-  assert.doesNotMatch(workspaceSource, /lucide-react/);
-  assert.match(workspaceSource, /KeyboardArrowDownIcon/);
-  assert.doesNotMatch(notificationSource, /lucide-react/);
-  assert.match(notificationSource, /PsychologyAltIcon/);
-  assert.match(notificationSource, /CheckCircleIcon/);
-  assert.match(iconSource, /export const PsychologyAltIcon/);
+  assert.match(workspaceSource, /from "lucide-react"/);
+  assert.match(workspaceSource, /ChevronDown/);
+  assert.match(notificationSource, /from "lucide-react"/);
+  assert.match(notificationSource, /CircleHelp/);
+  assert.match(notificationSource, /CheckCircle2/);
 });
 
 test("workspace use-case field uses the shared goal label", () => {
@@ -293,7 +278,7 @@ test("Agent history loads at the start edge with a circular spinner", () => {
   assert.match(agentChatSource, /<Spinner/);
   assert.match(agentChatSource, /variant="circle"/);
   assert.doesNotMatch(agentChatSource, /messageId="load-more"/);
-  assert.doesNotMatch(agentChatSource, /RefreshIcon/);
+  assert.doesNotMatch(agentChatSource, /RefreshCw|RefreshIcon/);
 });
 
 test("desktop side panels own a left divider and mobile panels have no side borders", () => {

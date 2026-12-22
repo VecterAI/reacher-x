@@ -8,7 +8,7 @@ import { api } from "@/convex/_generated/api";
 import { getPlansUpgradeHref } from "@/features/billing/lib/plansUpgradeUrl";
 
 import { Button } from "@/shared/ui/components/Button";
-import { CloseIcon } from "@/shared/ui/components/icons";
+import { X } from "lucide-react";
 import { WorkspaceUsagePercentage } from "./WorkspaceUsageRing";
 import {
   useWorkspacePlanUsage,
@@ -64,7 +64,7 @@ export function WorkspacePlanLimitNotice({
         disabled={dismissing}
         onClick={onDismiss}
       >
-        <CloseIcon className="size-4 fill-current" />
+        <X className="size-4" />
       </Button>
     </aside>
   );

@@ -197,7 +197,10 @@ describe("background work gate", () => {
       internal.workflows.qualification.runQualificationWorkflow,
       { prospectId, workspaceId }
     );
-    expect(result).toEqual({ workflowId: "" });
+    expect(result).toEqual({
+      workflowId: "",
+      blockedReasons: ["workspace_inactive"],
+    });
   });
 
   test("pool entry reconciles capacity state when the match limit is reached", async () => {
@@ -208,7 +211,10 @@ describe("background work gate", () => {
       internal.workflows.qualification.runQualificationWorkflow,
       { prospectId, workspaceId }
     );
-    expect(result).toEqual({ workflowId: "" });
+    expect(result).toEqual({
+      workflowId: "",
+      blockedReasons: ["prospect_limit_reached"],
+    });
     const workspace = await t.run(async (ctx) =>
       ctx.db.get("workspaces", workspaceId)
     );

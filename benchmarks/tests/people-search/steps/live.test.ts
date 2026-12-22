@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -32,49 +33,56 @@ async function live(root: string, env: Record<string, string>) {
   );
 }
 
-test("--live refuses to start without its local setup and frozen plan", async (t) => {
-  const root = await checkout(t);
-  const pdf = join(root, peopleSearchPlan.sourceProposal.path);
-  await mkdir(dirname(pdf), { recursive: true });
-  await copyFile(
-    fileURLToPath(
-      new URL(
-        `../../../../${peopleSearchPlan.sourceProposal.path}`,
-        import.meta.url
-      )
-    ),
-    pdf
-  );
-  const missing = await live(root, {});
-  assert.equal(missing.code, 1);
-  assert.match(
-    missing.stderr,
-    /The local environment is not ready: Missing CONVEX_DEPLOYMENT/
-  );
+const proposalSource = fileURLToPath(
+  new URL(
+    `../../../../${peopleSearchPlan.sourceProposal.path}`,
+    import.meta.url
+  )
+);
 
-  const secret = "synthetic-secret-value";
-  const configured = await live(root, {
-    CONVEX_DEPLOYMENT: "dev:synthetic",
-    BENCHMARK_USER_ID: "synthetic-user",
-    ...Object.fromEntries(
-      [
-        "OPENROUTER_API_KEY",
-        "SOCIALAPI_API_KEY",
-        "LINKDAPI_API_KEY",
-        "EXA_API_KEY",
-        "TREG_TOKEN",
-        "TREG_TOKEN_REACHERX",
-        "CLAY_API_KEY",
-        "CONTEXT_DEV_API_KEY",
-        "FIRECRAWL_API_KEY",
-        "TAVILY_API_KEY",
-      ].map((name) => [name, secret])
-    ),
-  });
-  assert.equal(configured.code, 1);
-  assert.match(configured.stderr, /No frozen plan/);
-  assert.ok(!configured.stderr.includes(secret));
-});
+test(
+  "--live refuses to start without its local setup and frozen plan",
+  {
+    skip: existsSync(proposalSource)
+      ? false
+      : "Requires docs/benchmark/people-search-v2-proposal.pdf from VecterAI/reacher-x",
+  },
+  async (t) => {
+    const root = await checkout(t);
+    const pdf = join(root, peopleSearchPlan.sourceProposal.path);
+    await mkdir(dirname(pdf), { recursive: true });
+    await copyFile(proposalSource, pdf);
+    const missing = await live(root, {});
+    assert.equal(missing.code, 1);
+    assert.match(
+      missing.stderr,
+      /The local environment is not ready: Missing CONVEX_DEPLOYMENT/
+    );
+
+    const secret = "synthetic-secret-value";
+    const configured = await live(root, {
+      CONVEX_DEPLOYMENT: "dev:synthetic",
+      BENCHMARK_USER_ID: "synthetic-user",
+      ...Object.fromEntries(
+        [
+          "OPENROUTER_API_KEY",
+          "SOCIALAPI_API_KEY",
+          "LINKDAPI_API_KEY",
+          "EXA_API_KEY",
+          "TREG_TOKEN",
+          "TREG_TOKEN_REACHERX",
+          "CLAY_API_KEY",
+          "CONTEXT_DEV_API_KEY",
+          "FIRECRAWL_API_KEY",
+          "TAVILY_API_KEY",
+        ].map((name) => [name, secret])
+      ),
+    });
+    assert.equal(configured.code, 1);
+    assert.match(configured.stderr, /No frozen plan/);
+    assert.ok(!configured.stderr.includes(secret));
+  }
+);
 
 test("a step's approval is read from its private file and must name that step", async (t) => {
   const root = await checkout(t);

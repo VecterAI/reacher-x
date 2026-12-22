@@ -1,6 +1,10 @@
 "use client";
 
 import { useApproveOutreachPlan } from "@/shared/hooks/useApproveOutreachPlan";
+import {
+  captureClientErrorMessage,
+  getClientErrorMessage,
+} from "@/shared/lib/errors";
 
 /**
  * AgentChat - Main agent chat interface with streaming support
@@ -164,26 +168,26 @@ import {
 } from "@/features/composer/ui/dmComposerClasses";
 import { $onboardingLock } from "@/shared/stores/onboarding";
 import {
-  ArrowUpwardIcon,
-  AlternateEmailIcon,
-  AttachFileIcon,
-  StopIcon,
-  AddIcon,
-  SearchActivityIcon,
-  ArrowBackIcon,
-  MoreHorizIcon,
-  MailIcon,
-  XChatIcon,
-  CheckIcon,
-  CheckCircleIcon,
-  CloseIcon,
-  ContentCopyIcon,
-  ErrorIcon,
-  GlobeIcon,
-  PersonIcon,
-  ProgressActivityIcon,
-  RadioButtonUncheckedIcon,
-} from "@/shared/ui/components/icons";
+  ArrowLeft,
+  ArrowUp,
+  AtSign,
+  Check,
+  CheckCircle2,
+  Circle,
+  CircleAlert,
+  Copy,
+  Globe,
+  History,
+  LoaderCircle,
+  Mail,
+  MoreHorizontal,
+  Paperclip,
+  Plus,
+  Square,
+  User,
+  X,
+} from "lucide-react";
+import { XChatIcon } from "@/shared/ui/components/icons";
 import {
   useOutreachPlanPreviewState,
   usePreferredShellQueryArgs,
@@ -287,7 +291,7 @@ function MentionPickerButton({
       onMouseDown={(event) => event.preventDefault()}
       onClick={onTriggerMention}
     >
-      <AlternateEmailIcon className="fill-current" />
+      <AtSign className="size-4" />
     </Button>
   );
 }
@@ -363,20 +367,16 @@ function getAgentArtifactStableKey(artifact: AgentArtifactEnvelope): string {
 function getProgressStatusIcon(status: ProgressStep["status"]) {
   switch (status) {
     case "completed":
-      return (
-        <CheckCircleIcon className="h-4 w-4 fill-current text-green-500" />
-      );
+      return <CheckCircle2 className="h-4 w-4 text-green-500" />;
     case "failed":
-      return <ErrorIcon className="h-4 w-4 fill-current text-red-500" />;
+      return <CircleAlert className="h-4 w-4 text-red-500" />;
     case "running":
       // Persisted tool results are historical snapshots, not a live workflow
       // subscription. Keep this static so old chat cards never imply work is
       // currently running.
-      return <RadioButtonUncheckedIcon className="h-4 w-4 text-blue-500" />;
+      return <Circle className="h-4 w-4 text-blue-500" />;
     default:
-      return (
-        <RadioButtonUncheckedIcon className="text-muted-foreground h-4 w-4" />
-      );
+      return <Circle className="text-muted-foreground h-4 w-4" />;
   }
 }
 
@@ -625,7 +625,7 @@ function ToolCallMarker({
   return (
     <Marker role="status" className="w-full gap-2 py-0.5 text-xs">
       <MarkerIcon className="border-border bg-background text-primary flex size-5 items-center justify-center rounded-md border">
-        <ToolIcon className="text-primary size-3.5 fill-current" />
+        <ToolIcon className="text-primary size-3.5" />
       </MarkerIcon>
       <MarkerContent
         className={cn(
@@ -652,9 +652,9 @@ function ToolCallMarker({
           {showsTrailingState ? (
             <span className="text-muted-foreground flex shrink-0 items-center gap-2 text-xs">
               {isError ? (
-                <ErrorIcon className="text-destructive size-4 fill-current" />
+                <CircleAlert className="text-destructive size-4" />
               ) : (
-                <ProgressActivityIcon className="size-4 animate-spin" />
+                <LoaderCircle className="size-4 animate-spin" />
               )}
             </span>
           ) : null}
@@ -694,11 +694,11 @@ function ToolCallTraceLine({
     >
       <TraceIcon>
         {isRunning ? (
-          <ProgressActivityIcon className="size-4 animate-spin fill-current" />
+          <LoaderCircle className="size-4 animate-spin" />
         ) : isError ? (
-          <ErrorIcon className="size-4 fill-current" />
+          <CircleAlert className="size-4" />
         ) : (
-          <ToolIcon className="size-4 fill-current" />
+          <ToolIcon className="size-4" />
         )}
       </TraceIcon>
       <TraceTitle>{shortError ? `${label}: ${shortError}` : label}</TraceTitle>
@@ -732,11 +732,11 @@ function ToolCallGroup({
           <TraceLine status={groupStatus}>
             <TraceIcon>
               {hasError ? (
-                <ErrorIcon className="size-4 fill-current" />
+                <CircleAlert className="size-4" />
               ) : hasPending ? (
-                <ProgressActivityIcon className="size-4 animate-spin fill-current" />
+                <LoaderCircle className="size-4 animate-spin" />
               ) : (
-                <CheckCircleIcon className="size-4 fill-current" />
+                <CheckCircle2 className="size-4" />
               )}
             </TraceIcon>
             <TraceTitle>{triggerLabel}</TraceTitle>
@@ -1147,9 +1147,9 @@ function ReasoningSection({
           <TraceLine status={isStreaming ? "running" : undefined}>
             <TraceIcon>
               {isStreaming ? (
-                <ProgressActivityIcon className="size-4 animate-spin fill-current" />
+                <LoaderCircle className="size-4 animate-spin" />
               ) : (
-                <CheckCircleIcon className="size-4 fill-current" />
+                <CheckCircle2 className="size-4" />
               )}
             </TraceIcon>
             <TraceTitle>{isStreaming ? "Thinking" : "Analysis"}</TraceTitle>
@@ -1218,7 +1218,7 @@ function SourceChips({ message }: { message: UIMessage }) {
         <TraceCollapsibleTrigger>
           <TraceLine>
             <TraceIcon>
-              <GlobeIcon className="size-4 fill-current" />
+              <Globe className="size-4" />
             </TraceIcon>
             <TraceTitle>{triggerLabel}</TraceTitle>
           </TraceLine>
@@ -1252,7 +1252,7 @@ function SourceChips({ message }: { message: UIMessage }) {
                           className="size-3.5 rounded-full"
                         />
                       ) : (
-                        <GlobeIcon className="size-3.5 fill-current" />
+                        <Globe className="size-3.5" />
                       )}
                     </TraceIcon>
                     <TraceTitle>{source.title || source.label}</TraceTitle>
@@ -1315,11 +1315,7 @@ function CopyButton({ text }: { text: string }) {
         onClick={handleCopy}
         className="text-muted-foreground hover:text-foreground"
       >
-        {copied ? (
-          <CheckIcon className="h-3 w-3 fill-current" />
-        ) : (
-          <ContentCopyIcon className="h-3 w-3 fill-current" />
-        )}
+        {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
       </Button>
     </MessageAction>
   );
@@ -1450,7 +1446,7 @@ function AgentAttachmentList({
               />
             </>
           ) : attachment.status === "uploading" ? (
-            <ProgressActivityIcon className="size-3.5 animate-spin" />
+            <LoaderCircle className="size-3.5 animate-spin" />
           ) : (
             <FileVisualIcon
               fileName={attachment.fileName}
@@ -1476,7 +1472,7 @@ function AgentAttachmentList({
               title={`Remove ${attachment.fileName}`}
               onClick={attachment.onRemove}
             >
-              <CloseIcon className="size-3.5 fill-current" />
+              <X className="size-3.5" />
             </AttachmentAction>
           </AttachmentActions>
         ) : null}
@@ -2193,7 +2189,7 @@ function ChatHeader({
             disabled={setupIncomplete}
             aria-label="Go back"
           >
-            <ArrowBackIcon className="fill-current" />
+            <ArrowLeft className="size-4" />
           </Button>
         )}
         <h1 className="text-sm font-medium">{AGENT_DISPLAY_NAME}</h1>
@@ -2216,7 +2212,7 @@ function ChatHeader({
                       : "History"
                 }
               >
-                <SearchActivityIcon className="fill-current" />
+                <History className="size-4" />
                 History
               </Button>
               {onNewThread && (
@@ -2236,7 +2232,7 @@ function ChatHeader({
                           : "New thread"
                   }
                 >
-                  <AddIcon className="fill-current" />
+                  <Plus className="size-4" />
                   New
                 </Button>
               )}
@@ -2248,7 +2244,7 @@ function ChatHeader({
                     aria-label="Agent menu"
                     disabled
                   >
-                    <MoreHorizIcon className="fill-muted-foreground" />
+                    <MoreHorizontal className="text-muted-foreground size-4" />
                   </Button>
                 ) : (
                   <DropdownMenu>
@@ -2259,14 +2255,14 @@ function ChatHeader({
                       )}
                       type="button"
                     >
-                      <MoreHorizIcon className="fill-muted-foreground" />
+                      <MoreHorizontal className="text-muted-foreground size-4" />
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
                       <DropdownMenuLabel>↳ Menu</DropdownMenuLabel>
                       <DropdownMenuSeparator />
                       {onViewProfile && (
                         <DropdownMenuItem onClick={() => onViewProfile()}>
-                          <PersonIcon className="fill-current" aria-hidden />
+                          <User className="size-4" aria-hidden />
                           View profile
                         </DropdownMenuItem>
                       )}
@@ -2285,7 +2281,7 @@ function ChatHeader({
                           }
                         >
                           {resolvedDmPlatform === "linkedin" ? (
-                            <MailIcon className="fill-current" aria-hidden />
+                            <Mail className="size-4" aria-hidden />
                           ) : (
                             <XChatIcon aria-hidden />
                           )}
@@ -2445,15 +2441,15 @@ function ChatSkeleton({
             <div className="flex items-center justify-between pt-0.5">
               <div className="flex items-center gap-1">
                 <Button variant="outline" size="xsIcon" type="button" disabled>
-                  <AttachFileIcon className="fill-current" />
+                  <Paperclip className="size-4" />
                 </Button>
                 <Button variant="outline" size="xsIcon" type="button" disabled>
-                  <AlternateEmailIcon className="fill-current" />
+                  <AtSign className="size-4" />
                 </Button>
               </div>
 
               <Button variant="default" size="xsIcon" type="button" disabled>
-                <ArrowUpwardIcon className="fill-current" />
+                <ArrowUp className="size-4" />
               </Button>
             </div>
           </div>
@@ -3351,8 +3347,11 @@ export function AgentChat({
       toast.success("Starting a fresh setup from step one.");
     } catch (error) {
       toast.error("Could not reset setup", {
-        description:
-          error instanceof Error ? error.message : "Please try again.",
+        description: captureClientErrorMessage(
+          error,
+          "Please try again.",
+          "AgentChat"
+        ),
       });
     }
   }, [
@@ -3383,8 +3382,11 @@ export function AgentChat({
       toast.success("Draft removed. Switched back to your workspace.");
     } catch (error) {
       toast.error("Could not delete draft", {
-        description:
-          error instanceof Error ? error.message : "Please try again.",
+        description: captureClientErrorMessage(
+          error,
+          "Please try again.",
+          "AgentChat"
+        ),
       });
     }
   }, [
@@ -3437,9 +3439,11 @@ export function AgentChat({
       });
     } catch (error) {
       toast.error(
-        error instanceof Error
-          ? error.message
-          : "Could not retry. Please try again."
+        captureClientErrorMessage(
+          error,
+          "Could not retry. Please try again.",
+          "AgentChat"
+        )
       );
     }
   }, [retrySetup, setupSessionForInlineCard]);
@@ -3851,7 +3855,7 @@ export function AgentChat({
                       : "Attach media for the △ Agent to use"
                   }
                 >
-                  <AttachFileIcon className="fill-current" />
+                  <Paperclip className="size-4" />
                 </Button>
                 {!isSetupCollectingAudience ? (
                   <MentionPickerButton
@@ -3872,7 +3876,7 @@ export function AgentChat({
                     aria-label="Stop generating"
                     title="Stop generating"
                   >
-                    <StopIcon className="fill-current" />
+                    <Square className="size-4 fill-current" />
                   </Button>
                 </MessageAction>
               ) : (
@@ -3892,7 +3896,7 @@ export function AgentChat({
                       isComposerLocked
                     }
                   >
-                    <ArrowUpwardIcon className="fill-current" />
+                    <ArrowUp className="size-4" />
                   </Button>
                 </MessageAction>
               )
@@ -4122,7 +4126,7 @@ export function AgentChat({
                       className="mb-6"
                     >
                       <SystemMessage variant="error">
-                        {error.message || "Please try again."}
+                        {getClientErrorMessage(error, "Please try again.")}
                       </SystemMessage>
                     </MessageScrollerItem>
                   )}
@@ -4132,8 +4136,10 @@ export function AgentChat({
                       className="mb-6"
                     >
                       <SystemMessage variant="warning">
-                        {workspaceStatusQuery.error.message ||
-                          "Workspace status is unavailable. Agent actions may be limited until this resolves."}
+                        {getClientErrorMessage(
+                          workspaceStatusQuery.error,
+                          "Workspace status is unavailable. Agent actions may be limited until this resolves."
+                        )}
                       </SystemMessage>
                     </MessageScrollerItem>
                   )}

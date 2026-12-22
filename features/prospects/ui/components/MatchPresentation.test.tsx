@@ -6,11 +6,7 @@ import { resolveQualificationPresentation } from "../../lib/qualificationUi";
 import { MatchResultIcon } from "./MatchResultIcon";
 import { ProspectDetailsCard } from "./ProspectDetailsCard";
 import { ProspectCardFooter } from "./prospect-card/ProspectCardFooter";
-import {
-  ModeHeatIcon,
-  FireCheckIcon,
-  EmergencyHeatIcon,
-} from "@/shared/ui/components/icons";
+import { CircleCheck, CircleX, Flame } from "lucide-react";
 
 vi.mock("@/shared/hooks", () => ({
   useActiveUseCaseLabels: () => getWorkspaceUseCase("customer_prospecting"),
@@ -84,7 +80,7 @@ describe("match presentation for existing records", () => {
     expect(html).not.toContain("Became a customer");
   });
 
-  it.each([ModeHeatIcon, FireCheckIcon, EmergencyHeatIcon])(
+  it.each([Flame, CircleCheck, CircleX])(
     "uses theme-aware SVGs without duplicate mask IDs",
     (Icon) => {
       const html = renderToStaticMarkup(
@@ -93,7 +89,7 @@ describe("match presentation for existing records", () => {
           <Icon aria-hidden />
         </>
       );
-      expect(html.match(/fill="currentColor"/g)).toHaveLength(2);
+      expect(html.match(/stroke="currentColor"/g)).toHaveLength(2);
       expect(html).not.toMatch(/id=|#0A0A0A/);
     }
   );
@@ -108,5 +104,66 @@ describe("match presentation for existing records", () => {
       )
     );
     expect(new Set(icons).size).toBe(3);
+  });
+
+  it("renders on-demand contact states cleanly without breaking layout", () => {
+    const loadHtml = renderToStaticMarkup(
+      <ProspectDetailsCard
+        canLoadContactInfo
+        onLoadContactInfo={() => undefined}
+      />
+    );
+    expect(loadHtml).toContain("Contact");
+    expect(loadHtml).toContain("Load contact info");
+
+    const errorHtml = renderToStaticMarkup(
+      <ProspectDetailsCard
+        canLoadContactInfo
+        contactInfoError="Couldn't load contact details right now. Try again."
+        onLoadContactInfo={() => undefined}
+      />
+    );
+    expect(errorHtml).toContain("Try again");
+    expect(errorHtml).toContain(
+      "Couldn&#x27;t load contact details right now."
+    );
+
+    const emptyHtml = renderToStaticMarkup(
+      <ProspectDetailsCard contactInfoChecked />
+    );
+    expect(emptyHtml).toContain("Not found");
+
+    const recheckHtml = renderToStaticMarkup(
+      <ProspectDetailsCard
+        contactInfoChecked
+        onLoadContactInfo={() => undefined}
+      />
+    );
+    expect(recheckHtml).toContain("Not found");
+    expect(recheckHtml).toContain("Check again");
+
+    const lookupHtml = renderToStaticMarkup(
+      <ProspectDetailsCard
+        email="ada@example.com"
+        emailSource={{
+          sourceType: "contact_lookup",
+          sourceLabel: "Contact database",
+          confidence: 0.5,
+        }}
+      />
+    );
+    expect(lookupHtml).toContain("Contact database");
+    expect(lookupHtml).toContain("Not verified");
+    expect(lookupHtml).not.toContain("% confidence");
+
+    const cachedHtml = renderToStaticMarkup(
+      <ProspectDetailsCard
+        email="ada@example.com"
+        canLoadContactInfo
+        onLoadContactInfo={() => undefined}
+      />
+    );
+    expect(cachedHtml).toContain("ada@example.com");
+    expect(cachedHtml).not.toContain("Load contact info");
   });
 });

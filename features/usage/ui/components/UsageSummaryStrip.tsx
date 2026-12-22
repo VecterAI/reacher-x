@@ -47,7 +47,7 @@ export const UsageSummaryStrip = React.memo(function UsageSummaryStrip({
                   {metric.label}
                 </span>
                 <span className="text-muted-foreground shrink-0 [&_svg]:size-4">
-                  <metric.icon className="fill-current" />
+                  <metric.icon className="size-4" />
                 </span>
               </div>
               <div

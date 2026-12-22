@@ -25,6 +25,8 @@ import {
   linkedinTimeFilterValidator,
 } from "../../validators";
 import { requestLinkdApiData } from "./linkdapiClient";
+import { isTregLinkedInProvider } from "./providerConfig";
+import { searchTregLinkedInPostsPage } from "./tregOperations";
 import { isProviderCircuitOpenError } from "../../lib/providerReliability";
 const linkedInSearchPostsLogger = logger.withScope("LinkedInSearchPosts");
 
@@ -66,7 +68,9 @@ export interface LinkedInEngagements {
 /** LinkedIn media content */
 export interface LinkedInMediaContent {
   type: string;
-  url: string;
+  /** Missing when the provider only gave a video's thumbnail. */
+  url?: string;
+  posterUrl?: string;
 }
 
 /** LinkedIn post from linkdapi.com search */
@@ -79,6 +83,9 @@ export interface LinkedInPost {
   postedAt: LinkedInPostedAt;
   engagements: LinkedInEngagements;
   mediaContent: LinkedInMediaContent[];
+  /** LinkedIn's line above a post, such as "Test Person reposted this". */
+  header?: string;
+  resharedPostContent?: LinkedInPost;
 }
 
 /** linkdapi.com API response */
@@ -150,6 +157,7 @@ interface InternalSearchResult {
   start: number;
   count: number;
   hasMore: boolean;
+  nextPaginationToken?: string | null;
   searchMode?: "plain_relevance" | "plain_date" | "exact_phrase";
   error?: string;
 }
@@ -267,6 +275,11 @@ async function collectPaginatedPostResults(
   );
   const seenStarts = new Set<number>([args.initialResult.start]);
 
+  const initialPageNumber = Math.max(
+    1,
+    Math.floor(args.initialResult.start / 50) + 1
+  );
+
   for (
     let pageIndex = 1;
     pageIndex < LINKEDIN_POSTS_MAX_PAGES_PER_QUERY;
@@ -286,6 +299,8 @@ async function collectPaginatedPostResults(
           query: args.query,
           searchMode: args.searchMode,
           start: nextStart,
+          pageNumber: initialPageNumber + pageIndex,
+          paginationToken: lastResult.nextPaginationToken ?? undefined,
           sortBy: args.sortBy,
           datePosted: args.datePosted,
           authorJobTitle: args.authorJobTitle,
@@ -335,6 +350,8 @@ export const searchInternal = internalAction({
       )
     ),
     start: v.optional(v.number()),
+    pageNumber: v.optional(v.number()),
+    paginationToken: v.optional(v.string()),
     sortBy: v.optional(linkedinSortOrderValidator),
     datePosted: v.optional(linkedinTimeFilterValidator),
     authorJobTitle: v.optional(v.string()),
@@ -344,6 +361,29 @@ export const searchInternal = internalAction({
       args.authorJobTitle
     );
     try {
+      if (isTregLinkedInProvider()) {
+        const page = await searchTregLinkedInPostsPage(ctx, {
+          query: args.query,
+          searchMode: args.searchMode,
+          start: args.start ?? 0,
+          pageNumber: args.pageNumber,
+          paginationToken: args.paginationToken,
+          sortBy: args.sortBy,
+          datePosted: args.datePosted,
+          authorJobTitle,
+        });
+        return {
+          success: true,
+          posts: page.posts,
+          total: page.total,
+          start: page.start,
+          count: page.count,
+          hasMore: page.hasMore,
+          nextPaginationToken: page.nextPaginationToken,
+          searchMode: args.searchMode,
+        };
+      }
+
       const data = await requestLinkdApiData<ApiResponse["data"]>(ctx, {
         path: "/api/v1/search/posts",
         query: {

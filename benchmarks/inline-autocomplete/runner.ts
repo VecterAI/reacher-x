@@ -5,6 +5,7 @@ import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { streamText } from "ai";
 import { z } from "zod";
 import { openRouterStructured } from "../core/calls/llm";
+import { resolveBenchmarkRoot } from "../core/setup/env";
 import { AUTOCOMPLETE_CANDIDATES } from "./candidates";
 import { AUTOCOMPLETE_CASES } from "./cases";
 import {
@@ -25,6 +26,55 @@ import type {
 const DEFAULT_MAX_SPEND_USD = 0.5;
 const DEFAULT_JUDGE_MODEL = "openai/gpt-6-luna";
 const REQUEST_TIMEOUT_MS = 15_000;
+
+/**
+ * Unrelated warmup prompt so TLS/provider routing is warm without priming
+ * the cache prefix of any measured benchmark case.
+ */
+const WARMUP_CASE: AutocompleteCase = {
+  id: "__warmup__",
+  surface: "agent_chat",
+  surfaceLabel: "warmup_ping",
+  platform: "generic",
+  workspace: {
+    name: "Warmup Sandbox",
+    description: "Synthetic connectivity warmup unrelated to measured cases.",
+    outreachGoal: "Verify provider readiness",
+    audienceLabel: "contacts",
+  },
+  beforeCursor: "Quick connectivity check for the",
+  expectedIntent: "Warm provider connection only; never included in metrics.",
+};
+
+export function selectAutocompleteCandidates(
+  rawIds: string | undefined,
+  allCandidates: readonly CandidateConfig[] = AUTOCOMPLETE_CANDIDATES
+): { candidates: CandidateConfig[]; unknownIds: string[] } {
+  if (!rawIds) {
+    return { candidates: [...allCandidates], unknownIds: [] };
+  }
+
+  const requestedIds = rawIds
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const byId = new Map(allCandidates.map((c) => [c.id, c]));
+  const selected = new Set<string>();
+  const unknownIds: string[] = [];
+
+  for (const id of requestedIds) {
+    if (byId.has(id)) {
+      selected.add(id);
+    } else if (!unknownIds.includes(id)) {
+      unknownIds.push(id);
+    }
+  }
+
+  return {
+    candidates: allCandidates.filter((c) => selected.has(c.id)),
+    unknownIds,
+  };
+}
 
 const SAMPLE_CASE_IDS = [
   "agent-thread-cache-2",
@@ -267,10 +317,12 @@ export function runDryAutocompleteBenchmark(args?: {
       }
 
       const rawText = testCase.expectEmpty
-        ? candidate.promptMode === "legacy_json_no_history"
+        ? candidate.promptMode === "legacy_json_no_history" ||
+          candidate.promptMode === "context_json"
           ? '{"completion":"__NO_COMPLETION__"}'
           : "__NO_COMPLETION__"
-        : candidate.promptMode === "legacy_json_no_history"
+        : candidate.promptMode === "legacy_json_no_history" ||
+            candidate.promptMode === "context_json"
           ? '{"completion":"the next step"}'
           : "a quick follow-up based on the thread";
 
@@ -336,32 +388,32 @@ async function main() {
   });
 
   if (parsed.values.help) {
-    console.log(`Inline autocomplete benchmark
+    console.info(`Inline autocomplete benchmark
 
   pnpm benchmark:autocomplete                         Run all candidates on 20 cases
   pnpm benchmark:autocomplete --dry-run               Run synthetic check at $0
   pnpm benchmark:autocomplete --candidates id1,id2    Run a subset of candidates
   pnpm benchmark:autocomplete --judge                 Add blind LLM quality grading
   pnpm benchmark:autocomplete --samples               Print side-by-side completions
-  pnpm benchmark:autocomplete --max-spend 0.50        Hard USD ceiling (default: 0.50)
+  pnpm benchmark:autocomplete --max-spend 0.50        Best-effort USD threshold (stops starting new requests once reached; default: 0.50)
 
 Available candidates:
 ${AUTOCOMPLETE_CANDIDATES.map((c) => `  - ${c.id.padEnd(24)} ${c.label}`).join("\n")}`);
     return;
   }
 
-  const selectedIds = parsed.values.candidates
-    ? new Set(
-        parsed.values.candidates
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean)
-      )
-    : null;
+  const { candidates, unknownIds } = selectAutocompleteCandidates(
+    parsed.values.candidates,
+    AUTOCOMPLETE_CANDIDATES
+  );
 
-  const candidates = selectedIds
-    ? AUTOCOMPLETE_CANDIDATES.filter((c) => selectedIds.has(c.id))
-    : AUTOCOMPLETE_CANDIDATES;
+  if (unknownIds.length > 0) {
+    console.error(
+      `Unknown candidate ID(s): ${unknownIds.join(", ")}. Run with --help to list IDs.`
+    );
+    process.exitCode = 1;
+    return;
+  }
 
   if (candidates.length === 0) {
     console.error("No matching candidates found. Run with --help to list IDs.");
@@ -371,9 +423,9 @@ ${AUTOCOMPLETE_CANDIDATES.map((c) => `  - ${c.id.padEnd(24)} ${c.label}`).join("
 
   if (parsed.values["dry-run"]) {
     const { results, summaries } = runDryAutocompleteBenchmark({ candidates });
-    console.log(formatSummaryTable(summaries));
+    console.info(formatSummaryTable(summaries));
     if (parsed.values.samples) {
-      console.log(
+      console.info(
         formatSampleCompletions({
           cases: AUTOCOMPLETE_CASES,
           results,
@@ -381,11 +433,13 @@ ${AUTOCOMPLETE_CANDIDATES.map((c) => `  - ${c.id.padEnd(24)} ${c.label}`).join("
         })
       );
     }
-    console.log("\nDry run complete ($0 spent).");
+    console.info("\nDry run complete ($0 spent).");
     return;
   }
 
-  const apiKey = await loadOpenRouterApiKey(process.cwd());
+  const apiKey = await loadOpenRouterApiKey(
+    resolveBenchmarkRoot(process.cwd())
+  );
   if (!apiKey) {
     console.error(
       "Missing OPENROUTER_API_KEY in environment or .env.local/.env."
@@ -416,33 +470,42 @@ ${AUTOCOMPLETE_CANDIDATES.map((c) => `  - ${c.id.padEnd(24)} ${c.label}`).join("
   let totalSpendUsd = 0;
   let budgetExceeded = false;
 
+  const canStartPaidRequest = (): boolean => {
+    if (totalSpendUsd >= maxSpendUsd) {
+      if (!budgetExceeded) {
+        budgetExceeded = true;
+        console.error(
+          `Stopped early: recorded spend reached $${totalSpendUsd.toFixed(4)} (best-effort threshold $${maxSpendUsd.toFixed(2)}).`
+        );
+      }
+      return false;
+    }
+    return true;
+  };
+
   console.error(
-    `Running ${candidates.length} candidates x ${AUTOCOMPLETE_CASES.length} cases (spend cap: $${maxSpendUsd.toFixed(2)})...`
+    `Running ${candidates.length} candidates x ${AUTOCOMPLETE_CASES.length} cases (best-effort spend threshold: $${maxSpendUsd.toFixed(2)})...`
   );
 
   for (const candidate of candidates) {
-    if (budgetExceeded) break;
+    if (!canStartPaidRequest()) break;
 
-    // Single untimed warmup call so TLS/provider routing is warm before measuring.
+    // Single untimed warmup call using an unrelated prompt so provider routing
+    // is warm without caching any measured case prefix.
     const warmup = await runSingleLiveCase({
       openrouter,
       candidate,
-      testCase: AUTOCOMPLETE_CASES[0]!,
+      testCase: WARMUP_CASE,
       isCacheFollowup: false,
     });
     totalSpendUsd += warmup.costUsd;
+    if (!canStartPaidRequest()) break;
 
     const seenGroups = new Set<string>();
     const candidateResults: CaseRunResult[] = [];
 
     for (const testCase of AUTOCOMPLETE_CASES) {
-      if (totalSpendUsd >= maxSpendUsd) {
-        budgetExceeded = true;
-        console.error(
-          `Stopped early: spend reached $${totalSpendUsd.toFixed(4)} (cap $${maxSpendUsd.toFixed(2)}).`
-        );
-        break;
-      }
+      if (!canStartPaidRequest()) break;
 
       const isCacheFollowup = Boolean(
         testCase.cacheGroup && seenGroups.has(testCase.cacheGroup)
@@ -467,25 +530,54 @@ ${AUTOCOMPLETE_CANDIDATES.map((c) => `  - ${c.id.padEnd(24)} ${c.label}`).join("
       results: candidateResults,
       casesById,
     });
+    const latP50 =
+      doneSummary.latencyP50Ms === null
+        ? "-"
+        : `${Math.round(doneSummary.latencyP50Ms)}ms`;
+    const ttftP50 =
+      doneSummary.ttftP50Ms === null
+        ? "-"
+        : `${Math.round(doneSummary.ttftP50Ms)}ms`;
+    const cost1k =
+      doneSummary.costPer1kUsd === null
+        ? "-"
+        : `$${doneSummary.costPer1kUsd.toFixed(4)}`;
+    const passPct =
+      doneSummary.deterministicPassRate === null
+        ? "-"
+        : `${Math.round(doneSummary.deterministicPassRate * 100)}%`;
     console.error(
-      `  done ${candidate.id.padEnd(24)} p50=${Math.round(doneSummary.latencyP50Ms)}ms ttft=${doneSummary.ttftP50Ms ? Math.round(doneSummary.ttftP50Ms) : "-"}ms $/1k=$${doneSummary.costPer1kUsd.toFixed(4)} pass=${Math.round(doneSummary.deterministicPassRate * 100)}% err=${doneSummary.errorCount}`
+      `  done ${candidate.id.padEnd(24)} ${doneSummary.totalCases}/${doneSummary.plannedCases} p50=${latP50} ttft=${ttftP50} $/1k=${cost1k} pass=${passPct} err=${doneSummary.errorCount}`
     );
+    canStartPaidRequest();
   }
 
   let verdicts = undefined;
   let judgeCostUsd = 0;
-  if (parsed.values.judge && !budgetExceeded) {
+  let judgeIncompleteNote: string | null = null;
+  if (parsed.values.judge && allResults.length > 0 && canStartPaidRequest()) {
     const judgeModel = parsed.values["judge-model"] ?? DEFAULT_JUDGE_MODEL;
     console.error(`\nRunning blind quality judge (${judgeModel})...`);
-    const judged = await runBlindJudge({
-      cases: AUTOCOMPLETE_CASES,
-      results: allResults,
-      judgeModel,
-      callJudge: openRouterStructured(apiKey),
-    });
-    verdicts = judged.verdicts;
-    judgeCostUsd = judged.judgeCostUsd;
-    totalSpendUsd += judgeCostUsd;
+    try {
+      const judged = await runBlindJudge({
+        cases: AUTOCOMPLETE_CASES,
+        results: allResults,
+        judgeModel,
+        callJudge: openRouterStructured(apiKey),
+        canSpend: canStartPaidRequest,
+        onSpend: (cost) => {
+          judgeCostUsd += cost;
+          totalSpendUsd += cost;
+        },
+      });
+      verdicts = judged.verdicts;
+      if (judged.incompleteCases.length > 0) {
+        judgeIncompleteNote = `Judging incomplete (${judged.incompleteCases.length} case(s) skipped or failed).`;
+      }
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      judgeIncompleteNote = `Judging incomplete (aborted: ${reason}).`;
+    }
   }
 
   const summaries = candidates.map((candidate) =>
@@ -497,9 +589,9 @@ ${AUTOCOMPLETE_CANDIDATES.map((c) => `  - ${c.id.padEnd(24)} ${c.label}`).join("
     })
   );
 
-  console.log("\n" + formatSummaryTable(summaries));
+  console.info("\n" + formatSummaryTable(summaries));
   if (parsed.values.samples) {
-    console.log(
+    console.info(
       formatSampleCompletions({
         cases: AUTOCOMPLETE_CASES,
         results: allResults,
@@ -507,7 +599,10 @@ ${AUTOCOMPLETE_CANDIDATES.map((c) => `  - ${c.id.padEnd(24)} ${c.label}`).join("
       })
     );
   }
-  console.log(
+  if (judgeIncompleteNote) {
+    console.info(`\nNote: ${judgeIncompleteNote}`);
+  }
+  console.info(
     `\nTotal benchmark spend: $${totalSpendUsd.toFixed(4)}${judgeCostUsd > 0 ? ` (includes $${judgeCostUsd.toFixed(4)} blind judge)` : ""}`
   );
 }
@@ -516,7 +611,7 @@ const isEntrypoint =
   process.argv[1] &&
   path
     .resolve(process.argv[1])
-    .endsWith(path.join("benchmarks", "inline-autocomplete", "runner.ts"));
+    .endsWith(path.join("inline-autocomplete", "runner.ts"));
 
 if (isEntrypoint) {
   main().catch((error: unknown) => {

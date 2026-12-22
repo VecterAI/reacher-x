@@ -1,7 +1,7 @@
 import type {
   InlineAutocompleteCharacterCountMode,
   InlineAutocompletePlatform,
-} from "../../shared/lib/autocomplete/inlineAutocomplete";
+} from "./text";
 
 export type AutocompleteSurfaceKind =
   | "agent_chat"
@@ -51,7 +51,10 @@ export type AutocompleteCase = Readonly<{
   expectedIntent: string;
 }>;
 
-export type PromptMode = "legacy_json_no_history" | "context_raw";
+export type PromptMode =
+  | "legacy_json_no_history"
+  | "context_json"
+  | "context_raw";
 
 export type OpenRouterReasoningOption = Readonly<
   | { enabled: false }
@@ -122,24 +125,30 @@ export type BlindJudgeVerdict = Readonly<{
   reason: string;
 }>;
 
+export type JudgeIncompleteCase = Readonly<{
+  caseId: string;
+  reason: string;
+}>;
+
 export type CandidateSummary = Readonly<{
   candidateId: string;
   label: string;
   model: string;
   providerObserved: string;
   totalCases: number;
+  plannedCases: number;
   errorCount: number;
-  deterministicPassRate: number;
-  emptyAccuracyRate: number;
+  deterministicPassRate: number | null;
+  emptyAccuracyRate: number | null;
   ttftP50Ms: number | null;
   ttftP95Ms: number | null;
-  latencyP50Ms: number;
-  latencyP95Ms: number;
+  latencyP50Ms: number | null;
+  latencyP95Ms: number | null;
   avgInputTokens: number;
   avgOutputTokens: number;
   avgReasoningTokens: number;
   cacheHitRate: number;
-  costPer1kUsd: number;
+  costPer1kUsd: number | null;
   cachedFollowupCostPer1kUsd: number | null;
   totalSpendUsd: number;
   judgeAvgScore: number | null;

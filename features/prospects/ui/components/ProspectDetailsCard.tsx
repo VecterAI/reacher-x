@@ -21,18 +21,18 @@ import { Button } from "@/shared/ui/components/Button";
 import AnimatedPercent from "@/shared/ui/components/AnimatedPercent";
 import Link from "next/link";
 import {
-  CallIcon,
-  ModeHeatIcon,
-  MailIcon,
-  LocationOnIcon,
-  AppBadgingIcon,
-  StoreIcon,
-  GlobeIcon,
-  PaidIcon,
-  SearchActivityIcon,
-  FactCheckIcon,
-  Cognition2Icon,
-} from "@/shared/ui/components/icons";
+  Brain,
+  CircleDollarSign,
+  CircleDot,
+  ClipboardCheck,
+  Flame,
+  Globe,
+  Mail,
+  MapPin,
+  Phone,
+  Search,
+  Store,
+} from "lucide-react";
 import { useActiveUseCaseLabels } from "@/shared/hooks";
 import { useExpandableClamp } from "@/shared/hooks/useExpandableClamp";
 import type { Doc } from "@/convex/_generated/dataModel";
@@ -66,6 +66,16 @@ export interface ProspectDetailsCardProps {
   phone?: string;
   /** Phone source metadata */
   phoneSource?: ProspectContactSource;
+  /** Whether LinkedIn contact details can be fetched on demand */
+  canLoadContactInfo?: boolean;
+  /** Whether an on-demand contact lookup is currently running */
+  isLoadingContactInfo?: boolean;
+  /** Whether contact details were already checked and none were found */
+  contactInfoChecked?: boolean;
+  /** User-friendly inline error from a failed contact lookup */
+  contactInfoError?: string | null;
+  /** Handler to fetch contact details on demand */
+  onLoadContactInfo?: () => void;
   /** Finance display value (e.g., "$9000-$14000") */
   finance?: string;
   /** Location */
@@ -213,7 +223,10 @@ function ContactSourceMeta({ source }: { source?: ProspectContactSource }) {
     return null;
   }
 
-  const confidenceLabel = `${Math.round(source.confidence * 100)}% confidence`;
+  const confidenceLabel =
+    source.sourceType === "contact_lookup"
+      ? "Not verified"
+      : `${Math.round(source.confidence * 100)}% confidence`;
 
   return (
     <div className="text-muted-foreground mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
@@ -248,6 +261,11 @@ export function ProspectDetailsCard({
   emailSource,
   phone,
   phoneSource,
+  canLoadContactInfo = false,
+  isLoadingContactInfo = false,
+  contactInfoChecked = false,
+  contactInfoError,
+  onLoadContactInfo,
   finance,
   location,
   foundViaLabel,
@@ -276,7 +294,6 @@ export function ProspectDetailsCard({
         icon={
           <MatchResultIcon
             result={qualificationPresentation.icon}
-            className="fill-current"
             aria-hidden
           />
         }
@@ -288,7 +305,7 @@ export function ProspectDetailsCard({
 
       {/* Fit (always visible) */}
       <DetailRow
-        icon={<ModeHeatIcon className="fill-current" aria-hidden />}
+        icon={<Flame className="size-4" aria-hidden />}
         label="Match"
         valueClassName="text-foreground"
       >
@@ -302,10 +319,7 @@ export function ProspectDetailsCard({
       </DetailRow>
 
       {qualificationSourceCount > 0 && onQualificationSourcesClick ? (
-        <DetailRow
-          icon={<FactCheckIcon className="fill-current" />}
-          label="Source"
-        >
+        <DetailRow icon={<ClipboardCheck className="size-4" />} label="Source">
           <button
             type="button"
             onClick={onQualificationSourcesClick}
@@ -319,7 +333,7 @@ export function ProspectDetailsCard({
 
       {qualificationReasoning ? (
         <DetailRow
-          icon={<Cognition2Icon className="fill-current" />}
+          icon={<Brain className="size-4" />}
           label="Reasoning"
           className="items-start"
           valueClassName="text-muted-foreground whitespace-pre-line overflow-visible [overflow-wrap:anywhere] [&_a]:text-muted-foreground [&_a]:hover:underline"
@@ -332,40 +346,28 @@ export function ProspectDetailsCard({
       ) : null}
 
       {/* Status (always visible) */}
-      <DetailRow
-        icon={<AppBadgingIcon className="fill-current" />}
-        label="Status"
-      >
+      <DetailRow icon={<CircleDot className="size-4" />} label="Status">
         <Badge variant="secondary" className="text-xs">
           {stageLabels[status]}
         </Badge>
       </DetailRow>
 
       {foundViaLabel ? (
-        <DetailRow
-          icon={<SearchActivityIcon className="fill-current" />}
-          label="Found via"
-        >
+        <DetailRow icon={<Search className="size-4" />} label="Found via">
           {foundViaLabel}
         </DetailRow>
       ) : null}
 
       {/* Company (always visible if present) */}
       {company && (
-        <DetailRow
-          icon={<StoreIcon className="fill-current" />}
-          label="Company"
-        >
+        <DetailRow icon={<Store className="size-4" />} label="Company">
           {company}
         </DetailRow>
       )}
 
       {/* Website URL (always visible if present) */}
       {resolvedWebsiteHref && (
-        <DetailRow
-          icon={<GlobeIcon className="fill-current" />}
-          label="Website"
-        >
+        <DetailRow icon={<Globe className="size-4" />} label="Website">
           <Link
             href={resolvedWebsiteHref}
             target="_blank"
@@ -378,7 +380,7 @@ export function ProspectDetailsCard({
       )}
 
       {email ? (
-        <DetailRow icon={<MailIcon className="fill-current" />} label="Email">
+        <DetailRow icon={<Mail className="size-4" />} label="Email">
           <div>
             <a
               href={`mailto:${email}`}
@@ -392,7 +394,7 @@ export function ProspectDetailsCard({
       ) : null}
 
       {phone ? (
-        <DetailRow icon={<CallIcon className="size-4" />} label="Phone">
+        <DetailRow icon={<Phone className="size-4" />} label="Phone">
           <div>
             <a
               href={`tel:${buildTelHref(phone)}`}
@@ -405,12 +407,52 @@ export function ProspectDetailsCard({
         </DetailRow>
       ) : null}
 
+      {!email &&
+      !phone &&
+      (canLoadContactInfo || contactInfoChecked) &&
+      onLoadContactInfo ? (
+        <DetailRow
+          icon={<Mail className="size-4" />}
+          label="Contact"
+          className="items-start"
+          valueClassName="text-muted-foreground overflow-visible whitespace-normal"
+        >
+          <div className="space-y-1.5">
+            {contactInfoChecked ? <p>Not found</p> : null}
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              onClick={onLoadContactInfo}
+              disabled={isLoadingContactInfo}
+            >
+              {isLoadingContactInfo
+                ? "Checking..."
+                : contactInfoError
+                  ? "Try again"
+                  : contactInfoChecked
+                    ? "Check again"
+                    : "Load contact info"}
+            </Button>
+            {contactInfoError ? (
+              <p className="text-destructive text-xs leading-5">
+                {contactInfoError}
+              </p>
+            ) : null}
+          </div>
+        </DetailRow>
+      ) : !email && !phone && contactInfoChecked ? (
+        <DetailRow icon={<Mail className="size-4" />} label="Contact">
+          <span>Not found</span>
+        </DetailRow>
+      ) : null}
+
       {/* Hidden fields (Finance, Location) - shown when expanded */}
       {showMore && (
         <>
           {finance && (
             <DetailRow
-              icon={<PaidIcon className="fill-current" />}
+              icon={<CircleDollarSign className="size-4" />}
               label="Finance"
             >
               {hasFinanceEvidence ? (
@@ -428,10 +470,7 @@ export function ProspectDetailsCard({
           )}
 
           {location && (
-            <DetailRow
-              icon={<LocationOnIcon className="fill-current" />}
-              label="Location"
-            >
+            <DetailRow icon={<MapPin className="size-4" />} label="Location">
               {location}
             </DetailRow>
           )}

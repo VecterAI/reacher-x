@@ -4,18 +4,16 @@
 import * as React from "react";
 import { useAction } from "convex/react";
 import { useRouter } from "next/navigation";
+import {
+  captureClientErrorMessage,
+  getConvexErrorCode,
+} from "@/shared/lib/errors";
 import type { UnifiedPost } from "@/shared/lib/platforms/types";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/components/Button";
 import AnimatedNumber from "@/shared/ui/components/AnimatedNumber";
 import { api } from "@/convex/_generated/api";
-import {
-  FilledRecommendIcon,
-  MailIcon,
-  QuickPhrasesIcon,
-  RecommendIcon,
-  RepeatIcon,
-} from "@/shared/ui/components/icons";
+import { Mail, MessageCircle, Repeat, ThumbsUp } from "lucide-react";
 import { formatLargeNumber } from "@/shared/lib/utils";
 import {
   Tooltip,
@@ -93,6 +91,7 @@ function LinkedInActionButton({
   ariaLabel,
   disabled = false,
   active = false,
+  fillWhenActive = false,
   tooltip,
   onClick,
   isHovered: _isHovered = false,
@@ -103,12 +102,17 @@ function LinkedInActionButton({
   ariaLabel: string;
   disabled?: boolean;
   active?: boolean;
+  fillWhenActive?: boolean;
   tooltip?: string;
   onClick?: (event: React.MouseEvent) => void | Promise<void>;
   isHovered?: boolean;
 }) {
   const showLabel = Number(count || 0) > 0;
   const { value, suffix, decimals } = getAnimatedParts(Number(count || 0));
+  const iconClassName = cn(
+    "size-4",
+    fillWhenActive && active && "fill-current"
+  );
   const button =
     href && !disabled && !onClick ? (
       <Button
@@ -127,7 +131,7 @@ function LinkedInActionButton({
           rel="noopener noreferrer"
           onClick={(event) => event.stopPropagation()}
         >
-          <Icon className="fill-current" aria-hidden="true" />
+          <Icon className={iconClassName} aria-hidden="true" />
           {showLabel ? (
             <AnimatedNumber
               value={value}
@@ -154,7 +158,7 @@ function LinkedInActionButton({
           void onClick?.(event);
         }}
       >
-        <Icon className="fill-current" aria-hidden="true" />
+        <Icon className={iconClassName} aria-hidden="true" />
         {showLabel ? (
           <AnimatedNumber
             value={value}
@@ -277,11 +281,11 @@ export const LinkedInFooter: React.FC<LinkedInFooterProps> = ({
 
   const handleLinkedInActionError = React.useCallback(
     (error: unknown, fallbackTitle: string) => {
-      const message =
-        error instanceof Error ? error.message : "Please try again.";
+      const rawMessage = error instanceof Error ? error.message : "";
       if (
+        getConvexErrorCode(error) === "ACCOUNT_NOT_CONNECTED" ||
         /connect(ed)? linkedin|linkedin account|missing credentials|disconnected account|expired credentials|insufficient privileges/i.test(
-          message
+          rawMessage
         )
       ) {
         promptConnectLinkedIn();
@@ -289,7 +293,11 @@ export const LinkedInFooter: React.FC<LinkedInFooterProps> = ({
       }
 
       toast.error(fallbackTitle, {
-        description: message,
+        description: captureClientErrorMessage(
+          error,
+          "Please try again.",
+          "LinkedInFooter"
+        ),
       });
     },
     [promptConnectLinkedIn]
@@ -426,21 +434,18 @@ export const LinkedInFooter: React.FC<LinkedInFooterProps> = ({
             )}
           >
             {hasReacted ? (
-              <FilledRecommendIcon
-                className="fill-current"
-                aria-hidden="true"
-              />
+              <ThumbsUp className="size-4 fill-current" aria-hidden="true" />
             ) : (
-              <RecommendIcon className="fill-current" aria-hidden="true" />
+              <ThumbsUp className="size-4" aria-hidden="true" />
             )}
             {reactionCount > 0 ? formatLargeNumber(reactionCount) : null}
           </span>
           <span className="inline-flex items-center gap-1">
-            <QuickPhrasesIcon className="fill-current" aria-hidden="true" />
+            <MessageCircle className="size-4" aria-hidden="true" />
             {comments > 0 ? formatLargeNumber(comments) : null}
           </span>
           <span className="inline-flex items-center gap-1">
-            <RepeatIcon className="fill-current" aria-hidden="true" />
+            <Repeat className="size-4" aria-hidden="true" />
             {reposts > 0 ? formatLargeNumber(reposts) : null}
           </span>
         </div>
@@ -458,9 +463,10 @@ export const LinkedInFooter: React.FC<LinkedInFooterProps> = ({
       >
         <div className="flex items-center gap-2">
           <LinkedInActionButton
-            icon={hasReacted ? FilledRecommendIcon : RecommendIcon}
+            icon={ThumbsUp}
             count={reactionCount}
             active={hasReacted}
+            fillWhenActive
             ariaLabel={`React on LinkedIn (${formatLargeNumber(reactionCount)})`}
             disabled={Boolean(
               !postId || pendingAction || previewMode || postReactionUnsupported
@@ -482,7 +488,7 @@ export const LinkedInFooter: React.FC<LinkedInFooterProps> = ({
             onClick={() => void handlePostReaction()}
           />
           <LinkedInActionButton
-            icon={QuickPhrasesIcon}
+            icon={MessageCircle}
             count={comments}
             ariaLabel={`Comment on LinkedIn (${formatLargeNumber(comments)})`}
             disabled={Boolean(
@@ -512,14 +518,14 @@ export const LinkedInFooter: React.FC<LinkedInFooterProps> = ({
             <span className="text-muted-foreground text-xs">Open</span>
           ) : null}
           <LinkedInActionButton
-            icon={RepeatIcon}
+            icon={Repeat}
             count={reposts}
             ariaLabel={`Repost on LinkedIn (${formatLargeNumber(reposts)})`}
             disabled
             tooltip="Reposts are intentionally disabled in v1."
           />
           <LinkedInActionButton
-            icon={MailIcon}
+            icon={Mail}
             ariaLabel="Message author on LinkedIn"
             disabled
             tooltip="Open their profile to send a LinkedIn message."

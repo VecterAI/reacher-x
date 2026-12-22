@@ -143,6 +143,7 @@ export const targetingSearchFiltersValidator = v.object({
   }),
   linkedinPeople: v.object({
     location: v.optional(v.string()),
+    excludeLocations: v.optional(v.array(v.string())),
     profileLanguage: v.optional(v.string()),
   }),
   linkedinPosts: v.object({
@@ -319,6 +320,7 @@ export const twitterUrlEntityValidator = v.object({
 
 export const prospectContactSourceTypeValidator = v.union(
   v.literal("linkedin_contact_info"),
+  v.literal("contact_lookup"),
   v.literal("profile_bio"),
   v.literal("profile_post"),
   v.literal("website"),
@@ -546,6 +548,7 @@ export const prospectDiscoveryContextValidator = v.object({
   linkedinSurface: v.optional(v.union(v.literal("posts"), v.literal("people"))),
   linkedinHeadline: v.optional(v.string()),
   linkedinProfileUrl: v.optional(v.string()),
+  linkedinProfileLanguage: v.optional(v.string()),
 });
 
 export const twitterViewerStateSourceValidator = v.union(
@@ -1344,6 +1347,7 @@ export const planTierValidator = v.union(
 export const complimentaryPlanGrantValidator = v.object({
   userId: v.id("users"),
   tier: paidPlanTierValidator,
+  prospectsLimit: v.optional(v.number()),
   // Only migrated, previously indefinite grants may omit an expiry.
   expiresAt: v.optional(v.number()),
   createdAt: v.number(),
@@ -1361,6 +1365,7 @@ export const testerPlanSummaryValidator = v.object({
   complimentaryGrant: v.union(
     v.object({
       tier: paidPlanTierValidator,
+      prospectsLimit: v.optional(v.number()),
       expiresAt: v.optional(v.number()),
     }),
     v.null()
@@ -2845,6 +2850,7 @@ export const autoPlanFailureCodeValidator = v.union(
 export const providerNameValidator = v.union(
   v.literal("socialapi"),
   v.literal("linkdapi"),
+  v.literal("treg"),
   v.literal("exa")
 );
 

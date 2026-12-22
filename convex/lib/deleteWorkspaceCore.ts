@@ -200,10 +200,14 @@ async function deleteDocuments<TableName extends TableNames>(
   ctx: MutationCtx,
   rows: Array<Doc<TableName>>
 ): Promise<number> {
+  let deleted = 0;
   for (const row of rows) {
-    await ctx.db.delete(row._id);
+    if (await ctx.db.get(row._id)) {
+      await ctx.db.delete(row._id);
+      deleted += 1;
+    }
   }
-  return rows.length;
+  return deleted;
 }
 
 async function deleteVoiceNoteUploadIntents(

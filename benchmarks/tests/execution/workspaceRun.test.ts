@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type {
-  BenchmarkWorkspace,
-  RunStatus,
+import {
+  hashCriteria,
+  type BenchmarkWorkspace,
+  type RunStatus,
 } from "../../core/execution/convex";
 import { BudgetStop } from "../../core/execution/spend";
 import {
@@ -397,6 +398,115 @@ test("a workspace created by a failed prepare call is recovered, not created twi
   );
   assert.equal(prepares, 1);
   assert.equal(record.workspace.workspaceId, "w7");
+});
+
+test("a pair's second workspace asks the deployment to copy the first one's setup and records both criteria", async () => {
+  const prepared: Record<string, unknown>[] = [];
+  let criteriaReads = 0;
+  const deployment = fakeDeployment(
+    {},
+    {
+      "benchmarkPeopleSearch:prepareWorkspace": (args) => {
+        prepared.push(args);
+        return { workspaceId: "w2", createdAt: 1_000 };
+      },
+      "benchmarkPeopleSearch:setupCriteria": () => {
+        criteriaReads += 1;
+        return {
+          criteria: [
+            {
+              kind: "required",
+              category: "profile_fit",
+              evidence: "profile",
+              weight: 5,
+              terms: [],
+              label: "Synthetic fit",
+              description: "A synthetic profile fit.",
+            },
+          ],
+        };
+      },
+      "benchmarkPeopleSearch:runStatus": scripted([
+        status({
+          workflowId: "wf1",
+          workflowState: "completed",
+          workflowStartedAt: T,
+        }),
+      ]),
+    }
+  );
+  const record = await runWorkspace(
+    deployment.driver,
+    { ...plan, learning: "off", cycles: 1, copySetupFrom: "w1" },
+    hooks().value,
+    options,
+    fakeClock(T)
+  );
+  assert.equal(prepared[0]?.copySetupFrom, "w1");
+  assert.equal(record.copiedSetupFrom, "w1");
+  assert.equal(criteriaReads, 1);
+  assert.match(record.criteriaHash ?? "", /^[0-9a-f]{16}$/);
+
+  // Without a source, no copy is asked for; a hash unreadable on every try
+  // is null.
+  const plain = fakeDeployment(
+    {},
+    {
+      "benchmarkPeopleSearch:prepareWorkspace": (args) => {
+        prepared.push(args);
+        return { workspaceId: "w3", createdAt: 1_000 };
+      },
+      "benchmarkPeopleSearch:setupCriteria": () => {
+        throw new Error("unreadable");
+      },
+      "benchmarkPeopleSearch:runStatus": scripted([
+        status({
+          workflowId: "wf1",
+          workflowState: "completed",
+          workflowStartedAt: T,
+        }),
+      ]),
+    }
+  );
+  const fresh = await runWorkspace(
+    plain.driver,
+    { ...plan, cycles: 1 },
+    hooks().value,
+    options,
+    fakeClock(T)
+  );
+  assert.equal("copySetupFrom" in prepared[1]!, false);
+  assert.equal(fresh.copiedSetupFrom, undefined);
+  assert.equal(fresh.criteriaHash, null);
+
+  // One failed read is retried, so a passing timeout loses nothing.
+  let reads = 0;
+  const flaky = fakeDeployment(
+    {},
+    {
+      "benchmarkPeopleSearch:setupCriteria": () => {
+        reads += 1;
+        if (reads < 3) throw new Error("timeout");
+        return { criteria: [] };
+      },
+      "benchmarkPeopleSearch:runStatus": scripted([
+        status({
+          workflowId: "wf1",
+          workflowState: "completed",
+          workflowStartedAt: T,
+        }),
+      ]),
+    }
+  );
+  const retried = await runWorkspace(
+    flaky.driver,
+    { ...plan, cycles: 1 },
+    hooks().value,
+    options,
+    fakeClock(T)
+  );
+  assert.equal(reads, 3);
+  assert.match(retried.criteriaHash ?? "", /^[0-9a-f]{16}$/);
 });
 
 test("another active workspace stops the run before anything is created", async () => {
@@ -1134,6 +1244,72 @@ test("a held workspace past its match limit leaves the parked work and settles o
   ]);
 });
 
+test("a continuation keeps a criteria hash only while the criteria are unchanged, and never adds one", async () => {
+  // The fake deployment's one fixed setup.
+  const current = hashCriteria([
+    {
+      kind: "required",
+      category: "profile_fit",
+      evidence: "either",
+      weight: 5,
+      terms: ["synthetic"],
+      label: "Synthetic fit",
+      description: "A synthetic profile fit.",
+    },
+  ]);
+  const resumeWith = async (
+    criteriaHash?: string | null,
+    readCriteria?: () => unknown
+  ) => {
+    const deployment = fakeDeployment(
+      {},
+      {
+        ...(readCriteria && {
+          "benchmarkPeopleSearch:setupCriteria": readCriteria,
+        }),
+        "benchmarkPeopleSearch:runStatus": scripted([
+          status({
+            workspaceStatus: "paused",
+            workflowId: "wf1",
+            workflowState: "canceled",
+          }),
+          status({ workflowId: "wf2", workflowState: "inProgress" }),
+        ]),
+      }
+    );
+    const held: WorkspaceRunRecord =
+      criteriaHash === undefined ? heldRecord : { ...heldRecord, criteriaHash };
+    return resumeWorkspace(
+      deployment.driver,
+      held,
+      hooks().value,
+      options,
+      fakeClock(T)
+    );
+  };
+  assert.equal((await resumeWith(current)).criteriaHash, current);
+  // Changed since the first attempt: cleared, and a later continuation
+  // reading the new criteria does not restore it.
+  const changed = await resumeWith("0123456789abcdef");
+  assert.equal(changed.criteriaHash, null);
+  assert.equal((await resumeWith(changed.criteriaHash)).criteriaHash, null);
+  // Made before the hash existed: still without one.
+  assert.equal("criteriaHash" in (await resumeWith()), false);
+  // A read that fails every try is no sign of a change: the hash stays.
+  let reads = 0;
+  const unreadable = await resumeWith(current, () => {
+    reads += 1;
+    throw new Error("timeout");
+  });
+  assert.equal(unreadable.criteriaHash, current);
+  assert.equal(reads, 3);
+  // Criteria gone (the deployment reads no spec): cleared.
+  assert.equal(
+    (await resumeWith(current, () => ({ criteria: null }))).criteriaHash,
+    null
+  );
+});
+
 test("a continuation that sees a new discovery cycle, or reaches the budget, stops at once", async () => {
   const paused = status({
     workspaceStatus: "paused",
@@ -1271,4 +1447,23 @@ test("a stopped cycle is continued, and never while its discovery is running or 
     "benchmarkPeopleSearch:deploymentActivity",
   ]);
   assert.ok(!spent.calls.some((call) => call.args[1] === "set"));
+});
+
+test("the criteria hash covers each criterion's label and description", () => {
+  const criterion = {
+    kind: "required",
+    category: "profile_fit",
+    evidence: "either",
+    weight: 5,
+    terms: ["synthetic"],
+    label: "Synthetic fit",
+    description: "A synthetic profile fit.",
+  };
+  const base = hashCriteria([criterion]);
+  assert.equal(hashCriteria([{ ...criterion }]), base);
+  assert.notEqual(hashCriteria([{ ...criterion, label: "Another fit" }]), base);
+  assert.notEqual(
+    hashCriteria([{ ...criterion, description: "Another profile fit." }]),
+    base
+  );
 });

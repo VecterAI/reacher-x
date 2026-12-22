@@ -28,6 +28,7 @@ export interface LinkedInReplyComposerProps {
   localMentionEntities?: MentionEntitySearchResult[];
   surfaceLabel?: string;
   replyToText?: string;
+  parentPostText?: string;
   replyToAuthorHandle?: string;
   beforeCounterSlot?: React.ReactNode;
   onCancel?: () => void;
@@ -53,6 +54,7 @@ export function LinkedInReplyComposer({
   localMentionEntities,
   surfaceLabel = "linkedin_comment_thread",
   replyToText,
+  parentPostText,
   replyToAuthorHandle,
   beforeCounterSlot,
   onCancel,
@@ -107,6 +109,7 @@ export function LinkedInReplyComposer({
           maxLength: LINKEDIN_COMMENT_TEXT_MAX,
           characterCountMode: "raw",
           replyToText,
+          parentPostText,
           replyToAuthorHandle,
         }}
         entityMentions={{

@@ -10,11 +10,12 @@
  */
 
 import { useSearchParams, useRouter } from "next/navigation";
+import { captureClientErrorMessage } from "@/shared/lib/errors";
 import { useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { useEffect, Suspense, useMemo, useRef, useState } from "react";
 import { Button } from "@/shared/ui/components/Button";
-import { CheckCircleIcon } from "@/shared/ui/components/icons";
+import { CheckCircle2 } from "lucide-react";
 import { useQueryWithStatus } from "@/shared/hooks";
 
 function SuccessContent() {
@@ -83,7 +84,11 @@ function SuccessContent() {
       } catch (error) {
         hasHandledReturnRef.current = false;
         setResumeError(
-          error instanceof Error ? error.message : "Could not resume setup."
+          captureClientErrorMessage(
+            error,
+            "Could not resume setup. Please try again.",
+            "CheckoutSuccessPage"
+          )
         );
       }
     })();
@@ -119,7 +124,7 @@ function SuccessContent() {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center p-8">
       <div className="flex flex-col items-center gap-3">
-        <CheckCircleIcon className="fill-foreground h-5 w-5" />
+        <CheckCircle2 className="text-foreground h-5 w-5" />
 
         <h1 className="text-sm font-medium">
           {planName ? `You\u2019re on ${planName}` : "Payment successful"}

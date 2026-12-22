@@ -1,5 +1,6 @@
 import { notifyWorkspacePlanLimitReached } from "../lib/planLimitNotificationCore";
 import { getLearningTargetingFingerprint } from "../lib/learningTargetingHelpers";
+import { hasLinkedInAuthorIdentity } from "../lib/discoveryQueryPlanningCore";
 // convex/workflows/prospecting.ts
 // Continuous 24/7 prospecting workflow using Convex Workflow component
 //
@@ -60,8 +61,10 @@ import {
   workspaceWorkflowStatusValidator,
 } from "../validators";
 import { logger } from "../../shared/lib/logger";
+import { hasConfiguredLinkedInDataProvider } from "../integrations/linkedin/providerConfig";
 import { getCurrentUTCTimestamp } from "../../shared/lib/utils/time/timeUtils";
 import { isWorkspaceInactive } from "../lib/workspaceSystem";
+import { getProviderForPlatform } from "../lib/backgroundWorkGuards";
 import { getSystemRuntimeConfig } from "../lib/runtimeConfigHelpers";
 import { benchmarkQueryLimitState } from "../lib/benchmarkMatchLimit";
 import {
@@ -93,6 +96,7 @@ import {
   resolveQueryMetadata,
   type QueryMetadataRecord,
 } from "../lib/queryPrioritizationCore";
+import { resolveQualificationChecksPerCycle } from "../lib/qualificationCycleBudget";
 import { getAllowedDiscoveryStages } from "../lib/targetingSpecCore";
 
 type LinkedInQueueItem = {
@@ -544,7 +548,9 @@ export const prospectingWorkflow = workflow.define({
             const socialApiCircuit = await step.runQuery(
               internal.providerReliability
                 .checkProviderCircuitUsabilityInternal,
-              { provider: "socialapi" }
+              { platform: "twitter" },
+              // Same replay rule as the LinkedIn leg below.
+              { unstableArgs: true }
             );
             if (!socialApiCircuit.usable) {
               onboardingIssueRaised = true;
@@ -690,12 +696,15 @@ export const prospectingWorkflow = workflow.define({
             // failure that would stretch the shared discovery cycle (and
             // starve the X leg of turns). A due probe window counts as
             // usable so the circuit still gets probed and can self-heal.
-            const linkdApiCircuit = await step.runQuery(
+            const linkedInCircuit = await step.runQuery(
               internal.providerReliability
                 .checkProviderCircuitUsabilityInternal,
-              { provider: "linkdapi" }
+              { platform: "linkedin" },
+              // Cycles already running recorded this step with a provider
+              // argument and must still replay.
+              { unstableArgs: true }
             );
-            if (!linkdApiCircuit.usable) {
+            if (!linkedInCircuit.usable) {
               onboardingIssueRaised = true;
               searchIssueRaised = true;
               await step.runMutation(
@@ -711,7 +720,7 @@ export const prospectingWorkflow = workflow.define({
                 {
                   workspaceId: String(args.workspaceId),
                   workspaceName: workspace.name,
-                  circuitReason: linkdApiCircuit.reason,
+                  circuitReason: linkedInCircuit.reason,
                 }
               );
               return {
@@ -1100,6 +1109,38 @@ export const updateWorkflowStatus = internalMutation({
         lastMeaningfulActivityAt: args.lastMeaningfulActivityAt,
       }),
     });
+
+    if (args.status === "running") {
+      const checkLimit = resolveQualificationChecksPerCycle();
+      if (checkLimit !== null) {
+        const scanLimit = Math.min(checkLimit * 4, 500);
+        const pendingProspects = await ctx.db
+          .query("prospects")
+          .withIndex("by_workspace_qualification", (q) =>
+            q
+              .eq("workspaceId", args.workspaceId)
+              .eq("qualificationStatus", "pending")
+          )
+          .take(scanLimit);
+        const eligibleProspects = pendingProspects
+          .filter(
+            (prospect) =>
+              !prospect.qualificationWorkflowId &&
+              prospect.status !== "archived"
+          )
+          .slice(0, checkLimit);
+        for (const prospect of eligibleProspects) {
+          await ctx.scheduler.runAfter(
+            0,
+            internal.workflows.qualification.startQualification,
+            {
+              prospectId: prospect._id,
+              workspaceId: args.workspaceId,
+            }
+          );
+        }
+      }
+    }
   },
 });
 
@@ -1532,6 +1573,10 @@ export const searchLinkedInInternal = internalAction({
       args.applyProviderFilters === false
         ? undefined
         : workspace.targetingSpec?.searchFilters;
+    // Explicit location exclusions are hard constraints and stay active even
+    // when soft provider filters are relaxed.
+    const requiredExcludeLocations =
+      workspace.targetingSpec?.searchFilters?.linkedinPeople.excludeLocations;
 
     const [postSettlement, peopleSettlement] = await Promise.allSettled([
       args.postQueries.length > 0
@@ -1548,6 +1593,7 @@ export const searchLinkedInInternal = internalAction({
             queries: args.peopleQueries,
             count: LINKEDIN_PEOPLE_DEFAULT_COUNT,
             location: filters?.linkedinPeople.location,
+            excludeLocations: requiredExcludeLocations,
             profileLanguage: filters?.linkedinPeople.profileLanguage,
             maxQueriesPerBatch: 10,
           })
@@ -1581,6 +1627,7 @@ export const searchLinkedInInternal = internalAction({
         linkedinSurface: "posts" | "people";
         linkedinHeadline?: string;
         linkedinProfileUrl?: string;
+        linkedinProfileLanguage?: string;
       };
     };
 
@@ -1611,6 +1658,9 @@ export const searchLinkedInInternal = internalAction({
         data.author && typeof data.author === "object"
           ? (data.author as Record<string, unknown>)
           : undefined;
+      if (!hasLinkedInAuthorIdentity(author)) {
+        return [];
+      }
 
       return [
         {
@@ -1643,7 +1693,15 @@ export const searchLinkedInInternal = internalAction({
     const peopleProspectsToSave: LinkedInProspectToSave[] = (
       peopleResult?.people ?? []
     ).flatMap((person: LinkedInPerson) => {
-      const data = sanitizeProspectDataForWorkflow(person, "linkedin");
+      const providerKey = person.urn || person.profileID || person.url;
+      const matchedProfileLanguage =
+        peopleResult?.matchedProfileLanguageByPersonUrn?.[providerKey];
+      const data = sanitizeProspectDataForWorkflow(
+        matchedProfileLanguage
+          ? { ...person, profileLanguage: matchedProfileLanguage }
+          : person,
+        "linkedin"
+      );
       const externalId = [data.id, data.urn, data.url, data.linkedinUrl].find(
         (value): value is string =>
           typeof value === "string" && value.length > 0
@@ -1652,7 +1710,6 @@ export const searchLinkedInInternal = internalAction({
         return [];
       }
 
-      const providerKey = person.urn || person.profileID || person.url;
       const matchedQueries = (
         peopleResult?.matchedQueriesByPersonUrn[providerKey] ?? []
       )
@@ -1682,6 +1739,9 @@ export const searchLinkedInInternal = internalAction({
             linkedinSurface: "people" as const,
             linkedinHeadline: headline,
             linkedinProfileUrl: profileUrl,
+            ...(matchedProfileLanguage
+              ? { linkedinProfileLanguage: matchedProfileLanguage }
+              : {}),
           },
         },
       ];
@@ -2247,7 +2307,7 @@ export const getProspectingSchedulingStateInternal = internalQuery({
       pendingEnrichmentRows,
       workspaceStats,
       socialApiCircuit,
-      linkdApiCircuit,
+      linkedInCircuit,
     ] = await Promise.all([
       ctx.db
         .query("prospectSummaries")
@@ -2285,7 +2345,9 @@ export const getProspectingSchedulingStateInternal = internalQuery({
         .first(),
       ctx.db
         .query("providerCircuitStates")
-        .withIndex("by_provider", (q) => q.eq("provider", "linkdapi"))
+        .withIndex("by_provider", (q) =>
+          q.eq("provider", getProviderForPlatform("linkedin"))
+        )
         .first(),
     ]);
 
@@ -2297,7 +2359,7 @@ export const getProspectingSchedulingStateInternal = internalQuery({
         isRealProspectingCandidate(summary) &&
         !(summary.actionableReady ?? summary.readyQualifiedEnriched)
     ).length;
-    const blockedProviderCircuits = [socialApiCircuit, linkdApiCircuit].filter(
+    const blockedProviderCircuits = [socialApiCircuit, linkedInCircuit].filter(
       (state) => state?.status === "open" || state?.status === "half_open"
     );
     const providerRetryAfterAt =
@@ -2686,7 +2748,7 @@ export const getDiscoveryConfigurationInternal = internalQuery({
   handler: async () => ({
     configured: Boolean(
       process.env.SOCIALAPI_API_KEY?.trim() &&
-      process.env.LINKDAPI_API_KEY?.trim()
+      hasConfiguredLinkedInDataProvider()
     ),
   }),
 });

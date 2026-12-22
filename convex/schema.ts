@@ -426,6 +426,8 @@ export default defineSchema({
     prospectingWorkflowId: v.optional(v.string()), // Active workflow ID from Convex Workflow
     prospectingWorkflowStatus: v.optional(workspaceWorkflowStatusValidator),
     prospectingWorkflowStartedAt: v.optional(v.number()),
+    qualificationChecksCycleStartedAt: v.optional(v.number()),
+    qualificationChecksCount: v.optional(v.number()),
     prospectingWorkflowPauseReason: v.optional(
       prospectingWorkflowPauseReasonValidator
     ),
@@ -737,8 +739,15 @@ export default defineSchema({
       v.array(qualificationCriterionResultValidator)
     ),
     qualificationLastFailure: v.optional(qualificationFailureValidator),
+    qualificationCheckCountedCycleAt: v.optional(v.number()),
+    // When the recovery cron last looked at this prospect and left it alone.
+    // Checked prospects queue behind unchecked ones.
+    qualificationRecoveryCheckedAt: v.optional(v.number()),
     qualificationProfileData: v.optional(v.any()),
     qualificationEvidenceFetchedAt: v.optional(v.number()),
+    // When enrichment performed a live LinkedIn recent-posts read (separate from
+    // qualification's fetch) so outreach can reuse fresh evidence without extra calls.
+    enrichmentEvidenceFetchedAt: v.optional(v.number()),
     // When the prospect was qualified
     qualifiedAt: v.optional(v.number()),
     // When the prospect most recently entered the disqualified state
@@ -784,6 +793,7 @@ export default defineSchema({
     emailSource: v.optional(prospectContactSourceValidator),
     phone: v.optional(v.string()),
     phoneSource: v.optional(prospectContactSourceValidator),
+    contactInfoFetchedAt: v.optional(v.number()),
     location: v.optional(v.string()),
 
     // Pipeline stage tracking
@@ -888,10 +898,12 @@ export default defineSchema({
     .index("by_external_id", ["workspaceId", "platform", "externalId"])
     .index("by_setup_session", ["setupSessionId"])
     .index("by_setup_session_revision", ["setupSessionId", "setupRevision"])
-    .index("by_qualification_status_and_origin_and_status_and_updated_at", [
+    // Short name: listing every field would pass Convex's 64-character limit.
+    .index("by_qualification_recovery_queue", [
       "qualificationStatus",
       "origin",
       "status",
+      "qualificationRecoveryCheckedAt",
       "updatedAt",
     ])
     .index("by_workspace_qualification", ["workspaceId", "qualificationStatus"])
@@ -1018,6 +1030,7 @@ export default defineSchema({
     subscriptionTier: v.optional(planTierValidator),
     // Limits based on tier
     prospectsLimit: v.number(), // -1 for unlimited
+    customProspectsLimit: v.optional(v.number()),
     workspacesLimit: v.number(),
     // Usage tracking
     currentProspectsCount: v.number(),

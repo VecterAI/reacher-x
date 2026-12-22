@@ -160,6 +160,14 @@ export function normalizeWorkspaceTargetingSpec(
         location:
           normalizeOptionalText(spec.searchFilters?.linkedinPeople.location) ??
           requiredLocation,
+        ...(spec.searchFilters?.linkedinPeople.excludeLocations?.length
+          ? {
+              excludeLocations: uniqueText(
+                spec.searchFilters.linkedinPeople.excludeLocations,
+                MAX_SEARCH_HINTS_PER_GROUP
+              ),
+            }
+          : {}),
         profileLanguage: normalizeOptionalText(
           spec.searchFilters?.linkedinPeople.profileLanguage
         ),

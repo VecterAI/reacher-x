@@ -6,8 +6,8 @@
 
 import { getConfiguredModel } from "./modelConfigHelpers";
 
-const JEV_DECISIONS_ENDPOINT = "https://openrouter.ai/api/alpha/decisions";
-const DEFAULT_JEV_MODEL = "typesafe/jev-1.13";
+const JEV_DECISIONS_ENDPOINT = "https://openrouter.ai/api/v1/decisions";
+const DEFAULT_JEV_MODEL = "typesafe/jev-1.16";
 const JEV_REQUEST_TIMEOUT_MS = 15_000;
 const JEV_RETRY_ATTEMPTS = 3;
 const JEV_RETRY_BACKOFF_BASE_MS = 300;

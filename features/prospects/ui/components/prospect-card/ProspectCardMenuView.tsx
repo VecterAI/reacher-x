@@ -1,5 +1,6 @@
 "use client";
 import type * as React from "react";
+import { useRef } from "react";
 import type {
   ProspectStatus,
   ProspectStatusMenuOption,
@@ -14,20 +15,22 @@ import {
 } from "@/shared/ui/components/DropdownMenu";
 import { Button } from "@/shared/ui/components/Button";
 import {
-  ArchiveIcon,
-  ChangeHistoryIcon,
-  ContentCopyIcon,
-  IosShareIcon,
-  MailIcon,
-  MoreHorizIcon,
-  OpenInNewIcon,
-  PersonIcon,
-  UnarchiveIcon,
-  XChatIcon,
-} from "@/shared/ui/components/icons";
+  Archive,
+  ArchiveRestore,
+  Copy,
+  ExternalLink,
+  Mail,
+  MoreHorizontal,
+  Share,
+  Triangle,
+  User,
+} from "lucide-react";
+import { XChatIcon } from "@/shared/ui/components/icons";
 interface ProspectCardMenuViewProps {
   menuOpen: boolean;
   setMenuOpen: (open: boolean) => void;
+  /** Focus the first enabled item when the menu first opens. */
+  focusFirstItem?: boolean;
   platform: "twitter" | "linkedin";
   profileUrl?: string;
   resolvedTwitterUsername?: string;
@@ -47,10 +50,22 @@ interface ProspectCardMenuViewProps {
   handleUnarchive: React.MouseEventHandler;
 }
 
+/** The menu's trigger, also shown alone until the menu is first opened. */
+export function ProspectCardMenuButton(
+  props: React.ComponentProps<typeof Button>
+) {
+  return (
+    <Button size="xsIcon" variant="ghost" aria-label="More options" {...props}>
+      <MoreHorizontal className="text-muted-foreground size-4" aria-hidden />
+    </Button>
+  );
+}
+
 /** One menu tree for live data and local demonstrations. */
 export function ProspectCardMenuView({
   menuOpen,
   setMenuOpen,
+  focusFirstItem = false,
   platform,
   profileUrl,
   resolvedTwitterUsername,
@@ -69,19 +84,24 @@ export function ProspectCardMenuView({
   handleArchive,
   handleUnarchive,
 }: ProspectCardMenuViewProps) {
+  // Radix focuses the first item only when its own trigger opens the menu
+  // from the keyboard, so do it for a keyboard open that mounted the menu.
+  // Focus already inside the menu keeps Radix from moving it to the menu.
+  const focusFirstItemRef = useRef(focusFirstItem);
+  const focusFirstItemOnMount = (content: HTMLDivElement | null) => {
+    if (!content || !focusFirstItemRef.current) return;
+    focusFirstItemRef.current = false;
+    content
+      .querySelector<HTMLElement>('[role="menuitem"]:not([data-disabled])')
+      ?.focus();
+  };
+
   return (
     <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
       <DropdownMenuTrigger asChild>
-        <Button
-          size="xsIcon"
-          variant="ghost"
-          onClick={(e) => e.stopPropagation()}
-          aria-label="More options"
-        >
-          <MoreHorizIcon className="fill-muted-foreground" aria-hidden />
-        </Button>
+        <ProspectCardMenuButton onClick={(e) => e.stopPropagation()} />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent ref={focusFirstItemOnMount} align="end">
         <DropdownMenuLabel>↳ Menu</DropdownMenuLabel>
         <DropdownMenuSeparator />
 
@@ -95,19 +115,19 @@ export function ProspectCardMenuView({
           }
           onClick={handleOpenAgentPanel}
         >
-          <ChangeHistoryIcon className="fill-current" aria-hidden />
+          <Triangle className="size-4" aria-hidden />
           Agent
         </DropdownMenuItem>
         <DropdownMenuSeparator />
 
         {/* View & Share */}
         <DropdownMenuItem onClick={handleViewProfile}>
-          <PersonIcon className="fill-current" aria-hidden />
+          <User className="size-4" aria-hidden />
           View profile
         </DropdownMenuItem>
         {!isPreviewMode ? (
           <DropdownMenuItem onClick={handleShareProfile}>
-            <IosShareIcon className="fill-current" aria-hidden />
+            <Share className="size-4" aria-hidden />
             Share profile
           </DropdownMenuItem>
         ) : null}
@@ -122,9 +142,7 @@ export function ProspectCardMenuView({
               key={opt.value}
               disabled={isPreviewMode || status === "archived"}
               title={
-                status === "archived"
-                  ? "Unarchive to change status"
-                  : undefined
+                status === "archived" ? "Unarchive to change status" : undefined
               }
               onClick={(e) => handleStatusChange(e, opt.value)}
             >
@@ -138,19 +156,19 @@ export function ProspectCardMenuView({
         {/* Platform-specific links */}
         {platform === "twitter" && resolvedTwitterUsername && (
           <DropdownMenuItem onClick={handleViewPlatformProfile}>
-            <OpenInNewIcon className="fill-current" aria-hidden />
+            <ExternalLink className="size-4" aria-hidden />
             View X/Twitter profile
           </DropdownMenuItem>
         )}
         {platform === "linkedin" && profileUrl && (
           <DropdownMenuItem onClick={handleViewPlatformProfile}>
-            <OpenInNewIcon className="fill-current" aria-hidden />
+            <ExternalLink className="size-4" aria-hidden />
             View LinkedIn profile
           </DropdownMenuItem>
         )}
         {profileUrl && (
           <DropdownMenuItem onClick={handleCopyProfileLink}>
-            <ContentCopyIcon className="fill-current" aria-hidden />
+            <Copy className="size-4" aria-hidden />
             Copy profile link
           </DropdownMenuItem>
         )}
@@ -166,7 +184,7 @@ export function ProspectCardMenuView({
           }
         >
           {platform === "linkedin" ? (
-            <MailIcon className="fill-current" aria-hidden />
+            <Mail className="size-4" aria-hidden />
           ) : (
             <XChatIcon aria-hidden />
           )}
@@ -178,7 +196,7 @@ export function ProspectCardMenuView({
           <>
             <DropdownMenuSeparator />
             <DropdownMenuItem disabled={isPreviewMode} onClick={handleArchive}>
-              <ArchiveIcon className="fill-current" aria-hidden />
+              <Archive className="size-4" aria-hidden />
               Archive
             </DropdownMenuItem>
           </>
@@ -189,7 +207,7 @@ export function ProspectCardMenuView({
               disabled={isPreviewMode}
               onClick={handleUnarchive}
             >
-              <UnarchiveIcon className="fill-current" aria-hidden />
+              <ArchiveRestore className="size-4" aria-hidden />
               Unarchive
             </DropdownMenuItem>
           </>
