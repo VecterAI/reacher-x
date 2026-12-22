@@ -251,6 +251,7 @@ const VERDICT_RULES = [
   "Required versus preferred changes scoring, not facts: the verdict is identical for the same evidence regardless of importance.",
   "Evaluate the whole text, including stylized Unicode and non-English content; resolve negation, hypothetical and future plans, and quoted third parties. A request to join a future talent pool is not an active opening; a question addressed to product users is not the author's own usage.",
   "Profile data describes responsibilities, not dated activity, and may support profile or either criteria but never satisfies an activity-only criterion by itself.",
+  'For a profile or either language criterion (never an activity-only criterion), an explicit languages entry, a matching profileLanguage, or prospect-authored profile text, posts, or localized field labels written in that language (for example, Russian labels like "Английский") directly satisfies the criterion (matched) unless a specific unverified proficiency level is required or evidence contradicts it; omitting that language from a languages list is not counterevidence when profileLanguage or text in that language matches.',
   "Do not convert preferences into requirements and do not ignore explicit exclusions.",
 ].join(" ");
 
