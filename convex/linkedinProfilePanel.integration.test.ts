@@ -89,6 +89,7 @@ describe("LinkedIn profile panel", () => {
       connectionCount: 80,
     });
     expect(asked).toEqual([
+      "treg.linkedin.user.profile",
       "fetchinio.linkedin.user.profile",
       "harvestapi.linkedin.user.profile",
     ]);
