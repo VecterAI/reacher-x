@@ -1,5 +1,6 @@
 import { notifyWorkspacePlanLimitReached } from "../lib/planLimitNotificationCore";
 import { getLearningTargetingFingerprint } from "../lib/learningTargetingHelpers";
+import { hasLinkedInAuthorIdentity } from "../lib/discoveryQueryPlanningCore";
 // convex/workflows/prospecting.ts
 // Continuous 24/7 prospecting workflow using Convex Workflow component
 //
@@ -1657,6 +1658,9 @@ export const searchLinkedInInternal = internalAction({
         data.author && typeof data.author === "object"
           ? (data.author as Record<string, unknown>)
           : undefined;
+      if (!hasLinkedInAuthorIdentity(author)) {
+        return [];
+      }
 
       return [
         {
