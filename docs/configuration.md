@@ -8,7 +8,7 @@ The values below are code defaults, not a snapshot of any hosted deployment. Exp
 
 ## Runtime Requirements
 
-Use Node.js 22+ and pnpm 11.x for development, as described in the [README](../README.md#getting-started). The repository pins its pnpm version in `package.json`.
+Use Node.js 22+ and pnpm 11.x for development, as described in the [README](../README.md#contribute-in-minutes). The repository pins its pnpm version in `package.json`.
 
 [`convex.json`](../convex.json) selects Node.js 22 for hosted Convex actions that use the Node runtime. It does not change the default Convex runtime used by queries and mutations or select the Node version for Next.js. The setting takes effect when the backend is deployed; old Node workers can remain active briefly during rollout. Self-hosted Convex does not honor this setting; its backend distribution determines the Node runtime. See the official [Convex runtime documentation](https://docs.convex.dev/functions/runtimes#nodejs-version-configuration).
 

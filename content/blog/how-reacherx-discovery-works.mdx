@@ -3,7 +3,7 @@ title: "How ReacherX discovers people"
 description: "How an audience description becomes searches on X/Twitter and LinkedIn, and how the system learns which searches to run again."
 category: engineering
 date: "2026-07-08"
-updated: "2026-11-13"
+updated: "2026-12-22"
 related: ["how-reacherx-qualification-works", "how-reacherx-memory-works"]
 tags: ["engineering", "discovery", "contributors"]
 ---
@@ -23,10 +23,12 @@ The cycle then generates keywords and turns them into platform-specific queries.
 One detail worth knowing lives in [convex/lib/discoveryQueryPlanningCore.ts](https://github.com/VecterAI/reacher-x/blob/main/convex/lib/discoveryQueryPlanningCore.ts). The function `resolvePeopleQueryStage` decides when a people query should broaden:
 
 ```ts
-return hasRequiredWorkflow && isRoleOnly ? "broad" : stage;
+return hasRequiredWorkflow && isRoleOnly && !hasStrictPeopleTargeting(spec)
+  ? "broad"
+  : stage;
 ```
 
-Here is what that line means. If the audience requires evidence of an activity, and the query only mentions a job title, the query is broad. A title match can establish a role, but it cannot establish the activity the workspace asked for. Broadening stops discovery from quietly treating a title match as proof of intent.
+Here is what that line means. If the audience requires evidence of an activity, the query only mentions a job title, and the workspace does not have strict people-search targeting (such as a required profile-fit criterion or LinkedIn people location/language filters), the query broadens. A title match alone can establish a role, not the activity the workspace asked for, unless strict people-search targeting is already narrowing the pool.
 
 ## Search the platforms and preserve the reason
 

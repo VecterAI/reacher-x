@@ -147,7 +147,7 @@ The full architecture walkthrough with the pipeline details lives in [docs/archi
     ┌──────────────┼───────────────────────────────┐
     │              │                               │
   OpenRouter     X/Twitter                     LinkedIn
-  (AI models)    X API + SocialAPI             Renidly (reads)
+  (AI models)    X API + SocialAPI             treg.to (reads; Renidly fallback)
                  (search, DMs, monitors)       Unipile (messaging)
     │
   Polar (billing)   Resend (email)   Exa, Bishopi, GitHub (optional)
