@@ -2,6 +2,8 @@ import { describe, expect, test } from "vitest";
 import {
   OUTREACH_WRITE_STEP_RETRY_OPTIONS,
   UNCERTAIN_OUTREACH_WRITE_MESSAGE,
+  clearUncertainOutreachWriteOutcome,
+  hasUncertainOutreachWriteOutcome,
   resolveOutreachWriteFailure,
 } from "./outreachWriteRetryCore";
 
@@ -51,5 +53,54 @@ describe("outreach write retry safety", () => {
   test("keeps failures that happened before dispatch unchanged", () => {
     const input = failure("transient_network", true);
     expect(resolveOutreachWriteFailure(input, false)).toBe(input);
+  });
+
+  test("detects unconfirmed write outcomes from stored task results", () => {
+    expect(
+      hasUncertainOutreachWriteOutcome({
+        error: {
+          classification: "transient_network",
+          details: { uncertainOutcome: true, original: "timeout" },
+        },
+        platform: "twitter",
+      })
+    ).toBe(true);
+
+    expect(
+      hasUncertainOutreachWriteOutcome({
+        error: {
+          classification: "rate_limited",
+          details: { uncertainOutcome: false, original: "429" },
+        },
+      })
+    ).toBe(false);
+    expect(hasUncertainOutreachWriteOutcome({ error: {} })).toBe(false);
+    expect(hasUncertainOutreachWriteOutcome(undefined)).toBe(false);
+    expect(hasUncertainOutreachWriteOutcome("not-an-object")).toBe(false);
+  });
+
+  test("clears uncertainOutcome while preserving original details", () => {
+    const original = {
+      error: {
+        classification: "transient_network",
+        message: UNCERTAIN_OUTREACH_WRITE_MESSAGE,
+        retryable: false,
+        details: { uncertainOutcome: true, original: "timeout" },
+      },
+      platform: "linkedin",
+    };
+
+    expect(clearUncertainOutreachWriteOutcome(original)).toEqual({
+      error: {
+        classification: "transient_network",
+        message: UNCERTAIN_OUTREACH_WRITE_MESSAGE,
+        retryable: false,
+        details: { uncertainOutcome: false, original: "timeout" },
+      },
+      platform: "linkedin",
+    });
+
+    const unchanged = { error: { classification: "rate_limited" } };
+    expect(clearUncertainOutreachWriteOutcome(unchanged)).toBe(unchanged);
   });
 });

@@ -10,7 +10,11 @@ import { internal } from "../_generated/api";
 import { internalAction, internalMutation } from "../lib/functionBuilders";
 import { Doc } from "../_generated/dataModel";
 import { getProspectDisplayFields } from "../lib/notificationHelpers";
-import { OUTREACH_WRITE_STEP_RETRY_OPTIONS } from "../lib/outreachWriteRetryCore";
+import {
+  OUTREACH_WRITE_STEP_RETRY_OPTIONS,
+  UNCERTAIN_OUTREACH_WRITE_MESSAGE,
+  hasUncertainOutreachWriteOutcome,
+} from "../lib/outreachWriteRetryCore";
 import { logger } from "../../shared/lib/logger";
 
 // ============================================================================
@@ -195,6 +199,23 @@ export const outreachPlanWorkflow = workflowManager.define({
             candidate.status === "waiting_response"
         ).length;
         break;
+      }
+
+      // Defense in depth: never re-run a failed write whose outcome is unconfirmed.
+      if (
+        task.status === "failed" &&
+        hasUncertainOutreachWriteOutcome(task.resultData)
+      ) {
+        await step.runMutation(internal.outreach.updatePlanStatus, {
+          planId: args.planId,
+          status: "paused",
+          expectedExecutionGeneration: args.executionGeneration,
+        });
+        return {
+          success: false,
+          status: "paused",
+          error: UNCERTAIN_OUTREACH_WRITE_MESSAGE,
+        };
       }
 
       nextTaskOrder = task.order + 1;

@@ -1,3 +1,5 @@
+import { getNestedRecord, isRecord } from "./typeGuards";
+
 export type OutreachWriteTaskType = "comment" | "react" | "dm";
 
 /**
@@ -49,5 +51,43 @@ export function resolveOutreachWriteFailure<
     message: UNCERTAIN_OUTREACH_WRITE_MESSAGE,
     retryable: false,
     details: { uncertainOutcome: true, original: failure.message },
+  };
+}
+
+/**
+ * Returns true when a stored task result marks the provider write outcome as
+ * unconfirmed (`resultData.error.details.uncertainOutcome === true`).
+ */
+export function hasUncertainOutreachWriteOutcome(resultData: unknown): boolean {
+  const error = getNestedRecord(resultData, "error");
+  const details = getNestedRecord(error, "details");
+  return details?.uncertainOutcome === true;
+}
+
+/**
+ * Returns a copy of `resultData` with `error.details.uncertainOutcome` cleared
+ * to `false` while preserving `original` and other fields. Returns `resultData`
+ * unchanged when the flag is not set.
+ */
+export function clearUncertainOutreachWriteOutcome(
+  resultData: unknown
+): unknown {
+  if (!hasUncertainOutreachWriteOutcome(resultData) || !isRecord(resultData)) {
+    return resultData;
+  }
+  const error = getNestedRecord(resultData, "error");
+  const details = getNestedRecord(error, "details");
+  if (!error || !details) {
+    return resultData;
+  }
+  return {
+    ...resultData,
+    error: {
+      ...error,
+      details: {
+        ...details,
+        uncertainOutcome: false,
+      },
+    },
   };
 }

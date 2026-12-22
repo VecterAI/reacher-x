@@ -120,6 +120,11 @@ import {
   hasRequiredPostedOutreachArtifact,
 } from "./lib/outreachResultCore";
 import {
+  UNCERTAIN_OUTREACH_WRITE_MESSAGE,
+  clearUncertainOutreachWriteOutcome,
+  hasUncertainOutreachWriteOutcome,
+} from "./lib/outreachWriteRetryCore";
+import {
   assertOutreachMediaCapability,
   getMediaCapabilityErrorMessage,
   resolveOwnedOutreachMedia,
@@ -1832,8 +1837,11 @@ export const approvePlan = mutation({
  * Resets status to approved and starts a new workflow run.
  */
 export const resumePlan = mutation({
-  args: { planId: v.id("outreachPlans") },
-  handler: async (ctx, { planId }) => {
+  args: {
+    planId: v.id("outreachPlans"),
+    confirmUncertainOutcome: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { planId, confirmUncertainOutcome }) => {
     const user = await requireViewerUser(ctx);
     const plan = await requireOwnedPlan(ctx, planId, {
       user,
@@ -1866,12 +1874,31 @@ export const resumePlan = mutation({
       );
     }
 
+    const failedTasks = await ctx.db
+      .query("outreachTasks")
+      .withIndex("by_plan_status", (q) =>
+        q.eq("planId", planId).eq("status", "failed")
+      )
+      .collect();
+    const uncertainFailedTasks = failedTasks.filter((task) =>
+      hasUncertainOutreachWriteOutcome(task.resultData)
+    );
+    if (uncertainFailedTasks.length > 0 && !confirmUncertainOutcome) {
+      throwAppError("CONFLICT", UNCERTAIN_OUTREACH_WRITE_MESSAGE);
+    }
+
     await requirePlanAccounts(ctx, plan);
     const prospectResume = await ctx.db.get(plan.prospectId);
     if (!prospectResume) {
       throw new Error("Profile not found");
     }
     requireProspectEligibleForOutreach(prospectResume);
+
+    for (const task of uncertainFailedTasks) {
+      await ctx.db.patch(task._id, {
+        resultData: clearUncertainOutreachWriteOutcome(task.resultData),
+      });
+    }
 
     await ctx.db.patch(planId, {
       status: "approved",
