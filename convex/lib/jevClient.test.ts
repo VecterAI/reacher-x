@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { callJevDecisions, getJevModel, JevClientError } from "./jevClient";
 
 const previousApiKey = process.env.OPENROUTER_API_KEY;
+const previousJevModel = process.env.AI_JEV_MODEL;
 
 const validPayload = {
   id: "resp-1",
@@ -28,6 +29,11 @@ afterEach(() => {
     delete process.env.OPENROUTER_API_KEY;
   } else {
     process.env.OPENROUTER_API_KEY = previousApiKey;
+  }
+  if (previousJevModel === undefined) {
+    delete process.env.AI_JEV_MODEL;
+  } else {
+    process.env.AI_JEV_MODEL = previousJevModel;
   }
 });
 
@@ -78,6 +84,7 @@ describe("callJevDecisions transport retries", () => {
 
   test("calls OpenRouter v1 decisions endpoint with typesafe/jev-1.16 by default", async () => {
     process.env.OPENROUTER_API_KEY = "test-key";
+    delete process.env.AI_JEV_MODEL;
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse(validPayload));
     vi.stubGlobal("fetch", fetchMock);
 

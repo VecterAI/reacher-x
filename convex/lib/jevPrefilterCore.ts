@@ -12,7 +12,7 @@ export const JEV_PREFILTER_HARD_FAIL_CONFIDENCE = 0.9;
 export const JEV_PREFILTER_BOT_CONFIDENCE = 0.9;
 
 const TENURE_OR_EXPERIENCE_PATTERN =
-  /(?:\b(?:\d+\+?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)[\s-]+years?\b|\btenure\b|\byears?\s+of\s+experience\b|\bseniority\s+duration\b|\bwork\s+history\s+length\b)/i;
+  /(?:\b(?:\d+\+?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty)(?:[\s-]+(?:one|two|three|four|five|six|seven|eight|nine))?(?:[\s-]+(?:or\s+more|plus))?[\s-]+years?\b|\btenure\b|\byears?\s+of\s+experience\b|\bseniority\s+duration\b|\bwork\s+history\s+length\b)/i;
 
 /**
  * Skip pre-filter kills on tenure/years-of-experience criteria until role-date

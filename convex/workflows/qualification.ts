@@ -512,7 +512,14 @@ export const qualificationWorkflow = workflow.define({
         const isLikelyBot = (prefilterResult.reasons ?? []).some(
           (reason) => reason.kind === "likely_bot"
         );
-        const reasoning = `Filtered out early because this profile clearly did not meet the requirements or matched an exclusion (${reasonCodes.join(", ")}).`;
+        const hasCriterionReason = (prefilterResult.reasons ?? []).some(
+          (reason) =>
+            reason.kind === "exclusion_match" || reason.kind === "required_miss"
+        );
+        const reasoning =
+          isLikelyBot && !hasCriterionReason
+            ? `Filtered out early because this account showed strong signs of being automated or a bot (${reasonCodes.join(", ")}).`
+            : `Filtered out early because this profile clearly did not meet the requirements or matched an exclusion (${reasonCodes.join(", ")}).`;
 
         const prefilterUpdate = await step.runMutation(
           internal.prospects.updateProspectQualification,

@@ -229,6 +229,26 @@ describe("evaluateJevHardFailSignals", () => {
           weight: 5,
           terms: ["b2b"],
         },
+        {
+          id: "thirteen_year_min",
+          label: "Experience",
+          description: "Minimum of thirteen years building backend systems.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["thirteen years"],
+        },
+        {
+          id: "five_or_more_years",
+          label: "Experience",
+          description: "Five or more years building backend systems.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["five or more years"],
+        },
       ],
     };
     expect(isTenureOrExperienceCriterion(experienceSpec.criteria[0])).toBe(
@@ -239,6 +259,12 @@ describe("evaluateJevHardFailSignals", () => {
     );
     expect(isTenureOrExperienceCriterion(experienceSpec.criteria[3])).toBe(
       false
+    );
+    expect(isTenureOrExperienceCriterion(experienceSpec.criteria[4])).toBe(
+      true
+    );
+    expect(isTenureOrExperienceCriterion(experienceSpec.criteria[5])).toBe(
+      true
     );
     expect(
       isJevPrefilterCriterionEligible(experienceSpec.criteria[0], true)
@@ -268,6 +294,20 @@ describe("evaluateJevHardFailSignals", () => {
 
   test("detects substantive profile data for profile-only pre-filtering", () => {
     expect(hasSubstantiveProfileData({ id: "123", name: "Alice" })).toBe(false);
+    expect(
+      hasSubstantiveProfileData({
+        id: "123",
+        positions: [{}],
+        languages: ["   "],
+        education: [{ school: "  " }],
+      })
+    ).toBe(false);
+    expect(
+      hasSubstantiveProfileData({
+        id: "123",
+        positions: [{ title: "PM" }],
+      })
+    ).toBe(true);
     expect(
       hasSubstantiveProfileData({
         id: "123",

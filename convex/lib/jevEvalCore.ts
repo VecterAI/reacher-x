@@ -87,6 +87,15 @@ const SUBSTANTIVE_PROFILE_TEXT_KEYS = [
   "company",
 ] as const;
 
+function hasSubstantiveEntry(value: unknown): boolean {
+  if (typeof value === "string") return value.trim().length > 0;
+  if (Array.isArray(value)) return value.some(hasSubstantiveEntry);
+  if (value && typeof value === "object") {
+    return Object.values(value).some(hasSubstantiveEntry);
+  }
+  return false;
+}
+
 /**
  * Returns true when profileData carries non-empty descriptive text usable for
  * profile-only Jev pre-filtering when no post evidence exists yet.
@@ -117,7 +126,7 @@ export function hasSubstantiveProfileData(
     "education",
   ]) {
     const value = profileData[arrayKey];
-    if (Array.isArray(value) && value.length > 0) {
+    if (Array.isArray(value) && value.some(hasSubstantiveEntry)) {
       return true;
     }
   }
