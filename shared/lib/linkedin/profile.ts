@@ -91,3 +91,103 @@ export interface LinkedInProfileData {
   recentPosts: UnifiedPost[];
   recentPostsCursor?: string | null;
 }
+
+export type LinkedInProfileSupplementalData = Partial<
+  Pick<
+    LinkedInProfileData,
+    | "backgroundImageUrl"
+    | "connectionCount"
+    | "connectionStatus"
+    | "contact"
+    | "currentCompany"
+    | "featuredPosts"
+    | "followerCount"
+    | "isCreator"
+    | "isPremium"
+    | "relationshipStatusKnown"
+  >
+>;
+
+function mergeLinkedInContact(
+  base: LinkedInProfileData["contact"],
+  supplemental: LinkedInProfileSupplementalData["contact"]
+): LinkedInProfileData["contact"] {
+  if (!supplemental) {
+    return base;
+  }
+  if (!base) {
+    return supplemental;
+  }
+
+  const supplementalEmail =
+    typeof supplemental.emailAddress === "string" &&
+    supplemental.emailAddress.trim().length > 0
+      ? supplemental.emailAddress
+      : undefined;
+
+  return {
+    emailAddress:
+      supplementalEmail ?? base.emailAddress ?? supplemental.emailAddress,
+    websites:
+      (supplemental.websites?.length ?? 0) > 0
+        ? supplemental.websites
+        : base.websites,
+  };
+}
+
+/**
+ * Merge supplemental LinkedIn profile fields onto a base profile without
+ * letting undefined supplemental values overwrite populated base fields.
+ */
+export function mergeLinkedInProfileSupplemental(
+  baseProfile: LinkedInProfileData,
+  supplemental: LinkedInProfileSupplementalData | null | undefined
+): LinkedInProfileData {
+  if (!supplemental) {
+    return baseProfile;
+  }
+
+  const definedSupplemental: LinkedInProfileSupplementalData = {
+    ...(supplemental.backgroundImageUrl !== undefined
+      ? { backgroundImageUrl: supplemental.backgroundImageUrl }
+      : {}),
+    ...(supplemental.connectionCount !== undefined
+      ? { connectionCount: supplemental.connectionCount }
+      : {}),
+    ...(supplemental.connectionStatus !== undefined
+      ? { connectionStatus: supplemental.connectionStatus }
+      : {}),
+    ...(supplemental.currentCompany !== undefined
+      ? { currentCompany: supplemental.currentCompany }
+      : {}),
+    ...(supplemental.featuredPosts !== undefined
+      ? { featuredPosts: supplemental.featuredPosts }
+      : {}),
+    ...(supplemental.followerCount !== undefined
+      ? { followerCount: supplemental.followerCount }
+      : {}),
+    ...(supplemental.isCreator !== undefined
+      ? { isCreator: supplemental.isCreator }
+      : {}),
+    ...(supplemental.isPremium !== undefined
+      ? { isPremium: supplemental.isPremium }
+      : {}),
+    ...(supplemental.relationshipStatusKnown !== undefined
+      ? { relationshipStatusKnown: supplemental.relationshipStatusKnown }
+      : {}),
+  };
+
+  const contact = mergeLinkedInContact(
+    baseProfile.contact,
+    supplemental.contact
+  );
+
+  return {
+    ...baseProfile,
+    ...definedSupplemental,
+    ...(contact !== undefined ? { contact } : {}),
+    positions: baseProfile.positions,
+    recentPosts: baseProfile.recentPosts,
+    recentPostsCursor: baseProfile.recentPostsCursor,
+  };
+}

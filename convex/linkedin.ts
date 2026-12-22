@@ -72,7 +72,10 @@ import type {
   LinkedInPostComment,
   LinkedInPostThreadContext,
 } from "../shared/lib/linkedin/comments";
-import type { LinkedInProfileData } from "../shared/lib/linkedin/profile";
+import type {
+  LinkedInProfileData,
+  LinkedInProfileSupplementalData,
+} from "../shared/lib/linkedin/profile";
 import { LINKEDIN_PROFILE_POSTS_UNAVAILABLE_MESSAGE } from "../shared/lib/linkedin/profilePosts";
 import {
   normalizeLinkedInReadUrn,
@@ -125,10 +128,7 @@ import type { LinkedInProfilePost } from "./integrations/linkedin/getProfilePost
 import { requestLinkdApiData } from "./integrations/linkedin/linkdapiClient";
 import { extractAvatarUrl } from "./lib/prospectIdentityCore";
 import { isTregLinkedInProvider } from "./integrations/linkedin/providerConfig";
-import {
-  fetchTregLinkedInCompanyPosts,
-  fetchTregLinkedInProfile,
-} from "./integrations/linkedin/tregOperations";
+import { fetchTregLinkedInCompanyPosts } from "./integrations/linkedin/tregOperations";
 import { resolveLinkedInProspectProfileIdentifiers } from "./integrations/linkedin/profileIdentity";
 import {
   buildTelHref,
@@ -1242,22 +1242,6 @@ type LinkdApiFeaturedPost = {
   title?: string;
   text?: string;
 };
-
-type LinkedInProfileSupplementalData = Partial<
-  Pick<
-    LinkedInProfileData,
-    | "backgroundImageUrl"
-    | "connectionCount"
-    | "connectionStatus"
-    | "contact"
-    | "currentCompany"
-    | "featuredPosts"
-    | "followerCount"
-    | "isCreator"
-    | "isPremium"
-    | "relationshipStatusKnown"
-  >
->;
 
 function normalizeEducationEntry(
   entry: unknown
@@ -3853,22 +3837,12 @@ export const getLinkedInProfileSupplemental = action({
     });
 
     const useTreg = isTregLinkedInProvider();
-    const tregProfilePromise =
-      useTreg && (args.username || args.profileUrn)
-        ? fetchTregLinkedInProfile(ctx, {
-            username: args.username,
-            urn: args.profileUrn,
-            includeContactInfo: false,
-          }).catch(() => null)
-        : Promise.resolve(null);
-
     const hasCachedContactInfo =
       prospect.contactInfoFetchedAt !== undefined ||
       Boolean(prospect.email && prospect.phone);
 
     const [
       companyResult,
-      tregProfileResult,
       contactInfoResult,
       overviewResult,
       featuredPostsResult,
@@ -3882,7 +3856,6 @@ export const getLinkedInProfileSupplemental = action({
             })
             .catch(() => null)
         : Promise.resolve(null),
-      tregProfilePromise,
       !useTreg && !hasCachedContactInfo && args.username
         ? requestLinkdApi<LinkedInContactInfo>(
             ctx,
@@ -3921,7 +3894,6 @@ export const getLinkedInProfileSupplemental = action({
 
     const resolvedContactInfo =
       contactInfoResult ??
-      tregProfileResult?.contactInfo ??
       (prospect.email || prospect.phone
         ? {
             emailAddress: prospect.email ?? null,
@@ -3979,18 +3951,6 @@ export const getLinkedInProfileSupplemental = action({
         })
         .catch(() => null);
     }
-    const resolvedOverview: LinkdApiProfileOverview | null =
-      overviewResult ??
-      (tregProfileResult
-        ? {
-            backgroundImageURL:
-              tregProfileResult.supplemental.backgroundImageUrl,
-            connectionsCount: tregProfileResult.supplemental.connectionsCount,
-            followerCount: tregProfileResult.supplemental.followerCount,
-            creator: tregProfileResult.profile.isCreator,
-            premium: tregProfileResult.profile.isPremium,
-          }
-        : null);
 
     const connectionStatus = liveProfile
       ? liveProfile.is_relationship === true
@@ -4004,58 +3964,67 @@ export const getLinkedInProfileSupplemental = action({
         ? companyResult.company
         : undefined;
 
-    return {
-      backgroundImageUrl:
-        toOptionalString(liveProfile?.background_picture_url) ??
-        toOptionalString(resolvedOverview?.backgroundImageURL),
-      connectionCount:
-        toOptionalNumber(liveProfile?.connections_count) ??
-        toOptionalNumber(resolvedOverview?.connectionsCount),
-      connectionStatus,
-      contact: resolvedContactInfo
-        ? {
-            emailAddress: resolvedContactInfo.emailAddress,
-            websites: Array.isArray(resolvedContactInfo.websites)
-              ? resolvedContactInfo.websites
-              : [],
-          }
-        : undefined,
-      relationshipStatusKnown: Boolean(liveProfile),
-      currentCompany: company
-        ? {
-            name: company.name ?? args.currentCompanyName ?? "Company",
-            description: toOptionalString(company.description),
-            website: toOptionalString(company.website),
-            logoUrl: toOptionalString(company.images?.logo),
-            staffCount: toOptionalNumber(company.staffCount),
-            industry:
-              Array.isArray(company.industriesV2) &&
-              company.industriesV2.length > 0
-                ? company.industriesV2[0]
-                : undefined,
-            headquarter: toOptionalString(company.headquarter?.city),
-            specialities: Array.isArray(company.specialities)
-              ? company.specialities
+    const backgroundImageUrl =
+      toOptionalString(liveProfile?.background_picture_url) ??
+      toOptionalString(overviewResult?.backgroundImageURL);
+    const connectionCount =
+      toOptionalNumber(liveProfile?.connections_count) ??
+      toOptionalNumber(overviewResult?.connectionsCount);
+    const followerCount =
+      toOptionalNumber(liveProfile?.follower_count) ??
+      toOptionalNumber(overviewResult?.followerCount);
+    const isCreator = liveProfile?.is_creator ?? overviewResult?.creator;
+    const isPremium = liveProfile?.is_premium ?? overviewResult?.premium;
+    const contact = resolvedContactInfo
+      ? {
+          emailAddress: resolvedContactInfo.emailAddress,
+          websites: Array.isArray(resolvedContactInfo.websites)
+            ? resolvedContactInfo.websites
+            : [],
+        }
+      : undefined;
+    const currentCompany = company
+      ? {
+          name: company.name ?? args.currentCompanyName ?? "Company",
+          description: toOptionalString(company.description),
+          website: toOptionalString(company.website),
+          logoUrl: toOptionalString(company.images?.logo),
+          staffCount: toOptionalNumber(company.staffCount),
+          industry:
+            Array.isArray(company.industriesV2) &&
+            company.industriesV2.length > 0
+              ? company.industriesV2[0]
               : undefined,
-            founded: toOptionalNumber(company.founded?.year),
-          }
-        : undefined,
-      featuredPosts: Array.isArray(featuredPostsResult)
-        ? featuredPostsResult
-            .map((item) => ({
-              url: toOptionalString(item.url) ?? "",
-              text: toOptionalString(item.text),
-              title: toOptionalString(item.title),
-              imageUrl: toOptionalString(item.imageUrl),
-              type: toOptionalString(item.type),
-            }))
-            .filter((item) => item.url.length > 0)
-        : undefined,
-      followerCount:
-        toOptionalNumber(liveProfile?.follower_count) ??
-        toOptionalNumber(resolvedOverview?.followerCount),
-      isCreator: liveProfile?.is_creator ?? resolvedOverview?.creator,
-      isPremium: liveProfile?.is_premium ?? resolvedOverview?.premium,
+          headquarter: toOptionalString(company.headquarter?.city),
+          specialities: Array.isArray(company.specialities)
+            ? company.specialities
+            : undefined,
+          founded: toOptionalNumber(company.founded?.year),
+        }
+      : undefined;
+    const featuredPosts = Array.isArray(featuredPostsResult)
+      ? featuredPostsResult
+          .map((item) => ({
+            url: toOptionalString(item.url) ?? "",
+            text: toOptionalString(item.text),
+            title: toOptionalString(item.title),
+            imageUrl: toOptionalString(item.imageUrl),
+            type: toOptionalString(item.type),
+          }))
+          .filter((item) => item.url.length > 0)
+      : undefined;
+
+    return {
+      ...(backgroundImageUrl !== undefined ? { backgroundImageUrl } : {}),
+      ...(connectionCount !== undefined ? { connectionCount } : {}),
+      ...(connectionStatus !== undefined ? { connectionStatus } : {}),
+      ...(contact !== undefined ? { contact } : {}),
+      relationshipStatusKnown: Boolean(liveProfile),
+      ...(currentCompany !== undefined ? { currentCompany } : {}),
+      ...(featuredPosts !== undefined ? { featuredPosts } : {}),
+      ...(followerCount !== undefined ? { followerCount } : {}),
+      ...(isCreator !== undefined ? { isCreator } : {}),
+      ...(isPremium !== undefined ? { isPremium } : {}),
     };
   },
 });

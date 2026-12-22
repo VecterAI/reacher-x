@@ -28,6 +28,11 @@ import {
   selectProfileWebsiteHref,
 } from "@/shared/lib/twitter/profileLinks";
 import { TwitterProfileActionButtons } from "@/features/profile/ui/components/TwitterProfileActionButtons";
+import {
+  mergeLinkedInProfileSupplemental,
+  type LinkedInProfileData,
+  type LinkedInProfileSupplementalData,
+} from "@/shared/lib/linkedin/profile";
 import { LinkedInProfileSummaryHeader } from "@/features/prospects/ui/components/LinkedInProfileSummaryHeader";
 import type { LinkedInProfileSummaryData } from "@/features/prospects/ui/components/LinkedInProfileSummaryHeader";
 
@@ -107,7 +112,7 @@ export function InlineProfilePreviewCard({
   const [hydratedLinkedInProfileState, setHydratedLinkedInProfileState] =
     React.useState<{
       prospectId: string;
-      data: Record<string, unknown>;
+      data: LinkedInProfileData;
     } | null>(null);
   const resolvedPlatform =
     platform ??
@@ -120,10 +125,19 @@ export function InlineProfilePreviewCard({
     hydratedLinkedInProfileState?.prospectId === prospectId
       ? hydratedLinkedInProfileState.data
       : null;
-  const effectiveProfileData =
-    resolvedPlatform === "linkedin" && hydratedLinkedInProfile
-      ? { ...profileData, ...hydratedLinkedInProfile }
-      : profileData;
+  const effectiveProfileData = React.useMemo<Record<string, unknown>>(() => {
+    if (resolvedPlatform !== "linkedin" || !hydratedLinkedInProfile) {
+      return profileData;
+    }
+
+    const merged: Record<string, unknown> = { ...profileData };
+    for (const [key, value] of Object.entries(hydratedLinkedInProfile)) {
+      if (value !== undefined) {
+        merged[key] = value;
+      }
+    }
+    return merged;
+  }, [hydratedLinkedInProfile, profileData, resolvedPlatform]);
   React.useEffect(() => {
     if (resolvedPlatform !== "linkedin" || !prospectId) {
       return;
@@ -135,17 +149,15 @@ export function InlineProfilePreviewCard({
       try {
         const baseProfile = (await getLinkedInProfile({
           prospectId: prospectId as Id<"prospects">,
-        })) as Record<string, unknown> | null;
+        })) as LinkedInProfileData | null;
 
         if (cancelled || !baseProfile) {
           return;
         }
 
-        const basePositions = asRecordArray(baseProfile.positions);
         const baseCurrentPosition =
-          basePositions.find((position) => position.isCurrent === true) ??
-          basePositions[0];
-        const baseCurrentCompany = asRecord(baseProfile.currentCompany);
+          baseProfile.positions.find((position) => position.isCurrent) ??
+          baseProfile.positions[0];
         const supplemental = (await getLinkedInProfileSupplemental({
           prospectId: prospectId as Id<"prospects">,
           profileUrn: asString(baseProfile.urn),
@@ -153,9 +165,9 @@ export function InlineProfilePreviewCard({
           providerId: asString(baseProfile.urn),
           currentCompanyId: asString(baseCurrentPosition?.companyId),
           currentCompanyName:
-            asString(baseCurrentCompany?.name) ??
+            asString(baseProfile.currentCompany?.name) ??
             asString(baseCurrentPosition?.companyName),
-        }).catch(() => null)) as Record<string, unknown> | null;
+        }).catch(() => null)) as LinkedInProfileSupplementalData | null;
 
         if (cancelled) {
           return;
@@ -163,16 +175,7 @@ export function InlineProfilePreviewCard({
 
         setHydratedLinkedInProfileState({
           prospectId,
-          data: supplemental
-            ? {
-                ...baseProfile,
-                ...supplemental,
-                positions: baseProfile.positions,
-                currentCompany:
-                  supplemental.currentCompany ?? baseProfile.currentCompany,
-                contact: supplemental.contact ?? baseProfile.contact,
-              }
-            : baseProfile,
+          data: mergeLinkedInProfileSupplemental(baseProfile, supplemental),
         });
       } catch {
         if (!cancelled) {
