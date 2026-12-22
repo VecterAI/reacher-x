@@ -19,6 +19,12 @@ export interface User {
   profile_banner_url?: string;
   profile_image_url_https: string;
   can_dm: boolean;
+  /**
+   * False when the provider omitted the viewer-specific DM eligibility field.
+   * Older persisted records may omit this flag; treat those as legacy known
+   * values rather than guessing unknown.
+   */
+  can_dm_known?: boolean;
 }
 
 export interface Media {

@@ -217,6 +217,7 @@ const userValidator = v.object({
   profile_banner_url: v.optional(v.string()),
   profile_image_url_https: v.string(),
   can_dm: v.boolean(),
+  can_dm_known: v.optional(v.boolean()),
 });
 
 // Media validator
