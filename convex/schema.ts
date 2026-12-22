@@ -1027,6 +1027,7 @@ export default defineSchema({
     subscriptionTier: v.optional(planTierValidator),
     // Limits based on tier
     prospectsLimit: v.number(), // -1 for unlimited
+    customProspectsLimit: v.optional(v.number()),
     workspacesLimit: v.number(),
     // Usage tracking
     currentProspectsCount: v.number(),

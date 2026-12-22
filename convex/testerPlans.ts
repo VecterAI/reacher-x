@@ -54,7 +54,11 @@ async function getTesterPlanSummary(
     expiresAt: plan?.expiresAt,
     updatedAt: plan?.updatedAt,
     complimentaryGrant: grant
-      ? { tier: grant.tier, expiresAt: grant.expiresAt }
+      ? {
+          tier: grant.tier,
+          prospectsLimit: grant.prospectsLimit,
+          expiresAt: grant.expiresAt,
+        }
       : null,
   };
 }
@@ -73,6 +77,7 @@ export const grantTesterPlanByEmail = internalMutation({
   args: {
     email: v.string(),
     tier: paidPlanTierValidator,
+    prospectsLimit: v.optional(v.number()),
     durationDays: v.optional(v.number()),
     expiresAt: v.optional(v.number()),
   },
@@ -87,6 +92,7 @@ export const grantTesterPlanByEmail = internalMutation({
     await replaceComplimentaryGrant(ctx, {
       userId: user._id,
       tier: args.tier,
+      prospectsLimit: args.prospectsLimit,
       expiresAt,
     });
     await refreshUserPlanFromBilling(ctx, user._id);

@@ -11,7 +11,7 @@ function normalizePlanLimits<T extends UserPlan>(plan: T): T {
   const limits = PLAN_LIMITS[plan.tier];
   return {
     ...plan,
-    prospectsLimit: limits.prospectsLimit,
+    prospectsLimit: plan.customProspectsLimit ?? limits.prospectsLimit,
     workspacesLimit: limits.workspacesLimit,
   };
 }
@@ -138,7 +138,8 @@ export async function upgradePlan(
   externalSubscriptionId?: string,
   expiresAt?: number,
   polarCustomerId?: string,
-  subscriptionTier?: PlanTier
+  subscriptionTier?: PlanTier,
+  customProspectsLimit?: number
 ) {
   const plan = await ctx.db
     .query("userPlans")
@@ -147,6 +148,7 @@ export async function upgradePlan(
 
   const limits = PLAN_LIMITS[newTier];
   const now = getCurrentUTCTimestamp();
+  const effectiveProspectsLimit = customProspectsLimit ?? limits.prospectsLimit;
 
   const polarPatch = polarCustomerId !== undefined ? { polarCustomerId } : {};
 
@@ -155,7 +157,8 @@ export async function upgradePlan(
       userId,
       tier: newTier,
       subscriptionTier,
-      prospectsLimit: limits.prospectsLimit,
+      prospectsLimit: effectiveProspectsLimit,
+      customProspectsLimit,
       workspacesLimit: limits.workspacesLimit,
       currentProspectsCount: 0,
       currentProspectsCycleStart: undefined,
@@ -169,7 +172,8 @@ export async function upgradePlan(
     await ctx.db.patch(plan._id, {
       tier: newTier,
       subscriptionTier,
-      prospectsLimit: limits.prospectsLimit,
+      prospectsLimit: effectiveProspectsLimit,
+      customProspectsLimit,
       workspacesLimit: limits.workspacesLimit,
       externalSubscriptionId,
       expiresAt,

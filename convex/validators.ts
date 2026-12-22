@@ -1345,6 +1345,7 @@ export const planTierValidator = v.union(
 export const complimentaryPlanGrantValidator = v.object({
   userId: v.id("users"),
   tier: paidPlanTierValidator,
+  prospectsLimit: v.optional(v.number()),
   // Only migrated, previously indefinite grants may omit an expiry.
   expiresAt: v.optional(v.number()),
   createdAt: v.number(),
@@ -1362,6 +1363,7 @@ export const testerPlanSummaryValidator = v.object({
   complimentaryGrant: v.union(
     v.object({
       tier: paidPlanTierValidator,
+      prospectsLimit: v.optional(v.number()),
       expiresAt: v.optional(v.number()),
     }),
     v.null()
