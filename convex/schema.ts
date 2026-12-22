@@ -426,6 +426,8 @@ export default defineSchema({
     prospectingWorkflowId: v.optional(v.string()), // Active workflow ID from Convex Workflow
     prospectingWorkflowStatus: v.optional(workspaceWorkflowStatusValidator),
     prospectingWorkflowStartedAt: v.optional(v.number()),
+    qualificationChecksCycleStartedAt: v.optional(v.number()),
+    qualificationChecksCount: v.optional(v.number()),
     prospectingWorkflowPauseReason: v.optional(
       prospectingWorkflowPauseReasonValidator
     ),
@@ -737,6 +739,7 @@ export default defineSchema({
       v.array(qualificationCriterionResultValidator)
     ),
     qualificationLastFailure: v.optional(qualificationFailureValidator),
+    qualificationCheckCountedCycleAt: v.optional(v.number()),
     // When the recovery cron last looked at this prospect and left it alone.
     // Checked prospects queue behind unchecked ones.
     qualificationRecoveryCheckedAt: v.optional(v.number()),

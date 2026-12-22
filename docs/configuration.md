@@ -291,20 +291,21 @@ Model variable names represent stable workloads, not permanent model families. C
 
 Values are OpenRouter model IDs unless otherwise noted.
 
-| Variable                      | Code default                      | Workload                                                                                                                                                 |
-| ----------------------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AI_FAST_MODEL`               | Routing-preset `fast` model       | Fast general generation path                                                                                                                             |
-| `AI_REASONING_MODEL`          | Routing-preset `reasoning` model  | Higher-judgment general reasoning path                                                                                                                   |
-| `AI_AUTOCOMPLETE_MODEL`       | `openai/gpt-oss-120b`             | Autocomplete and lightweight helper generation                                                                                                           |
-| `AI_ONBOARDING_MODEL`         | `openai/gpt-6-luna-pro`           | Shared strong route for onboarding, targeting criteria, synthetic examples, revisions, prospecting keyword/query planning, and prospect qualification    |
-| `INLINE_AUTOCOMPLETE_ENABLED` | Production: `1`; development: `0` | Inline composer autocomplete. Accepts `1/0`, `true/false`, `yes/no`, or `on/off`.                                                                        |
-| `AI_SETUP_AGENT_MODEL`        | `openai/gpt-6-luna`               | Interactive workspace setup chat agent                                                                                                                   |
-| `AI_MAIN_AGENT_MODEL`         | `openai/gpt-6-luna`               | Fixed model for interactive workspace main chat and interactive prospect chat                                                                            |
-| `AI_OUTREACH_AGENT_MODEL`     | `openai/gpt-6-luna-pro`           | Fixed model for autonomous background outreach generation (auto-plans for >= 90 fit prospects, batch plans, and adaptive outreach)                       |
-| `AI_VISION_MODEL`             | `moonshotai/kimi-k2.6`            | Image/GIF understanding for multimodal turns                                                                                                             |
-| `AI_TEXT_EMBEDDING_MODEL`     | `openai/text-embedding-3-small`   | Agent-memory and RAG embeddings                                                                                                                          |
-| `AI_JEV_MODEL`                | `typesafe/jev-1.16`               | TypeSafe Jev System One decision model used by the replay evaluation tooling and the qualification pre-filter                                            |
-| `JEV_PREFILTER_MODE`          | `off`                             | Qualification pre-filter mode. `off` skips it; `shadow` logs decisions only; `enforce` disqualifies high-confidence hard fails before paid qualification |
+| Variable                         | Code default                      | Workload                                                                                                                                                 |
+| -------------------------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AI_FAST_MODEL`                  | Routing-preset `fast` model       | Fast general generation path                                                                                                                             |
+| `AI_REASONING_MODEL`             | Routing-preset `reasoning` model  | Higher-judgment general reasoning path                                                                                                                   |
+| `AI_AUTOCOMPLETE_MODEL`          | `openai/gpt-oss-120b`             | Autocomplete and lightweight helper generation                                                                                                           |
+| `AI_ONBOARDING_MODEL`            | `openai/gpt-6-luna-pro`           | Shared strong route for onboarding, targeting criteria, synthetic examples, revisions, prospecting keyword/query planning, and prospect qualification    |
+| `INLINE_AUTOCOMPLETE_ENABLED`    | Production: `1`; development: `0` | Inline composer autocomplete. Accepts `1/0`, `true/false`, `yes/no`, or `on/off`.                                                                        |
+| `AI_SETUP_AGENT_MODEL`           | `openai/gpt-6-luna`               | Interactive workspace setup chat agent                                                                                                                   |
+| `AI_MAIN_AGENT_MODEL`            | `openai/gpt-6-luna`               | Fixed model for interactive workspace main chat and interactive prospect chat                                                                            |
+| `AI_OUTREACH_AGENT_MODEL`        | `openai/gpt-6-luna-pro`           | Fixed model for autonomous background outreach generation (auto-plans for >= 90 fit prospects, batch plans, and adaptive outreach)                       |
+| `AI_VISION_MODEL`                | `moonshotai/kimi-k2.6`            | Image/GIF understanding for multimodal turns                                                                                                             |
+| `AI_TEXT_EMBEDDING_MODEL`        | `openai/text-embedding-3-small`   | Agent-memory and RAG embeddings                                                                                                                          |
+| `AI_JEV_MODEL`                   | `typesafe/jev-1.16`               | TypeSafe Jev System One decision model used by the replay evaluation tooling and the qualification pre-filter                                            |
+| `JEV_PREFILTER_MODE`             | `off`                             | Qualification pre-filter mode. `off` skips it; `shadow` logs decisions only; `enforce` disqualifies high-confidence hard fails before paid qualification |
+| `QUALIFICATION_CHECKS_PER_CYCLE` | Unset (uncapped)                  | Optional cap on non-preview qualification checks started per workspace per prospecting cycle. Excess prospects stay pending for the next cycle           |
 
 `OPENROUTER_ROUTING_PRESET` is the fallback for `AI_FAST_MODEL` and `AI_REASONING_MODEL` when those role variables are unset:
 
