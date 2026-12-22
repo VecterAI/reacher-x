@@ -74,6 +74,12 @@ describe("setup generation boundaries", () => {
       expect(system).toContain(
         "Use kind=exclusion only for exclusions explicitly stated by the user."
       );
+      expect(system).toContain(
+        "Write every exclusion criterion's label and description affirmatively as the excluded trait itself"
+      );
+      expect(system).toContain(
+        "qualification rejects a prospect when verdict=matched on an exclusion criterion."
+      );
     }
   });
 

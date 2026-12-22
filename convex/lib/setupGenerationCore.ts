@@ -37,8 +37,20 @@ const workspaceTargetingSpecSchema = z.strictObject({
     .array(
       z.strictObject({
         id: z.string().min(1).max(48),
-        label: z.string().min(1).max(120),
-        description: z.string().min(1).max(500),
+        label: z
+          .string()
+          .min(1)
+          .max(120)
+          .describe(
+            "Short label for the trait. For kind=exclusion, name the excluded trait affirmatively (e.g. 'Located in Russia or Belarus'), never 'Not ...'."
+          ),
+        description: z
+          .string()
+          .min(1)
+          .max(500)
+          .describe(
+            "Single atomic fact to test. For kind=exclusion, state the excluded trait affirmatively (e.g. 'The candidate is located in Russia or Belarus'), never negated ('not located in...'), because verdict=matched rejects the prospect."
+          ),
         sourceQuote: z
           .string()
           .min(1)
@@ -51,12 +63,12 @@ const workspaceTargetingSpecSchema = z.strictObject({
           .min(1)
           .max(500)
           .describe(
-            "Explain whether this is the core reason the person is useful, an ordinary targeting preference, or an explicit non-negotiable restriction. Ordinary descriptive wording alone is not mandatory."
+            "Explain whether this is the core intent, a concrete constraint stated plainly by the user, a hedged or inferred preference, or an explicit exclusion."
           ),
         kind: z
           .enum(["required", "preferred", "exclusion"])
           .describe(
-            "required: essential underlying intent or an explicit non-negotiable; preferred: ordinary attributes even when phrased as 'Find ...'; exclusion: explicit refusal only."
+            "required: core intent or concrete constraint stated plainly by the user; preferred: hedged wording ('ideally', 'preferably', 'bonus if') or inferred trait; exclusion: explicit refusal only, phrased affirmatively as the excluded trait."
           ),
         category: z.enum(["profile_fit", "intent", "timing"]),
         evidence: z.enum(["profile", "activity", "either"]),
