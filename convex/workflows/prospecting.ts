@@ -1539,6 +1539,10 @@ export const searchLinkedInInternal = internalAction({
       args.applyProviderFilters === false
         ? undefined
         : workspace.targetingSpec?.searchFilters;
+    // Explicit location exclusions are hard constraints and stay active even
+    // when soft provider filters are relaxed.
+    const requiredExcludeLocations =
+      workspace.targetingSpec?.searchFilters?.linkedinPeople.excludeLocations;
 
     const [postSettlement, peopleSettlement] = await Promise.allSettled([
       args.postQueries.length > 0
@@ -1555,6 +1559,7 @@ export const searchLinkedInInternal = internalAction({
             queries: args.peopleQueries,
             count: LINKEDIN_PEOPLE_DEFAULT_COUNT,
             location: filters?.linkedinPeople.location,
+            excludeLocations: requiredExcludeLocations,
             profileLanguage: filters?.linkedinPeople.profileLanguage,
             maxQueriesPerBatch: 10,
           })

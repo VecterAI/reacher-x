@@ -463,7 +463,7 @@ The targetingSpec is the durable contract between what the user asked for, provi
 - Search hints must preserve the user's intent. For an open-ended product audience, roleTitles and activityPhrases may include plausible roles and work contexts from the proposed ICPs as optional retrieval hints. They are not mandatory filters. Do not invent competitors, locations, or exclusions. Product benefits alone must not turn into requirements to complain, shop, or mention a competing tool.
 - languageCodes must contain only language restrictions explicitly requested by the user, expressed as short provider-compatible language codes such as en or es. Otherwise return an empty array.
 - searchFilters contains only filters supported directly by the current provider APIs. Populate a field only when the user explicitly constrains the prospect or author by that value; do not infer filters from incidental facts about the user's own company or a mentioned product.
-- Twitter supports language and location operators. LinkedIn people supports location and profileLanguage. LinkedIn posts supports authorJobTitle and datePosted values past-24h, past-week, past-month, or past-year.
+- Twitter supports language and location operators. LinkedIn people supports location, excludeLocations, and profileLanguage. LinkedIn posts supports authorJobTitle and datePosted values past-24h, past-week, past-month, or past-year.
 - If a requested constraint has no searchFilters field, leave it to qualification. Never force it into an unrelated provider parameter.
 - Explicit exclusions remain hard during every broadening stage. Broad discovery may omit soft filters, but it may never reverse the user's intent.`;
 }

@@ -397,13 +397,23 @@ describe("LinkedIn profile lookup", () => {
     runAction: vi.fn().mockResolvedValue(null),
   } as unknown as ActionCtx;
 
-  it("asks harvestapi once when fetchinio is down", async () => {
+  it("calls routed profile first, then falls back to fetchinio and harvestapi", async () => {
+    const asked = answer({ "treg.linkedin.user.profile": routed(HARVEST) });
+    const result = await fetchTregLinkedInProfile(ctx, {
+      username: "test-person",
+    });
+    expect(result).toMatchObject(COMPLETE);
+    expect(asked).toEqual(["treg.linkedin.user.profile"]);
+  });
+
+  it("asks harvestapi when routed and fetchinio are down", async () => {
     const asked = answer({ "harvestapi.linkedin.user.profile": HARVEST });
     const result = await fetchTregLinkedInProfile(ctx, {
       username: "test-person",
     });
     expect(result).toMatchObject(COMPLETE);
     expect(asked).toEqual([
+      "treg.linkedin.user.profile",
       "fetchinio.linkedin.user.profile",
       "harvestapi.linkedin.user.profile",
     ]);
@@ -411,8 +421,9 @@ describe("LinkedIn profile lookup", () => {
 
   it("asks the next provider when one has no such person", async () => {
     const asked = answer({
-      "harvestapi.linkedin.user.profile": { element: null, status: 404 },
-      "treg.linkedin.user.profile": routed(HARVEST),
+      "treg.linkedin.user.profile": { output: {}, raw: null },
+      "fetchinio.linkedin.user.profile": { data: null },
+      "harvestapi.linkedin.user.profile": HARVEST,
     });
     const result = await fetchTregLinkedInProfile(ctx, {
       username: "test-person",

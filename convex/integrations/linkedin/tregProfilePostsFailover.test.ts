@@ -64,10 +64,10 @@ describe("fetchTregLinkedInProfilePosts empty-page failover", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(String(fetchMock.mock.calls[0][0])).toContain(
-      "fetchinio.linkedin.user.posts"
+      "treg.linkedin.user.posts"
     );
     expect(String(fetchMock.mock.calls[1][0])).toContain(
-      "treg.linkedin.user.posts"
+      "fetchinio.linkedin.user.posts"
     );
     expect(result.posts).toHaveLength(1);
   });
@@ -182,8 +182,11 @@ describe("fetchTregLinkedInProfilePosts empty-page failover", () => {
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(String(fetchMock.mock.calls[1][0])).toContain(
+    expect(String(fetchMock.mock.calls[0][0])).toContain(
       "treg.linkedin.user.posts"
+    );
+    expect(String(fetchMock.mock.calls[1][0])).toContain(
+      "fetchinio.linkedin.user.posts"
     );
     expect(result.posts).toHaveLength(1);
   });

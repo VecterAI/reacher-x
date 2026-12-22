@@ -83,6 +83,7 @@ const workspaceTargetingSpecSchema = z.strictObject({
     }),
     linkedinPeople: z.strictObject({
       location: z.string().min(1).max(120).optional(),
+      excludeLocations: z.array(z.string().min(1).max(120)).max(20).optional(),
       profileLanguage: z.string().min(2).max(12).optional(),
     }),
     linkedinPosts: z.strictObject({

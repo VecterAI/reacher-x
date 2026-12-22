@@ -143,6 +143,7 @@ export const targetingSearchFiltersValidator = v.object({
   }),
   linkedinPeople: v.object({
     location: v.optional(v.string()),
+    excludeLocations: v.optional(v.array(v.string())),
     profileLanguage: v.optional(v.string()),
   }),
   linkedinPosts: v.object({

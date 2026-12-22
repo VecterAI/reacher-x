@@ -19,7 +19,10 @@ import {
   type LinkedInPeopleSearchAttempt,
 } from "../../lib/linkedinSearchHelpers";
 import { requestLinkdApiData } from "./linkdapiClient";
-import { isTregLinkedInProvider } from "./providerConfig";
+import {
+  hasConfiguredLinkdApiKey,
+  isTregLinkedInProvider,
+} from "./providerConfig";
 import {
   lookupTregLinkedInGeoId,
   searchTregLinkedInPeoplePage,
@@ -198,6 +201,7 @@ async function collectPaginatedPeopleResults(
     searchMode: "title" | "keyword";
     geoUrn?: string;
     location?: string;
+    excludeLocations?: string[];
     profileLanguage?: string;
     count: number;
     initialResult: InternalSearchPeopleResult;
@@ -231,6 +235,7 @@ async function collectPaginatedPeopleResults(
           searchMode: args.searchMode,
           geoUrn: args.geoUrn,
           location: args.location,
+          excludeLocations: args.excludeLocations,
           profileLanguage: args.profileLanguage,
           start: nextStart,
           cursor: lastResult.nextCursor ?? undefined,
@@ -298,29 +303,59 @@ export const searchInternal = internalAction({
     count: v.optional(v.number()),
     geoUrn: v.optional(v.string()),
     location: v.optional(v.string()),
+    excludeLocations: v.optional(v.array(v.string())),
     profileLanguage: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<InternalSearchPeopleResult> => {
     try {
+      const hasFilteredCriteria = Boolean(
+        args.profileLanguage?.trim() ||
+        (args.excludeLocations ?? []).some((loc) => loc.trim().length > 0)
+      );
       if (isTregLinkedInProvider()) {
-        const page = await searchTregLinkedInPeoplePage(ctx, {
-          query: args.query,
-          searchMode: args.searchMode,
-          geoUrn: args.geoUrn,
-          location: args.location,
-          start: args.start ?? 0,
-          count: args.count ?? LINKEDIN_PEOPLE_DEFAULT_COUNT,
-          cursor: args.cursor,
-        });
-        return {
-          success: true,
-          people: page.people,
-          total: page.total,
-          start: page.start,
-          hasMore: page.hasMore,
-          nextCursor: page.nextCursor,
-          searchMode: args.searchMode,
-        };
+        try {
+          const page = await searchTregLinkedInPeoplePage(ctx, {
+            query: args.query,
+            searchMode: args.searchMode,
+            geoUrn: args.geoUrn,
+            location: args.location,
+            excludeLocations: args.excludeLocations,
+            profileLanguage: args.profileLanguage,
+            start: args.start ?? 0,
+            count: args.count ?? LINKEDIN_PEOPLE_DEFAULT_COUNT,
+            cursor: args.cursor,
+          });
+          if (
+            page.people.length > 0 ||
+            !hasFilteredCriteria ||
+            !hasConfiguredLinkdApiKey()
+          ) {
+            return {
+              success: true,
+              people: page.people,
+              total: page.total,
+              start: page.start,
+              hasMore: page.hasMore,
+              nextCursor: page.nextCursor,
+              searchMode: args.searchMode,
+            };
+          }
+          console.warn(
+            "[LinkedInSearchPeople] Filtered Treg search returned 0 people; falling back to LinkdAPI"
+          );
+        } catch (tregError) {
+          if (
+            isProviderCircuitOpenError(tregError) ||
+            !hasFilteredCriteria ||
+            !hasConfiguredLinkdApiKey()
+          ) {
+            throw tregError;
+          }
+          console.warn(
+            "[LinkedInSearchPeople] Filtered Treg search failed; falling back to LinkdAPI:",
+            tregError instanceof Error ? tregError.message : String(tregError)
+          );
+        }
       }
 
       const data = await requestLinkdApiData<ApiResponse["data"]>(ctx, {
@@ -335,9 +370,23 @@ export const searchInternal = internalAction({
         consumer: `linkedin.searchPeople:${args.searchMode}:${args.query}`,
       });
 
+      const rawPeople = data.people ?? [];
+      const normalizedExclusions = (args.excludeLocations ?? [])
+        .map((loc) => loc.trim().toLowerCase())
+        .filter(Boolean);
+      const filteredPeople =
+        normalizedExclusions.length > 0
+          ? rawPeople.filter((person) => {
+              const location = (person.location ?? "").toLowerCase();
+              return !normalizedExclusions.some((excluded) =>
+                location.includes(excluded)
+              );
+            })
+          : rawPeople;
+
       return {
         success: true,
-        people: data.people ?? [],
+        people: filteredPeople,
         total: data.total,
         start: data.start,
         hasMore: data.hasMore,
@@ -369,6 +418,7 @@ export const searchBatch = action({
     count: v.optional(v.number()),
     maxQueriesPerBatch: v.optional(v.number()),
     location: v.optional(v.string()),
+    excludeLocations: v.optional(v.array(v.string())),
     profileLanguage: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<LinkedInPeopleBatchSearchResult> => {
@@ -405,9 +455,6 @@ export const searchBatch = action({
       runIdPromise: Promise<RunId>;
     }> = [];
 
-    const useTreg = isTregLinkedInProvider();
-    const effectiveProfileLanguage = useTreg ? undefined : args.profileLanguage;
-
     for (let index = 0; index < queriesToExecute.length; index += 1) {
       const query = queriesToExecute[index];
       const attempts = buildLinkedInPeopleSearchAttempts({
@@ -415,7 +462,7 @@ export const searchBatch = action({
           ? ["title", "keyword"]
           : ["keyword"],
         geoUrn,
-        profileLanguage: effectiveProfileLanguage,
+        profileLanguage: args.profileLanguage,
       });
       const runIdPromise = new Promise<RunId>((resolve, reject) => {
         void (async () => {
@@ -428,6 +475,7 @@ export const searchBatch = action({
                 searchMode: attempts[0].searchMode,
                 geoUrn: attempts[0].geoUrn,
                 location: attempts[0].geoUrn ? args.location : undefined,
+                excludeLocations: args.excludeLocations,
                 profileLanguage: attempts[0].profileLanguage,
                 count: requestedCount,
               }
@@ -510,6 +558,7 @@ export const searchBatch = action({
               searchMode,
               geoUrn: attempt.geoUrn,
               location: attempt.geoUrn ? args.location : undefined,
+              excludeLocations: args.excludeLocations,
               profileLanguage: attempt.profileLanguage,
               count: requestedCount,
               initialResult,
@@ -567,6 +616,7 @@ export const searchBatch = action({
               searchMode: nextAttempt.searchMode,
               geoUrn: nextAttempt.geoUrn,
               location: nextAttempt.geoUrn ? args.location : undefined,
+              excludeLocations: args.excludeLocations,
               profileLanguage: nextAttempt.profileLanguage,
               count: requestedCount,
             }
