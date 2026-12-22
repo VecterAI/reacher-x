@@ -548,6 +548,7 @@ export const prospectDiscoveryContextValidator = v.object({
   linkedinSurface: v.optional(v.union(v.literal("posts"), v.literal("people"))),
   linkedinHeadline: v.optional(v.string()),
   linkedinProfileUrl: v.optional(v.string()),
+  linkedinProfileLanguage: v.optional(v.string()),
 });
 
 export const twitterViewerStateSourceValidator = v.union(

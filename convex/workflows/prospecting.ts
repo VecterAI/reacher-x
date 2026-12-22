@@ -1626,6 +1626,7 @@ export const searchLinkedInInternal = internalAction({
         linkedinSurface: "posts" | "people";
         linkedinHeadline?: string;
         linkedinProfileUrl?: string;
+        linkedinProfileLanguage?: string;
       };
     };
 
@@ -1688,7 +1689,15 @@ export const searchLinkedInInternal = internalAction({
     const peopleProspectsToSave: LinkedInProspectToSave[] = (
       peopleResult?.people ?? []
     ).flatMap((person: LinkedInPerson) => {
-      const data = sanitizeProspectDataForWorkflow(person, "linkedin");
+      const providerKey = person.urn || person.profileID || person.url;
+      const matchedProfileLanguage =
+        peopleResult?.matchedProfileLanguageByPersonUrn?.[providerKey];
+      const data = sanitizeProspectDataForWorkflow(
+        matchedProfileLanguage
+          ? { ...person, profileLanguage: matchedProfileLanguage }
+          : person,
+        "linkedin"
+      );
       const externalId = [data.id, data.urn, data.url, data.linkedinUrl].find(
         (value): value is string =>
           typeof value === "string" && value.length > 0
@@ -1697,7 +1706,6 @@ export const searchLinkedInInternal = internalAction({
         return [];
       }
 
-      const providerKey = person.urn || person.profileID || person.url;
       const matchedQueries = (
         peopleResult?.matchedQueriesByPersonUrn[providerKey] ?? []
       )
@@ -1727,6 +1735,9 @@ export const searchLinkedInInternal = internalAction({
             linkedinSurface: "people" as const,
             linkedinHeadline: headline,
             linkedinProfileUrl: profileUrl,
+            ...(matchedProfileLanguage
+              ? { linkedinProfileLanguage: matchedProfileLanguage }
+              : {}),
           },
         },
       ];

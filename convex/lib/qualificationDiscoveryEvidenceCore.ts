@@ -274,8 +274,14 @@ export async function collectQualificationDiscoveryEvidence(
     allDatedPositions,
     getCurrentUTCTimestamp()
   );
+  const sanitizedProfile = sanitizeLinkedInProfileForWorkflow(profile);
+  const discoveryProfileLanguage =
+    prospect.discoveryContext?.linkedinProfileLanguage?.trim();
   const profileData = {
-    ...sanitizeLinkedInProfileForWorkflow(profile),
+    ...sanitizedProfile,
+    ...(discoveryProfileLanguage && !sanitizedProfile.profileLanguage
+      ? { profileLanguage: discoveryProfileLanguage }
+      : {}),
     // Retain actual responsibilities and dates; the generic workflow sanitizer keeps only company names.
     position: positions,
     ...(experienceSummary ? { experienceSummary } : {}),
@@ -307,6 +313,58 @@ export async function collectQualificationDiscoveryEvidence(
   return { profileData, evidencePosts };
 }
 
+function formatLanguageProficiency(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (!/^[A-Z0-9_]+$/.test(trimmed)) return trimmed;
+  const words = trimmed.toLowerCase().split("_").filter(Boolean);
+  if (words.length === 0) return "";
+  words[0] = words[0][0].toUpperCase() + words[0].slice(1);
+  return words.join(" ");
+}
+
+function formatProfileLanguageCode(code: string): string {
+  const trimmed = code.trim();
+  if (!trimmed) return "";
+  try {
+    const displayNames = new Intl.DisplayNames(["en"], { type: "language" });
+    const displayName = displayNames.of(trimmed);
+    if (displayName && displayName.toLowerCase() !== trimmed.toLowerCase()) {
+      return `${displayName} (${trimmed})`;
+    }
+  } catch {
+    // Fall back to the raw code if Intl cannot resolve it.
+  }
+  return trimmed;
+}
+
+function formatQualificationLanguages(value: unknown): string | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const formatted = value
+    .flatMap((entry) => {
+      if (typeof entry === "string") {
+        const name = entry.trim();
+        return name ? [name] : [];
+      }
+      if (!isRecord(entry)) return [];
+      const name =
+        getStringProperty(entry, "name") ??
+        getStringProperty(entry, "language") ??
+        getStringProperty(entry, "title");
+      if (!name?.trim()) return [];
+      const rawProficiency =
+        getStringProperty(entry, "proficiency") ??
+        getStringProperty(entry, "level") ??
+        "";
+      const proficiency = formatLanguageProficiency(rawProficiency);
+      return [proficiency ? `${name.trim()} (${proficiency})` : name.trim()];
+    })
+    .filter(Boolean);
+  return formatted.length > 0
+    ? `Languages: ${formatted.join(", ")}`
+    : undefined;
+}
+
 /** Real provider profile text, not search snippets or synthetic persona data. */
 export function getQualificationProfileText(
   profile: Record<string, unknown>
@@ -331,9 +389,14 @@ export function getQualificationProfileText(
       summaryParts.push(`${yearsInCurrentRole} years in current role`);
     }
   }
+  const profileLanguage = getStringProperty(profile, "profileLanguage")?.trim();
   return [
     getStringProperty(profile, "headline"),
     getStringProperty(profile, "summary"),
+    formatQualificationLanguages(profile.languages),
+    profileLanguage
+      ? `LinkedIn profile language: ${formatProfileLanguageCode(profileLanguage)}`
+      : undefined,
     summaryParts.length > 0
       ? `Experience summary: ${summaryParts.join(", ")}`
       : undefined,

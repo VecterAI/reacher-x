@@ -71,6 +71,7 @@ const PROFILE_PROJECTION_KEYS = [
   "title",
   "company",
   "languages",
+  "profileLanguage",
   "positions",
   "experience",
   "education",

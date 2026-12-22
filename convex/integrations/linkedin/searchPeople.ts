@@ -79,6 +79,7 @@ export interface LinkedInPeopleBatchSearchResult {
   success: boolean;
   people: LinkedInPerson[];
   matchedQueriesByPersonUrn: Record<string, string[]>;
+  matchedProfileLanguageByPersonUrn: Record<string, string>;
   errors: Array<{ query: string; error: string }>;
   queryStats: LinkedInPeopleQueryStat[];
   queryResults: Array<{
@@ -435,6 +436,7 @@ export const searchBatch = action({
         success: false,
         people: [],
         matchedQueriesByPersonUrn: {},
+        matchedProfileLanguageByPersonUrn: {},
         errors: [{ query: "*", error: "No valid queries provided" }],
         queryStats: [],
         queryResults: [],
@@ -513,6 +515,7 @@ export const searchBatch = action({
 
     const allPeople: LinkedInPerson[] = [];
     const matchedQueriesByPersonUrn = new Map<string, Set<string>>();
+    const matchedProfileLanguageByPersonUrn = new Map<string, string>();
     const errors: Array<{ query: string; error: string }> = [];
     const queryStats: LinkedInPeopleQueryStat[] = [];
     const queryResults: LinkedInPeopleBatchSearchResult["queryResults"] = [];
@@ -588,6 +591,7 @@ export const searchBatch = action({
               peopleFound: result.people.length,
             });
 
+            const attemptLanguage = finalAttempt.profileLanguage?.trim();
             for (const person of result.people) {
               const key = person.urn || person.profileID || person.url;
               if (!key) continue;
@@ -595,6 +599,12 @@ export const searchBatch = action({
                 matchedQueriesByPersonUrn.get(key) ?? new Set<string>();
               matchedQueries.add(query);
               matchedQueriesByPersonUrn.set(key, matchedQueries);
+              if (
+                attemptLanguage &&
+                !matchedProfileLanguageByPersonUrn.has(key)
+              ) {
+                matchedProfileLanguageByPersonUrn.set(key, attemptLanguage);
+              }
             }
 
             matched = true;
@@ -668,6 +678,9 @@ export const searchBatch = action({
         Array.from(matchedQueriesByPersonUrn.entries()).map(
           ([urn, queries]) => [urn, Array.from(queries)]
         )
+      ),
+      matchedProfileLanguageByPersonUrn: Object.fromEntries(
+        matchedProfileLanguageByPersonUrn.entries()
       ),
       errors,
       queryStats,
