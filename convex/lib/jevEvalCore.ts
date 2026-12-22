@@ -59,7 +59,10 @@ const PROFILE_PROJECTION_KEYS = [
   "headline",
   "description",
   "bio",
+  "summary",
+  "about",
   "location",
+  "geo",
   "created_at",
   "followers_count",
   "friends_count",
@@ -67,7 +70,68 @@ const PROFILE_PROJECTION_KEYS = [
   "verified",
   "title",
   "company",
+  "languages",
+  "positions",
+  "experience",
+  "education",
 ] as const;
+
+const SUBSTANTIVE_PROFILE_TEXT_KEYS = [
+  "headline",
+  "description",
+  "bio",
+  "summary",
+  "about",
+  "location",
+  "title",
+  "company",
+] as const;
+
+function hasSubstantiveEntry(value: unknown): boolean {
+  if (typeof value === "string") return value.trim().length > 0;
+  if (Array.isArray(value)) return value.some(hasSubstantiveEntry);
+  if (value && typeof value === "object") {
+    return Object.values(value).some(hasSubstantiveEntry);
+  }
+  return false;
+}
+
+/**
+ * Returns true when profileData carries non-empty descriptive text usable for
+ * profile-only Jev pre-filtering when no post evidence exists yet.
+ */
+export function hasSubstantiveProfileData(
+  profileData: Record<string, unknown>
+): boolean {
+  for (const key of SUBSTANTIVE_PROFILE_TEXT_KEYS) {
+    const value = profileData[key];
+    if (typeof value === "string" && value.trim().length > 0) {
+      return true;
+    }
+  }
+  const geo = profileData.geo;
+  if (
+    geo &&
+    typeof geo === "object" &&
+    !Array.isArray(geo) &&
+    typeof (geo as Record<string, unknown>).full === "string" &&
+    ((geo as Record<string, unknown>).full as string).trim().length > 0
+  ) {
+    return true;
+  }
+  for (const arrayKey of [
+    "languages",
+    "positions",
+    "experience",
+    "education",
+  ]) {
+    const value = profileData[arrayKey];
+    if (Array.isArray(value) && value.some(hasSubstantiveEntry)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
@@ -104,16 +168,36 @@ function truncateText(value: string, maxChars: number): string {
   return `${stripUnpairedSurrogates(normalized.slice(0, maxChars)).trimEnd()}…`;
 }
 
+function sanitizeProfileValue(
+  value: unknown,
+  maxSerializedChars: number
+): unknown {
+  if (typeof value === "string") return sanitizeStateText(value);
+  if (typeof value === "number" || typeof value === "boolean") return value;
+  if (Array.isArray(value) || (value && typeof value === "object")) {
+    try {
+      const serialized = JSON.stringify(value);
+      if (serialized && serialized.length <= maxSerializedChars) {
+        return JSON.parse(stripUnpairedSurrogates(serialized)) as unknown;
+      }
+      if (serialized) {
+        return truncateText(serialized, maxSerializedChars);
+      }
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
 function projectProfileData(
   profileData: Record<string, unknown>
 ): Record<string, unknown> {
   const projected: Record<string, unknown> = {};
   for (const key of PROFILE_PROJECTION_KEYS) {
-    const value = profileData[key];
-    if (typeof value === "string") {
-      projected[key] = sanitizeStateText(value);
-    } else if (typeof value === "number" || typeof value === "boolean") {
-      projected[key] = value;
+    const sanitized = sanitizeProfileValue(profileData[key], 4_000);
+    if (sanitized !== undefined) {
+      projected[key] = sanitized;
     }
   }
   if (Object.keys(projected).length === 0) {
@@ -298,10 +382,23 @@ export function buildJevQualificationState(args: {
 export function buildJevQualificationQuestions(args: {
   targetingSpec: WorkspaceTargetingSpec;
   candidates: QualificationCandidate[];
+  includeActivityCriteria?: boolean;
+  criterionIds?: ReadonlySet<string>;
+  includeGoalAssessment?: boolean;
+  includeSupportQuestions?: boolean;
 }): Record<string, JevQuestion> {
   const questions: Record<string, JevQuestion> = {};
+  const includeActivityCriteria = args.includeActivityCriteria ?? true;
+  const includeGoalAssessment = args.includeGoalAssessment ?? true;
+  const includeSupportQuestions = args.includeSupportQuestions ?? true;
 
   for (const criterion of args.targetingSpec.criteria) {
+    if (args.criterionIds && !args.criterionIds.has(criterion.id)) {
+      continue;
+    }
+    if (!includeActivityCriteria && criterion.evidence === "activity") {
+      continue;
+    }
     questions[`criterion_${criterion.id}`] = {
       type: "choice",
       instructions: {
@@ -313,19 +410,21 @@ export function buildJevQualificationQuestions(args: {
     };
   }
 
-  questions.goal_assessment = {
-    type: "choice",
-    instructions:
-      "Separate the factual audience match from usefulness for the user's objective in the state. Missing proof that the author wants the offered service is unknown, not a contradiction. Missing preferred geography or format is not a contradiction.",
-    criteria: {
-      compatible:
-        "Nothing in the evidence contradicts the user's objective; the author is plausibly useful to contact for this goal.",
-      unknown:
-        "The evidence does not establish whether contacting this person serves the user's objective.",
-      contradicted:
-        "The evidence directly contradicts the user's objective, such as an explicit refusal of the offered service.",
-    },
-  };
+  if (includeGoalAssessment) {
+    questions.goal_assessment = {
+      type: "choice",
+      instructions:
+        "Separate the factual audience match from usefulness for the user's objective in the state. Missing proof that the author wants the offered service is unknown, not a contradiction. Missing preferred geography or format is not a contradiction.",
+      criteria: {
+        compatible:
+          "Nothing in the evidence contradicts the user's objective; the author is plausibly useful to contact for this goal.",
+        unknown:
+          "The evidence does not establish whether contacting this person serves the user's objective.",
+        contradicted:
+          "The evidence directly contradicts the user's objective, such as an explicit refusal of the offered service.",
+      },
+    };
+  }
 
   questions.likely_bot = {
     type: "noul",
@@ -338,19 +437,21 @@ export function buildJevQualificationQuestions(args: {
     },
   };
 
-  args.candidates.forEach((candidate, index) => {
-    const published =
-      candidate.publishedAt === undefined ? "unknown" : candidate.publishedAt;
-    questions[`support_${index}`] = {
-      type: "noul",
-      instructions: `Candidate source "${candidate.candidateId}" (${candidate.contentType}, published ${published}). Decide whether this post is usable evidence for the workspace's targeting criteria: authored by the prospect and about their own work, role, company, or the topics the criteria describe.`,
-      criteria: {
-        true: "The post is prospect-authored and relevant to at least one targeting criterion in the state.",
-        false:
-          "The post is unrelated to the targeting criteria, is not prospect-authored, or is unusable as evidence.",
-      },
-    };
-  });
+  if (includeSupportQuestions) {
+    args.candidates.forEach((candidate, index) => {
+      const published =
+        candidate.publishedAt === undefined ? "unknown" : candidate.publishedAt;
+      questions[`support_${index}`] = {
+        type: "noul",
+        instructions: `Candidate source "${candidate.candidateId}" (${candidate.contentType}, published ${published}). Decide whether this post is usable evidence for the workspace's targeting criteria: authored by the prospect and about their own work, role, company, or the topics the criteria describe.`,
+        criteria: {
+          true: "The post is prospect-authored and relevant to at least one targeting criterion in the state.",
+          false:
+            "The post is unrelated to the targeting criteria, is not prospect-authored, or is unusable as evidence.",
+        },
+      };
+    });
+  }
 
   return questions;
 }

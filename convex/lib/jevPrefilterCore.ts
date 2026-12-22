@@ -1,12 +1,49 @@
-// Pure decision logic for the Jev qualification pre-filter (shadow mode).
+// Pure decision logic for the Jev qualification pre-filter (shadow/enforce).
 // The filter may only act on hard-fail signals measured to be safe on stored
 // verdicts; soft judgment stays with the qualification model.
 
 import type { JevAnswer } from "./jevClient";
-import type { WorkspaceTargetingSpec } from "./targetingSpecCore";
+import type {
+  TargetingCriterion,
+  WorkspaceTargetingSpec,
+} from "./targetingSpecCore";
 
 export const JEV_PREFILTER_HARD_FAIL_CONFIDENCE = 0.9;
 export const JEV_PREFILTER_BOT_CONFIDENCE = 0.9;
+
+const TENURE_OR_EXPERIENCE_PATTERN =
+  /(?:\b(?:\d+\+?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty)(?:[\s-]+(?:one|two|three|four|five|six|seven|eight|nine))?(?:[\s-]+(?:or\s+more|plus))?[\s-]+years?\b|\btenure\b|\byears?\s+of\s+experience\b|\bseniority\s+duration\b|\bwork\s+history\s+length\b)/i;
+
+/**
+ * Skip pre-filter kills on tenure/years-of-experience criteria until role-date
+ * extraction is reliable (#161/#165).
+ */
+export function isTenureOrExperienceCriterion(
+  criterion: TargetingCriterion
+): boolean {
+  const haystack = `${criterion.label} ${criterion.description}`;
+  return TENURE_OR_EXPERIENCE_PATTERN.test(haystack);
+}
+
+/**
+ * Whether a criterion is eligible for Jev pre-filter hard-fail checks given
+ * whether post evidence is available.
+ */
+export function isJevPrefilterCriterionEligible(
+  criterion: TargetingCriterion,
+  hasPosts: boolean
+): boolean {
+  if (criterion.kind !== "exclusion" && criterion.kind !== "required") {
+    return false;
+  }
+  if (isTenureOrExperienceCriterion(criterion)) {
+    return false;
+  }
+  if (!hasPosts && criterion.evidence === "activity") {
+    return false;
+  }
+  return true;
+}
 
 export type JevPrefilterSignalReason = {
   kind: "exclusion_match" | "required_miss" | "likely_bot";
@@ -31,7 +68,9 @@ function getChoiceProbability(answer: JevAnswer): number | undefined {
 export function evaluateJevHardFailSignals(args: {
   targetingSpec: WorkspaceTargetingSpec;
   answers: Record<string, JevAnswer>;
+  hasPosts?: boolean;
 }): JevPrefilterDecision {
+  const hasPosts = args.hasPosts ?? true;
   const reasons: JevPrefilterSignalReason[] = [];
 
   const botAnswer = args.answers.likely_bot;
@@ -44,6 +83,7 @@ export function evaluateJevHardFailSignals(args: {
   }
 
   for (const criterion of args.targetingSpec.criteria) {
+    if (!isJevPrefilterCriterionEligible(criterion, hasPosts)) continue;
     const answer = args.answers[`criterion_${criterion.id}`];
     if (!answer || answer.type !== "choice") continue;
     const probability = getChoiceProbability(answer);
