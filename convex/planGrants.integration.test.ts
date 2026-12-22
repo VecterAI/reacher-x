@@ -382,15 +382,26 @@ describe("complimentary plan grants", () => {
     }
   );
 
-  test("unknown user fails and one user's grant never affects another", async () => {
+  test("unknown user creates an isolated pending grant and unknown revoke still fails", async () => {
     const f = await fixture();
     await expect(
-      f.t.mutation(internal.testerPlans.grantTesterPlanByEmail, {
+      f.t.mutation(internal.testerPlans.revokeTesterPlanByEmail, {
+        email: "missing@example.com",
+      })
+    ).rejects.toThrow("User or pending grant not found");
+    const pending = await f.t.mutation(
+      internal.testerPlans.grantTesterPlanByEmail,
+      {
         email: "missing@example.com",
         tier: "pro",
         durationDays: 1,
-      })
-    ).rejects.toThrow("User not found");
+      }
+    );
+    expect(pending).toMatchObject({
+      pending: true,
+      email: "missing@example.com",
+      tier: "pro",
+    });
     const other = await f.t.run((ctx) =>
       ctx.db.insert("users", {
         workosUserId: "other",
@@ -425,6 +436,8 @@ describe("complimentary plan grants", () => {
       tier: "hobby",
       complimentaryGrant: { tier: "hobby", expiresAt: NOW + 30 * DAY },
     });
+    expect(result.pending).toBe(false);
+    if (result.pending) throw new Error("Expected active grant summary");
     expect(result.externalSubscriptionId).toBeUndefined();
     const publicPlan = await f.t
       .withIdentity({ subject: f.email })
@@ -653,4 +666,421 @@ describe("complimentary plan grants", () => {
       ).rejects.toThrow("prospectsLimit must be a positive whole number.");
     }
   );
+});
+
+describe("pre-signup complimentary plan grants", () => {
+  test("durationDays starts at verified sign-in and applies custom prospectsLimit", async () => {
+    const t = convexTest(schema, modules);
+    polarTest.register(t);
+
+    const granted = await t.mutation(
+      internal.testerPlans.grantTesterPlanByEmail,
+      {
+        email: " MaryLim@VAMI.Agency ",
+        tier: "base",
+        durationDays: 7,
+        prospectsLimit: 150,
+      }
+    );
+    expect(granted.pending).toBe(true);
+    if (!granted.pending) throw new Error("Expected pending grant summary");
+    expect("userId" in granted).toBe(false);
+    expect(granted).toMatchObject({
+      success: true,
+      pending: true,
+      email: "marylim@vami.agency",
+      tier: "base",
+      prospectsLimit: 150,
+      workspacesLimit: PLAN_LIMITS.base.workspacesLimit,
+      complimentaryGrant: {
+        tier: "base",
+        prospectsLimit: 150,
+        durationDays: 7,
+      },
+    });
+    expect(
+      await t.query(internal.testerPlans.getTesterPlanByEmail, {
+        email: "marylim@vami.agency",
+      })
+    ).toMatchObject({
+      pending: true,
+      email: "marylim@vami.agency",
+      tier: "base",
+      prospectsLimit: 150,
+    });
+
+    // Advance 2 days before signup; the 7-day clock must not start yet.
+    const signupTime = NOW + 2 * DAY;
+    vi.setSystemTime(signupTime);
+
+    const userId = await t
+      .withIdentity({
+        subject: "workos-mary",
+        email: "MaryLim@vami.agency",
+        emailVerified: true,
+      })
+      .mutation(api.users.createOrUpdateUser, {
+        workosUserId: "workos-mary",
+        email: "MaryLim@vami.agency",
+      });
+
+    const pendingLeft = await t.run((ctx) =>
+      ctx.db.query("pendingComplimentaryPlanGrants").take(10)
+    );
+    expect(pendingLeft).toHaveLength(0);
+
+    const summary = await t.query(internal.testerPlans.getTesterPlanByEmail, {
+      email: "marylim@vami.agency",
+    });
+    expect(summary).toMatchObject({
+      pending: false,
+      userId,
+      tier: "base",
+      prospectsLimit: 150,
+      complimentaryGrant: {
+        tier: "base",
+        prospectsLimit: 150,
+        expiresAt: signupTime + 7 * DAY,
+      },
+    });
+
+    // Still active just before 7 days post-signup, then expires cleanly.
+    vi.advanceTimersByTime(7 * DAY - 1);
+    await t.finishInProgressScheduledFunctions();
+    expect(
+      (
+        await t.query(internal.testerPlans.getTesterPlanByEmail, {
+          email: "marylim@vami.agency",
+        })
+      )?.tier
+    ).toBe("base");
+
+    vi.advanceTimersByTime(1);
+    await t.finishInProgressScheduledFunctions();
+    const expired = await t.query(internal.testerPlans.getTesterPlanByEmail, {
+      email: "marylim@vami.agency",
+    });
+    expect(expired).toMatchObject({
+      pending: false,
+      tier: "free",
+      prospectsLimit: PLAN_LIMITS.free.prospectsLimit,
+      complimentaryGrant: null,
+    });
+  });
+
+  test("fixed expiresAt grants claim before expiry, discard after expiry, and sweep in recovery", async () => {
+    const t = convexTest(schema, modules);
+    polarTest.register(t);
+
+    await t.mutation(internal.testerPlans.grantTesterPlanByEmail, {
+      email: "early@example.com",
+      tier: "hobby",
+      expiresAt: NOW + 5 * DAY,
+    });
+    await t.mutation(internal.testerPlans.grantTesterPlanByEmail, {
+      email: "late@example.com",
+      tier: "base",
+      expiresAt: NOW + 2 * DAY,
+    });
+    await t.mutation(internal.testerPlans.grantTesterPlanByEmail, {
+      email: "sweep@example.com",
+      tier: "pro",
+      expiresAt: NOW + DAY,
+    });
+
+    vi.setSystemTime(NOW + 3 * DAY);
+    await t
+      .withIdentity({
+        subject: "workos-early",
+        email: "early@example.com",
+        emailVerified: true,
+      })
+      .mutation(api.users.createOrUpdateUser, {
+        workosUserId: "workos-early",
+        email: "early@example.com",
+      });
+    expect(
+      await t.query(internal.testerPlans.getTesterPlanByEmail, {
+        email: "early@example.com",
+      })
+    ).toMatchObject({
+      pending: false,
+      tier: "hobby",
+      complimentaryGrant: { tier: "hobby", expiresAt: NOW + 5 * DAY },
+    });
+
+    // Late signup discards the expired pending grant without upgrading.
+    await t
+      .withIdentity({
+        subject: "workos-late",
+        email: "late@example.com",
+        emailVerified: true,
+      })
+      .mutation(api.users.createOrUpdateUser, {
+        workosUserId: "workos-late",
+        email: "late@example.com",
+      });
+    expect(
+      await t.query(internal.testerPlans.getTesterPlanByEmail, {
+        email: "late@example.com",
+      })
+    ).toMatchObject({
+      pending: false,
+      tier: "free",
+      complimentaryGrant: null,
+    });
+
+    expect(
+      await t.query(internal.testerPlans.getTesterPlanByEmail, {
+        email: "sweep@example.com",
+      })
+    ).toBeNull();
+    await t.mutation(internal.testerPlans.recoverExpiredGrantsInternal, {});
+    const remaining = await t.run((ctx) =>
+      ctx.db.query("pendingComplimentaryPlanGrants").take(10)
+    );
+    expect(remaining).toHaveLength(0);
+  });
+
+  test("replaces and revokes pending grants cleanly", async () => {
+    const t = convexTest(schema, modules);
+    polarTest.register(t);
+
+    await t.mutation(internal.testerPlans.grantTesterPlanByEmail, {
+      email: "replace@example.com",
+      tier: "hobby",
+      durationDays: 7,
+    });
+    const replaced = await t.mutation(
+      internal.testerPlans.grantTesterPlanByEmail,
+      {
+        email: "REPLACE@EXAMPLE.COM",
+        tier: "pro",
+        durationDays: 14,
+        prospectsLimit: 250,
+      }
+    );
+    expect(replaced).toMatchObject({
+      pending: true,
+      email: "replace@example.com",
+      tier: "pro",
+      prospectsLimit: 250,
+      complimentaryGrant: {
+        tier: "pro",
+        durationDays: 14,
+        prospectsLimit: 250,
+      },
+    });
+    const rows = await t.run((ctx) =>
+      ctx.db.query("pendingComplimentaryPlanGrants").take(10)
+    );
+    expect(rows).toHaveLength(1);
+
+    const revoked = await t.mutation(
+      internal.testerPlans.revokeTesterPlanByEmail,
+      { email: "replace@example.com" }
+    );
+    expect(revoked).toMatchObject({
+      success: true,
+      pending: false,
+      tier: "free",
+      complimentaryGrant: null,
+    });
+    expect(
+      await t.query(internal.testerPlans.getTesterPlanByEmail, {
+        email: "replace@example.com",
+      })
+    ).toBeNull();
+    await expect(
+      t.mutation(internal.testerPlans.revokeTesterPlanByEmail, {
+        email: "never-existed@example.com",
+      })
+    ).rejects.toThrow("User or pending grant not found");
+  });
+
+  test("blocks claiming a pending grant with a spoofed or unverified JWT email", async () => {
+    const t = convexTest(schema, modules);
+    polarTest.register(t);
+
+    await t.mutation(internal.testerPlans.grantTesterPlanByEmail, {
+      email: "mary@example.com",
+      tier: "base",
+      durationDays: 7,
+      prospectsLimit: 150,
+    });
+
+    await t
+      .withIdentity({
+        subject: "workos-attacker",
+        email: "attacker@example.com",
+        emailVerified: true,
+      })
+      .mutation(api.users.createOrUpdateUser, {
+        workosUserId: "workos-attacker",
+        email: "mary@example.com",
+      });
+
+    await t
+      .withIdentity({
+        subject: "workos-unverified",
+        email: "mary@example.com",
+        emailVerified: false,
+      })
+      .mutation(api.users.createOrUpdateUser, {
+        workosUserId: "workos-unverified",
+        email: "mary@example.com",
+      });
+
+    await t.finishInProgressScheduledFunctions();
+    const stillPending = await t.run((ctx) =>
+      ctx.db.query("pendingComplimentaryPlanGrants").take(10)
+    );
+    expect(stillPending).toHaveLength(1);
+    const active = await t.run((ctx) =>
+      ctx.db.query("complimentaryPlanGrants").take(10)
+    );
+    expect(active).toHaveLength(0);
+  });
+
+  test("verifies email via WorkOS API when AuthKit JWT omits email claims", async () => {
+    vi.stubEnv("WORKOS_API_KEY", "test-workos-key");
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    try {
+      const t = convexTest(schema, modules);
+      polarTest.register(t);
+
+      await t.mutation(internal.testerPlans.grantTesterPlanByEmail, {
+        email: "mary@example.com",
+        tier: "base",
+        durationDays: 7,
+        prospectsLimit: 150,
+      });
+
+      // Mismatched verified email from WorkOS must not claim.
+      fetchSpy.mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            email: "attacker@example.com",
+            email_verified: true,
+          }),
+          { status: 200 }
+        )
+      );
+      await t
+        .withIdentity({ subject: "workos-spoof" })
+        .mutation(api.users.createOrUpdateUser, {
+          workosUserId: "workos-spoof",
+          email: "mary@example.com",
+        });
+      vi.advanceTimersByTime(0);
+      await t.finishInProgressScheduledFunctions();
+      expect(
+        await t.run((ctx) =>
+          ctx.db.query("pendingComplimentaryPlanGrants").take(10)
+        )
+      ).toHaveLength(1);
+
+      // Unverified matching email from WorkOS must not claim.
+      fetchSpy.mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            email: "mary@example.com",
+            email_verified: false,
+          }),
+          { status: 200 }
+        )
+      );
+      await t
+        .withIdentity({ subject: "workos-unverified-api" })
+        .mutation(api.users.createOrUpdateUser, {
+          workosUserId: "workos-unverified-api",
+          email: "mary@example.com",
+        });
+      vi.advanceTimersByTime(0);
+      await t.finishInProgressScheduledFunctions();
+      expect(
+        await t.run((ctx) =>
+          ctx.db.query("pendingComplimentaryPlanGrants").take(10)
+        )
+      ).toHaveLength(1);
+
+      // Verified email that does not match stored user.email must not claim
+      // into a mismatched user row.
+      await t.mutation(internal.testerPlans.grantTesterPlanByEmail, {
+        email: "alice@example.com",
+        tier: "pro",
+        durationDays: 7,
+      });
+      fetchSpy.mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            email: "alice@example.com",
+            email_verified: true,
+          }),
+          { status: 200 }
+        )
+      );
+      await t
+        .withIdentity({ subject: "workos-alice-spoofing-mary" })
+        .mutation(api.users.createOrUpdateUser, {
+          workosUserId: "workos-alice-spoofing-mary",
+          email: "mary@example.com",
+        });
+      vi.advanceTimersByTime(0);
+      await t.finishInProgressScheduledFunctions();
+      expect(
+        await t.query(internal.testerPlans.getTesterPlanByEmail, {
+          email: "alice@example.com",
+        })
+      ).toMatchObject({ pending: true, email: "alice@example.com" });
+
+      // Verified matching email from WorkOS claims the grant immediately.
+      fetchSpy.mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            email: "mary@example.com",
+            email_verified: true,
+          }),
+          { status: 200 }
+        )
+      );
+      const maryUserId = await t
+        .withIdentity({ subject: "workos-mary-api" })
+        .mutation(api.users.createOrUpdateUser, {
+          workosUserId: "workos-mary-api",
+          email: "mary@example.com",
+        });
+      vi.advanceTimersByTime(0);
+      await t.finishInProgressScheduledFunctions();
+
+      expect(
+        await t.run((ctx) =>
+          ctx.db
+            .query("pendingComplimentaryPlanGrants")
+            .withIndex("by_email", (q) => q.eq("email", "mary@example.com"))
+            .unique()
+        )
+      ).toBeNull();
+      expect(
+        await t.query(internal.testerPlans.getTesterPlanByEmail, {
+          email: "alice@example.com",
+        })
+      ).toMatchObject({ pending: true, email: "alice@example.com" });
+      expect(
+        await t.query(internal.plans.getPaidFeatureEligibilityByUserId, {
+          userId: maryUserId,
+        })
+      ).toMatchObject({ allowed: true });
+      expect(
+        await t.run((ctx) =>
+          ctx.db
+            .query("userPlans")
+            .withIndex("by_user", (q) => q.eq("userId", maryUserId))
+            .unique()
+        )
+      ).toMatchObject({ tier: "base", prospectsLimit: 150 });
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
 });

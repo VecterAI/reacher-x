@@ -7,6 +7,7 @@ import {
   discoveryStageValidator,
   planTierValidator,
   complimentaryPlanGrantValidator,
+  pendingComplimentaryPlanGrantValidator,
   prospectListSortValidator,
   prospectPlatformValidator,
   qualificationSourceValidator,
@@ -1049,6 +1050,13 @@ export default defineSchema({
   /** One current complimentary grant per user, independent of Polar billing. */
   complimentaryPlanGrants: defineTable(complimentaryPlanGrantValidator)
     .index("by_userId", ["userId"])
+    .index("by_expiresAt", ["expiresAt"]),
+
+  /** One pre-signup complimentary grant per normalized email, claimed on verified sign-in. */
+  pendingComplimentaryPlanGrants: defineTable(
+    pendingComplimentaryPlanGrantValidator
+  )
+    .index("by_email", ["email"])
     .index("by_expiresAt", ["expiresAt"]),
 
   /**

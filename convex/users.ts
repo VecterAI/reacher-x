@@ -1,5 +1,9 @@
+import { internal } from "./_generated/api";
 import { internalQuery, mutation, query } from "./lib/functionBuilders";
 import { getCurrentUTCTimestamp } from "../shared/lib/utils/time/timeUtils";
+import { normalizeEmailAddress } from "../shared/lib/utils/contact/contactUtils";
+import { getPendingComplimentaryGrant } from "./lib/planGrantCore";
+import { claimPendingComplimentaryGrantForUser } from "./lib/planTransitionCore";
 import {
   createOrUpdateUserArgsValidator,
   getUserByWorkosIdArgsValidator,
@@ -50,26 +54,65 @@ export const createOrUpdateUser = mutation({
       )
       .first();
 
+    const normalizedArgsEmail = normalizeEmailAddress(args.email);
+    let userId;
     if (existingUser) {
-      // Update existing user
+      // Update existing user without altering existing email casing.
       await ctx.db.patch(existingUser._id, {
         email: args.email,
         firstName: args.firstName,
         lastName: args.lastName,
         profileImageUrl: args.profileImageUrl,
       });
-      // Return the existing user's ID
-      return existingUser._id;
+      userId = existingUser._id;
     } else {
-      // Create new user
-      return ctx.db.insert("users", {
+      // Create new user with normalized email so email-based lookups match reliably.
+      userId = await ctx.db.insert("users", {
         workosUserId: args.workosUserId,
-        email: args.email,
+        email: normalizedArgsEmail ?? args.email,
         firstName: args.firstName,
         lastName: args.lastName,
         profileImageUrl: args.profileImageUrl,
       });
     }
+
+    const pendingGrant = normalizedArgsEmail
+      ? await getPendingComplimentaryGrant(ctx, normalizedArgsEmail)
+      : null;
+    if (pendingGrant) {
+      const identityEmail =
+        typeof identity.email === "string"
+          ? normalizeEmailAddress(identity.email)
+          : undefined;
+      if (identityEmail !== undefined) {
+        if (
+          identity.emailVerified === true &&
+          identityEmail === pendingGrant.email
+        ) {
+          await claimPendingComplimentaryGrantForUser(ctx, {
+            userId,
+            email: identityEmail,
+          });
+        } else if (
+          identityEmail === pendingGrant.email &&
+          identity.emailVerified === undefined
+        ) {
+          await ctx.scheduler.runAfter(
+            0,
+            internal.testerPlans.verifyAndClaimPendingGrantInternal,
+            { userId, workosUserId: args.workosUserId }
+          );
+        }
+      } else {
+        await ctx.scheduler.runAfter(
+          0,
+          internal.testerPlans.verifyAndClaimPendingGrantInternal,
+          { userId, workosUserId: args.workosUserId }
+        );
+      }
+    }
+
+    return userId;
   },
 });
 
