@@ -850,6 +850,8 @@ export function LinkedInCommentThread({
               initialValue={topLevelInitialValue}
               disabled={isPostingTopLevel}
               localMentionEntities={topLevelMentionEntities}
+              replyToText={(thread?.resolvedPost ?? post).text}
+              replyToAuthorHandle={(thread?.resolvedPost ?? post).author.name}
               onSubmit={handleTopLevelSubmit}
             />
           ) : thread?.eligibility.reasonLabel ? (

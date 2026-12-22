@@ -216,6 +216,15 @@ export function LinkedInCommentItem({
               initialValue={replyComposerInitialValue}
               disabled={disabled}
               localMentionEntities={replyMentionEntities}
+              replyToText={comment.text}
+              parentPostText={
+                sourcePost?.text
+                  ? sourcePost.author?.name
+                    ? `${sourcePost.author.name}: ${sourcePost.text}`
+                    : sourcePost.text
+                  : undefined
+              }
+              replyToAuthorHandle={comment.author.name}
               onCancel={onToggleReplyComposer}
               onSubmit={onReplySubmit}
             />
