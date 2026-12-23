@@ -69,7 +69,10 @@ async function seedProspect(
   });
 }
 
-function stubTregFetch(asked: string[]) {
+function stubTregFetch(
+  asked: string[],
+  options: { providerEmail?: string } = {}
+) {
   vi.stubEnv("LINKEDIN_DATA_PROVIDER", "treg");
   vi.stubEnv("TREG_API_KEY", "test");
   vi.stubGlobal("fetch", async (url: string) => {
@@ -88,6 +91,7 @@ function stubTregFetch(asked: string[]) {
           coverPicture: { url: BANNER },
           followerCount: 1200,
           connectionsCount: 450,
+          ...(options.providerEmail ? { email: options.providerEmail } : {}),
           websites: [{ url: "https://profile.example.test", category: "WORK" }],
           experiences: [
             {
@@ -147,6 +151,7 @@ describe("getLinkedInProfileSupplemental on Treg path", () => {
     expect(asked).toEqual(["treg.linkedin.user.profile"]);
     expect(supplemental).toEqual({
       relationshipStatusKnown: false,
+      contactSource: "cached",
       contact: {
         emailAddress: "cached@example.test",
         websites: [{ url: "https://cached.example.test", category: "OTHER" }],
@@ -162,7 +167,39 @@ describe("getLinkedInProfileSupplemental on Treg path", () => {
     expect(merged.connectionCount).toBe(450);
     expect(merged.contact).toEqual({
       emailAddress: "cached@example.test",
-      websites: [{ url: "https://cached.example.test", category: "OTHER" }],
+      websites: [{ url: "https://profile.example.test", category: "WORK" }],
+    });
+  });
+
+  test("keeps live Treg provider email and websites over cached prospect contact", async () => {
+    const asked: string[] = [];
+    stubTregFetch(asked, { providerEmail: "live@example.test" });
+
+    const t = convexTest(schema, modules);
+    const prospectId = await seedProspect(t, {
+      email: "cached@example.test",
+      websiteUrl: "https://cached.example.test",
+    });
+    const authed = t.withIdentity({ subject: "supplemental-user" });
+
+    const baseProfile = await authed.action(api.linkedin.getLinkedInProfile, {
+      prospectId,
+    });
+    const supplemental = await authed.action(
+      api.linkedin.getLinkedInProfileSupplemental,
+      {
+        prospectId,
+        profileUrn: baseProfile!.urn,
+        username: baseProfile!.username,
+        providerId: baseProfile!.urn,
+      }
+    );
+
+    expect(asked).toEqual(["treg.linkedin.user.profile"]);
+    const merged = mergeLinkedInProfileSupplemental(baseProfile!, supplemental);
+    expect(merged.contact).toEqual({
+      emailAddress: "live@example.test",
+      websites: [{ url: "https://profile.example.test", category: "WORK" }],
     });
   });
 

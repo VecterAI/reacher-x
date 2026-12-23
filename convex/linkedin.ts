@@ -3975,6 +3975,11 @@ export const getLinkedInProfileSupplemental = action({
       toOptionalNumber(overviewResult?.followerCount);
     const isCreator = liveProfile?.is_creator ?? overviewResult?.creator;
     const isPremium = liveProfile?.is_premium ?? overviewResult?.premium;
+    const contactSource: "provider" | "cached" | undefined = contactInfoResult
+      ? "provider"
+      : resolvedContactInfo
+        ? "cached"
+        : undefined;
     const contact = resolvedContactInfo
       ? {
           emailAddress: resolvedContactInfo.emailAddress,
@@ -4018,7 +4023,12 @@ export const getLinkedInProfileSupplemental = action({
       ...(backgroundImageUrl !== undefined ? { backgroundImageUrl } : {}),
       ...(connectionCount !== undefined ? { connectionCount } : {}),
       ...(connectionStatus !== undefined ? { connectionStatus } : {}),
-      ...(contact !== undefined ? { contact } : {}),
+      ...(contact !== undefined
+        ? {
+            contact,
+            ...(contactSource !== undefined ? { contactSource } : {}),
+          }
+        : {}),
       relationshipStatusKnown: Boolean(liveProfile),
       ...(currentCompany !== undefined ? { currentCompany } : {}),
       ...(featuredPosts !== undefined ? { featuredPosts } : {}),

@@ -154,4 +154,89 @@ describe("mergeLinkedInProfileSupplemental", () => {
     expect(merged.contact).toBeUndefined();
     expect("contact" in merged).toBe(false);
   });
+
+  test("keeps live base contact over cached supplemental contact and only fills missing fields", () => {
+    const base = makeBaseProfile({
+      contact: {
+        emailAddress: "live@example.test",
+        websites: [{ url: "https://live.example.test", category: "WORK" }],
+      },
+    });
+    const merged = mergeLinkedInProfileSupplemental(base, {
+      contactSource: "cached",
+      contact: {
+        emailAddress: "cached@example.test",
+        websites: [{ url: "https://cached.example.test", category: "OTHER" }],
+      },
+    });
+
+    expect(merged.contact).toEqual({
+      emailAddress: "live@example.test",
+      websites: [{ url: "https://live.example.test", category: "WORK" }],
+    });
+    expect("contactSource" in merged).toBe(false);
+
+    const baseWithoutEmail = makeBaseProfile({
+      contact: {
+        emailAddress: null,
+        websites: [{ url: "https://live.example.test", category: "WORK" }],
+      },
+    });
+    const filled = mergeLinkedInProfileSupplemental(baseWithoutEmail, {
+      contactSource: "cached",
+      contact: {
+        emailAddress: "cached@example.test",
+        websites: [{ url: "https://cached.example.test", category: "OTHER" }],
+      },
+    });
+
+    expect(filled.contact).toEqual({
+      emailAddress: "cached@example.test",
+      websites: [{ url: "https://live.example.test", category: "WORK" }],
+    });
+  });
+
+  test("lets supplemental provider contact override base contact", () => {
+    const base = makeBaseProfile();
+    const merged = mergeLinkedInProfileSupplemental(base, {
+      contactSource: "provider",
+      contact: {
+        emailAddress: "provider@example.test",
+        websites: [{ url: "https://provider.example.test", category: "WORK" }],
+      },
+    });
+
+    expect(merged.contact).toEqual({
+      emailAddress: "provider@example.test",
+      websites: [{ url: "https://provider.example.test", category: "WORK" }],
+    });
+    expect("contactSource" in merged).toBe(false);
+  });
+
+  test("merges currentCompany field by field without overwriting base website or logoUrl with undefined", () => {
+    const base = makeBaseProfile({
+      currentCompany: {
+        name: "Base Corp",
+        website: "https://base-corp.example.test",
+        logoUrl: "https://media.licdn.com/base-logo.png",
+        description: "Base description",
+      },
+    });
+    const merged = mergeLinkedInProfileSupplemental(base, {
+      currentCompany: {
+        name: "Acme Corp",
+        website: undefined,
+        logoUrl: undefined,
+        industry: "Software",
+      },
+    });
+
+    expect(merged.currentCompany).toEqual({
+      name: "Acme Corp",
+      website: "https://base-corp.example.test",
+      logoUrl: "https://media.licdn.com/base-logo.png",
+      description: "Base description",
+      industry: "Software",
+    });
+  });
 });

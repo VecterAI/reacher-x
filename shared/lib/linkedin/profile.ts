@@ -106,11 +106,22 @@ export type LinkedInProfileSupplementalData = Partial<
     | "isPremium"
     | "relationshipStatusKnown"
   >
->;
+> & {
+  contactSource?: "provider" | "cached";
+};
+
+function toNonEmptyString(
+  value: string | null | undefined
+): string | undefined {
+  return typeof value === "string" && value.trim().length > 0
+    ? value
+    : undefined;
+}
 
 function mergeLinkedInContact(
   base: LinkedInProfileData["contact"],
-  supplemental: LinkedInProfileSupplementalData["contact"]
+  supplemental: LinkedInProfileSupplementalData["contact"],
+  contactSource: LinkedInProfileSupplementalData["contactSource"]
 ): LinkedInProfileData["contact"] {
   if (!supplemental) {
     return base;
@@ -119,19 +130,71 @@ function mergeLinkedInContact(
     return supplemental;
   }
 
-  const supplementalEmail =
-    typeof supplemental.emailAddress === "string" &&
-    supplemental.emailAddress.trim().length > 0
-      ? supplemental.emailAddress
-      : undefined;
+  if (contactSource === "cached") {
+    return {
+      emailAddress:
+        toNonEmptyString(base.emailAddress) ??
+        toNonEmptyString(supplemental.emailAddress) ??
+        base.emailAddress ??
+        supplemental.emailAddress,
+      websites:
+        (base.websites?.length ?? 0) > 0
+          ? base.websites
+          : supplemental.websites,
+    };
+  }
 
   return {
     emailAddress:
-      supplementalEmail ?? base.emailAddress ?? supplemental.emailAddress,
+      toNonEmptyString(supplemental.emailAddress) ??
+      toNonEmptyString(base.emailAddress) ??
+      supplemental.emailAddress ??
+      base.emailAddress,
     websites:
       (supplemental.websites?.length ?? 0) > 0
         ? supplemental.websites
         : base.websites,
+  };
+}
+
+function mergeLinkedInCurrentCompany(
+  base: LinkedInProfileData["currentCompany"],
+  supplemental: LinkedInProfileSupplementalData["currentCompany"]
+): LinkedInProfileData["currentCompany"] {
+  if (!supplemental) {
+    return base;
+  }
+  if (!base) {
+    return supplemental;
+  }
+
+  return {
+    ...base,
+    ...(supplemental.name !== undefined ? { name: supplemental.name } : {}),
+    ...(supplemental.description !== undefined
+      ? { description: supplemental.description }
+      : {}),
+    ...(supplemental.website !== undefined
+      ? { website: supplemental.website }
+      : {}),
+    ...(supplemental.logoUrl !== undefined
+      ? { logoUrl: supplemental.logoUrl }
+      : {}),
+    ...(supplemental.staffCount !== undefined
+      ? { staffCount: supplemental.staffCount }
+      : {}),
+    ...(supplemental.industry !== undefined
+      ? { industry: supplemental.industry }
+      : {}),
+    ...(supplemental.headquarter !== undefined
+      ? { headquarter: supplemental.headquarter }
+      : {}),
+    ...(supplemental.specialities !== undefined
+      ? { specialities: supplemental.specialities }
+      : {}),
+    ...(supplemental.founded !== undefined
+      ? { founded: supplemental.founded }
+      : {}),
   };
 }
 
@@ -147,7 +210,10 @@ export function mergeLinkedInProfileSupplemental(
     return baseProfile;
   }
 
-  const definedSupplemental: LinkedInProfileSupplementalData = {
+  const definedSupplemental: Omit<
+    LinkedInProfileSupplementalData,
+    "contact" | "contactSource" | "currentCompany"
+  > = {
     ...(supplemental.backgroundImageUrl !== undefined
       ? { backgroundImageUrl: supplemental.backgroundImageUrl }
       : {}),
@@ -156,9 +222,6 @@ export function mergeLinkedInProfileSupplemental(
       : {}),
     ...(supplemental.connectionStatus !== undefined
       ? { connectionStatus: supplemental.connectionStatus }
-      : {}),
-    ...(supplemental.currentCompany !== undefined
-      ? { currentCompany: supplemental.currentCompany }
       : {}),
     ...(supplemental.featuredPosts !== undefined
       ? { featuredPosts: supplemental.featuredPosts }
@@ -179,13 +242,19 @@ export function mergeLinkedInProfileSupplemental(
 
   const contact = mergeLinkedInContact(
     baseProfile.contact,
-    supplemental.contact
+    supplemental.contact,
+    supplemental.contactSource
+  );
+  const currentCompany = mergeLinkedInCurrentCompany(
+    baseProfile.currentCompany,
+    supplemental.currentCompany
   );
 
   return {
     ...baseProfile,
     ...definedSupplemental,
     ...(contact !== undefined ? { contact } : {}),
+    ...(currentCompany !== undefined ? { currentCompany } : {}),
     positions: baseProfile.positions,
     recentPosts: baseProfile.recentPosts,
     recentPostsCursor: baseProfile.recentPostsCursor,
