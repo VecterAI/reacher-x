@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useMemo, startTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { api } from "@/convex/_generated/api";
 import { usePreferredShellQueryArgs, useQueryWithStatus } from "@/shared/hooks";
+import { useAppShellState } from "@/features/webapp/contexts/AppShellContext";
 import { $onboardingLock } from "@/shared/stores/onboarding";
 import {
   resolveOnboardingNavigationAction,
@@ -37,10 +38,7 @@ export function OnboardingLockGuardProvider({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const preferredShellQueryArgs = usePreferredShellQueryArgs();
-  const shellStateQuery = useQueryWithStatus(
-    api.shell.getAppShellState,
-    preferredShellQueryArgs
-  );
+  const shellStateQuery = useAppShellState();
   const workspaceStatusQuery = useQueryWithStatus(
     api.workspaces.getWorkspaceSetupStatus,
     preferredShellQueryArgs

@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 
 import { parseAsInteger, parseAsString, useQueryStates } from "nuqs";
-import { useTransition } from "react";
+import { useCallback, useEffect, useState, useTransition } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { cn } from "@/shared/lib/utils";
 import { marketingPageWidth } from "@/features/landing/ui/components/marketing/MarketingLayout";
@@ -11,12 +11,26 @@ import { BlogToolbar } from "./BlogToolbar";
 import { InfiniteScrollTrigger } from "@/shared/ui/components/InfiniteScrollTrigger";
 import {
   BLOG_PAGE_SIZE,
+  blogCategoryHref,
   filterBlogPosts,
   getBlogCategory,
   type BlogCategory,
   type BlogPostSummary,
 } from "../../lib/blogHelpers";
 import { BlogCard } from "./BlogCard";
+
+function parseCategoryFromPathname(
+  pathname: string,
+  categories: readonly BlogCategory[]
+): BlogCategory | undefined {
+  const match = /^\/blog\/category\/([^/]+)\/?$/.exec(pathname);
+  if (!match?.[1]) {
+    return undefined;
+  }
+
+  const candidate = getBlogCategory(decodeURIComponent(match[1]))?.slug;
+  return candidate && categories.includes(candidate) ? candidate : undefined;
+}
 
 export function BlogIndex({
   author,
@@ -29,11 +43,57 @@ export function BlogIndex({
   categories: readonly BlogCategory[];
   category?: BlogCategory;
 }) {
+  const [activeCategory, setActiveCategory] = useState<
+    BlogCategory | undefined
+  >(category);
   const [{ q, page }, setQuery] = useQueryStates(
     { q: parseAsString.withDefault(""), page: parseAsInteger.withDefault(1) },
     { history: "replace", shallow: true }
   );
-  const filtered = filterBlogPosts(posts, q);
+
+  useEffect(() => {
+    setActiveCategory(category);
+  }, [category]);
+
+  useEffect(() => {
+    const syncCategoryFromLocation = () => {
+      const nextCategory = parseCategoryFromPathname(
+        window.location.pathname,
+        categories
+      );
+      setActiveCategory(nextCategory);
+      const label = nextCategory ? getBlogCategory(nextCategory)?.label : null;
+      document.title = label ?? "Blog";
+    };
+
+    window.addEventListener("popstate", syncCategoryFromLocation);
+    return () => {
+      window.removeEventListener("popstate", syncCategoryFromLocation);
+    };
+  }, [categories]);
+
+  const handleSelectCategory = useCallback(
+    (nextCategory: BlogCategory | undefined) => {
+      if (nextCategory === activeCategory) {
+        return;
+      }
+
+      setActiveCategory(nextCategory);
+      const nextHref = `${blogCategoryHref(nextCategory)}${q ? `?q=${encodeURIComponent(q)}` : ""}`;
+      window.history.pushState(null, "", nextHref);
+      const label = nextCategory ? getBlogCategory(nextCategory)?.label : null;
+      document.title = label ?? "Blog";
+      if (page !== 1) {
+        void setQuery({ page: 1 });
+      }
+    },
+    [activeCategory, page, q, setQuery]
+  );
+
+  const categoryPosts = activeCategory
+    ? posts.filter((post) => post.category === activeCategory)
+    : posts;
+  const filtered = filterBlogPosts(categoryPosts, q);
   const [isLoadingMore, startTransition] = useTransition();
   const pageCount = Math.max(1, Math.ceil(filtered.length / BLOG_PAGE_SIZE));
   const currentPage = Math.min(Math.max(page, 1), pageCount);
@@ -54,13 +114,14 @@ export function BlogIndex({
   return (
     <div className={cn(marketingPageWidth, "py-12 md:py-16")}>
       <h1 className="mb-8 text-4xl font-medium text-balance md:text-5xl">
-        {category ? getBlogCategory(category)?.label : "Blog"}
+        {activeCategory ? getBlogCategory(activeCategory)?.label : "Blog"}
       </h1>
       <BlogToolbar
         categories={categories}
-        category={category}
+        category={activeCategory}
         query={q}
         onSearch={(query) => void setQuery({ q: query, page: 1 })}
+        onSelectCategory={handleSelectCategory}
       />
       <section
         aria-label="Blog posts"

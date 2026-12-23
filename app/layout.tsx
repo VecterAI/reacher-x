@@ -1,10 +1,8 @@
 // app/layout.tsx
 import type { Metadata } from "next";
 import Script from "next/script";
-import { Suspense } from "react";
 import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
-import { ConvexClientProvider } from "./ConvexClientProvider";
 import { PostHogProvider } from "./PostHogProvider";
 import { ThemeProvider } from "@/shared/ui/components/ThemeProvider";
 import { Toaster } from "@/shared/ui/components/Sonner";
@@ -75,6 +73,16 @@ const themeInitScript = `
 })();
 `.trim();
 
+const authHintInitScript = `
+(function(){
+  try {
+    if (/(?:^|;\\s*)(?:rx-auth=1|workos-access-token=)/.test(document.cookie)) {
+      document.documentElement.dataset.rxSignedIn = '1';
+    }
+  } catch (e) {}
+})();
+`.trim();
+
 export default function RootLayout({
   children,
 }: {
@@ -101,6 +109,10 @@ export default function RootLayout({
         <Script id="theme-init" strategy="beforeInteractive">
           {themeInitScript}
         </Script>
+        <script
+          id="auth-hint-init"
+          dangerouslySetInnerHTML={{ __html: authHintInitScript }}
+        />
         <Script
           id="workspace-use-case-cookie-sync"
           strategy="beforeInteractive"
@@ -141,9 +153,7 @@ export default function RootLayout({
             <NuqsAdapter>
               <BackendStatusBanner />
               <MediaChromeYTTemplate />
-              <Suspense fallback={null}>
-                <ConvexClientProvider>{children}</ConvexClientProvider>
-              </Suspense>
+              {children}
               <Toaster />
               <Analytics />
               <SpeedInsights />

@@ -203,7 +203,10 @@ test("public routing covers blog and discovery without broadening private app ac
   };
   const contentOnly = extractPatterns("CONTENT_ONLY_PATH_PATTERNS");
   const authPaths = extractPatterns("AUTH_PATH_PATTERNS");
-  const publicPages = extractPatterns("PUBLIC_PATH_PATTERNS");
+  const publicPages = [
+    ...extractPatterns("MARKETING_STATIC_PATH_PATTERNS"),
+    ...extractPatterns("PUBLIC_PATH_PATTERNS"),
+  ];
   for (const url of [
     "/markdown/blog",
     "/blog/feed.xml",

@@ -574,3 +574,15 @@ body[data-scroll-locked] {
 [data-rx-marketing-nav] > div {
   position: static !important;
 }
+
+/*
+  Prevent signed-in CLS on static PPR marketing routes before client auth
+  hydrates. `auth-hint-init` sets `data-rx-signed-in="1"` on <html> before
+  first paint when an auth hint cookie is present.
+*/
+html:not([data-rx-signed-in="1"]) [data-rx-auth-pending] {
+  display: none !important;
+}
+html[data-rx-signed-in="1"] [data-rx-anon-only] {
+  display: none !important;
+}

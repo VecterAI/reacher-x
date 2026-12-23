@@ -29,11 +29,8 @@ import {
   MessagesSquare,
   Plus,
 } from "lucide-react";
-import {
-  useAuth,
-  usePreferredShellQueryArgs,
-  useQueryWithStatus,
-} from "@/shared/hooks";
+import { useAuth, useQueryWithStatus } from "@/shared/hooks";
+import { useAppShellState } from "@/features/webapp/contexts/AppShellContext";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -75,7 +72,6 @@ export function SidebarHeader() {
   const { isAuthenticated, isLoading: authLoading, workspace } = useAuth();
   const locked = useStore($onboardingLock);
   const preferredShellContext = usePreferredShellContext();
-  const preferredShellQueryArgs = usePreferredShellQueryArgs();
   const setDefaultWorkspace = useMutation(api.workspaces.setDefaultWorkspace);
   const { startTransition, completeTransition, resetTransition } =
     useWorkspaceTransition();
@@ -84,10 +80,7 @@ export function SidebarHeader() {
     api.plans.getCurrentPlan,
     isAuthenticated ? {} : "skip"
   );
-  const shellStateQuery = useQueryWithStatus(
-    api.shell.getAppShellState,
-    isAuthenticated ? preferredShellQueryArgs : "skip"
-  );
+  const shellStateQuery = useAppShellState();
   const workspaceCreationEligibilityQuery = useQueryWithStatus(
     api.plans.getWorkspaceCreationEligibility,
     isAuthenticated ? {} : "skip"

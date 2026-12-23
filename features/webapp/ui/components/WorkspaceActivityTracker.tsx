@@ -5,20 +5,16 @@ import { useMutation } from "convex/react";
 import { usePathname } from "next/navigation";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { usePreferredShellQueryArgs, useQueryWithStatus } from "@/shared/hooks";
 import { logger } from "@/shared/lib/logger";
 import { ACTIVITY_HEARTBEAT_THROTTLE_MS } from "@/shared/lib/workspaceSystem";
+import { useAppShellState } from "@/features/webapp/contexts/AppShellContext";
 
 const SETUP_ROUTE = "/agent/setup";
 const workspaceActivityLogger = logger.withScope("WorkspaceActivityTracker");
 
 export function WorkspaceActivityTracker() {
   const pathname = usePathname();
-  const preferredShellQueryArgs = usePreferredShellQueryArgs();
-  const shellStateQuery = useQueryWithStatus(
-    api.shell.getAppShellState,
-    preferredShellQueryArgs
-  );
+  const shellStateQuery = useAppShellState();
   const recordWorkspaceActivity = useMutation(
     api.workspaces.recordWorkspaceActivity
   );

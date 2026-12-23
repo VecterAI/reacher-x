@@ -26,6 +26,18 @@ vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: state.authenticated }),
 }));
 vi.mock("next/navigation", () => ({ usePathname: () => state.pathname }));
+vi.mock("@/features/webapp/contexts/AppShellContext", () => ({
+  useAppShellState: () =>
+    state.authenticated
+      ? {
+          data: {
+            activeContextType: "workspace",
+            workspaceSystemStatus: { workspaceId: state.workspaceId },
+          },
+          isError: false,
+        }
+      : { data: undefined, isPending: true, isError: false },
+}));
 vi.mock("@/shared/hooks", async () => ({
   usePreferredShellQueryArgs: () => ({}),
   useQueryWithStatus: (

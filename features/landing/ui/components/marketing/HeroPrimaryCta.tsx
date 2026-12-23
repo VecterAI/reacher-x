@@ -11,7 +11,7 @@ export function HeroPrimaryCta() {
     <div className="flex flex-col items-center">
       <LandingPrimaryCta />
       {!loading && !user ? (
-        <p className="text-muted-foreground mt-3 text-sm">
+        <p data-rx-anon-only="" className="text-muted-foreground mt-3 text-sm">
           {MARKETING_COPY.home.setupTimeNote}
         </p>
       ) : null}

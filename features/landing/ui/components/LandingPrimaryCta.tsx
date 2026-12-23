@@ -43,7 +43,8 @@ export function LandingPrimaryCta({
     return (
       <span className={classNames} aria-busy="true" aria-disabled="true">
         <Triangle className="size-4" aria-hidden="true" />
-        Get started
+        <span data-rx-anon-only="">Get started</span>
+        <span data-rx-auth-pending="">Dashboard</span>
       </span>
     );
   }
@@ -58,13 +59,25 @@ export function LandingPrimaryCta({
   }
 
   return (
-    <LandingAuthLink
-      href={anonymousHref}
-      className={classNames}
-      onClick={onClick}
-    >
-      <Triangle className="size-4" aria-hidden="true" />
-      Get started
-    </LandingAuthLink>
+    <>
+      <LandingAuthLink
+        href={anonymousHref}
+        className={classNames}
+        onClick={onClick}
+        data-rx-anon-only=""
+      >
+        <Triangle className="size-4" aria-hidden="true" />
+        Get started
+      </LandingAuthLink>
+      <span
+        data-rx-auth-pending=""
+        className={classNames}
+        aria-busy="true"
+        aria-disabled="true"
+      >
+        <Triangle className="size-4" aria-hidden="true" />
+        Dashboard
+      </span>
+    </>
   );
 }

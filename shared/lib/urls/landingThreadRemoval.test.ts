@@ -75,6 +75,7 @@ describe("routing after public thread removal", () => {
     async (path) => {
       const request = new NextRequest(`https://reacherx.com${path}`);
       await proxy(request);
+      expect(mocks.authkit).toHaveBeenCalledWith(request, { eagerAuth: true });
       expect(mocks.handleAuthkitProxy).toHaveBeenCalledWith(
         request,
         expect.any(Headers)
@@ -82,17 +83,33 @@ describe("routing after public thread removal", () => {
     }
   );
 
-  test.each(["/home", "/pricing", "/login", "/signup", "/callback"])(
-    "preserves public access to %s through the AuthKit proxy",
+  test.each(["/home", "/pricing", "/blog"])(
+    "serves anonymous %s without AuthKit session work",
     async (path) => {
       const request = new NextRequest(`https://reacherx.com${path}`);
-      await proxy(request);
-      expect(mocks.handleAuthkitProxy).toHaveBeenCalledWith(
-        request,
-        expect.any(Headers)
-      );
+      const response = await proxy(request);
+      expect(mocks.authkit).not.toHaveBeenCalled();
+      expect(mocks.handleAuthkitProxy).not.toHaveBeenCalled();
+      expect(response.headers.get("location")).toBeNull();
     }
   );
+
+  test("runs eager AuthKit and sets rx-auth hint for signed-in /home visits", async () => {
+    mocks.authkit.mockResolvedValue({
+      session: { user: { id: "test-user" } },
+      headers: new Headers(),
+    });
+    const request = new NextRequest("https://reacherx.com/home", {
+      headers: { cookie: "wos-session=sealed" },
+    });
+    const response = await proxy(request);
+    expect(mocks.authkit).toHaveBeenCalledWith(request, { eagerAuth: true });
+    expect(mocks.handleAuthkitProxy).toHaveBeenCalledWith(
+      request,
+      expect.any(Headers)
+    );
+    expect(response.cookies.get("rx-auth")?.value).toBe("1");
+  });
 
   test.each([
     "/markdown/blog",
@@ -113,10 +130,8 @@ describe("routing after public thread removal", () => {
       headers: { Accept: "text/markdown" },
     });
     const response = await proxy(request);
-    expect(mocks.handleAuthkitProxy).toHaveBeenCalledWith(
-      request,
-      expect.any(Headers)
-    );
+    expect(mocks.authkit).not.toHaveBeenCalled();
+    expect(mocks.handleAuthkitProxy).not.toHaveBeenCalled();
     expect(response.headers.get("vary")).toBeNull();
     expect(response.headers.get("link")).toContain('type="text/markdown"');
   });

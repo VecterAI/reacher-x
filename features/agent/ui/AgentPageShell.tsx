@@ -15,6 +15,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/shared/lib/utils";
 import {
   useActiveUseCaseLabels,
+  useConvexReady,
   useQueryWithStatus,
   useWorkspace,
 } from "@/shared/hooks";
@@ -119,13 +120,14 @@ export function AgentPageShell() {
   });
   const previousRouteThreadIdRef = useRef<string | null>(threadId);
   const staleEffectiveThreadIdRef = useRef<string | null>(null);
+  const { isReady: isConvexReady } = useConvexReady();
   const threadRouteContext = useQuery(
     api.chat.getThreadRouteContext,
-    threadId ? { threadId } : "skip"
+    isConvexReady && threadId ? { threadId } : "skip"
   );
   const threadSelectedContext = useQuery(
     api.chat.getThreadSelectedContext,
-    threadId ? { threadId } : "skip"
+    isConvexReady && threadId ? { threadId } : "skip"
   );
 
   const prevProspectIdRef = useRef<string | null>(null);

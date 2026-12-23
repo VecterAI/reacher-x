@@ -35,16 +35,17 @@ export async function generateMetadata({ params }: Props) {
 export default async function CategoryPage({ params }: Props) {
   const data = await getBlogCategoryData((await params).category);
   if (!data) notFound();
-  const { category, categories, posts } = data;
+  const { category, categories, allPosts, categoryPosts } = data;
   const author = <BlogAuthor />;
   // Resolve content first so the nuqs/useSearchParams fallback contains real
-  // links for crawlers. Suspense is for URL state, not the local file reads.
+  // links for crawlers. Passing allPosts to BlogIndex lets category tab clicks
+  // filter client-side in 0ms with zero extra network requests.
   return (
     <Suspense
       fallback={
         <BlogIndexSkeleton
           author={author}
-          posts={posts}
+          posts={categoryPosts}
           categories={categories}
           title={category.label}
         />
@@ -52,7 +53,7 @@ export default async function CategoryPage({ params }: Props) {
     >
       <BlogIndex
         author={author}
-        posts={posts}
+        posts={allPosts}
         categories={categories}
         category={category.slug}
       />
@@ -66,13 +67,14 @@ async function getBlogCategoryData(categorySlug: string) {
   cacheTag("blog-posts");
   const category = getBlogCategory(categorySlug);
   if (!category) return null;
-  const allPosts = await getBlogPosts();
-  const categories = getPublishedBlogCategories(allPosts).map(
+  const rawPosts = await getBlogPosts();
+  const categories = getPublishedBlogCategories(rawPosts).map(
     ({ slug }) => slug
   );
   if (!categories.includes(category.slug)) return null;
-  const posts = allPosts
-    .filter((post) => post.category === category.slug)
-    .map(summarizeBlogPost);
-  return { category, categories, posts };
+  const allPosts = rawPosts.map(summarizeBlogPost);
+  const categoryPosts = allPosts.filter(
+    (post) => post.category === category.slug
+  );
+  return { category, categories, allPosts, categoryPosts };
 }

@@ -1,5 +1,6 @@
 // app/home/layout.tsx
 import type { Metadata } from "next";
+import { PublicConvexClientProvider } from "@/app/ConvexClientProviderClient";
 import { APP_NAME } from "@/shared/lib/metadata";
 
 export const metadata: Metadata = {
@@ -13,5 +14,5 @@ export default function HomeLayout({
 }: {
   children: React.ReactNode;
 }) {
-  return children;
+  return <PublicConvexClientProvider>{children}</PublicConvexClientProvider>;
 }

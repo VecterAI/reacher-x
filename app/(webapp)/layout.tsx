@@ -8,6 +8,8 @@ import {
   WebAppLoadingContentSkeleton,
 } from "@/features/webapp/ui/components";
 import { ActiveUseCaseLabelsBoundary } from "@/features/webapp/ui/components/ActiveUseCaseLabelsBoundary";
+import { ConvexClientProvider } from "@/app/ConvexClientProvider";
+import { AppShellProvider } from "@/features/webapp/contexts/AppShellContext";
 import { ProfileProvider } from "@/features/profile/contexts/TwitterProfileContext";
 import { ProspectProfileProvider } from "@/features/prospects/contexts";
 import { WorkspaceTransitionProvider } from "@/features/webapp/contexts/WorkspaceTransitionContext";
@@ -21,30 +23,36 @@ export const metadata: Metadata = {
 export default function WebAppLayout({ children }: { children: ReactNode }) {
   return (
     <Suspense fallback={null}>
-      <ActiveUseCaseLabelsBoundary>
-        <WebAppLayoutContent>{children}</WebAppLayoutContent>
-      </ActiveUseCaseLabelsBoundary>
+      <ConvexClientProvider>
+        <ActiveUseCaseLabelsBoundary>
+          <WebAppLayoutContent>{children}</WebAppLayoutContent>
+        </ActiveUseCaseLabelsBoundary>
+      </ConvexClientProvider>
     </Suspense>
   );
 }
 
 function WebAppLayoutContent({ children }: { children: ReactNode }) {
   return (
-    <ProfileProvider>
-      <ProspectProfileProvider>
-        <WorkspaceTransitionProvider>
-          <NotificationProvider>
-            <Suspense fallback={null}>
-              <OnboardingLockGuardProvider>{null}</OnboardingLockGuardProvider>
-            </Suspense>
-            <WebAppChromeScaffold>
-              <Suspense fallback={<WebAppLoadingContentSkeleton />}>
-                {children}
+    <AppShellProvider>
+      <ProfileProvider>
+        <ProspectProfileProvider>
+          <WorkspaceTransitionProvider>
+            <NotificationProvider>
+              <Suspense fallback={null}>
+                <OnboardingLockGuardProvider>
+                  {null}
+                </OnboardingLockGuardProvider>
               </Suspense>
-            </WebAppChromeScaffold>
-          </NotificationProvider>
-        </WorkspaceTransitionProvider>
-      </ProspectProfileProvider>
-    </ProfileProvider>
+              <WebAppChromeScaffold>
+                <Suspense fallback={<WebAppLoadingContentSkeleton />}>
+                  {children}
+                </Suspense>
+              </WebAppChromeScaffold>
+            </NotificationProvider>
+          </WorkspaceTransitionProvider>
+        </ProspectProfileProvider>
+      </ProfileProvider>
+    </AppShellProvider>
   );
 }

@@ -5,8 +5,8 @@ import { ConvexHttpClient } from "convex/browser";
 import { api } from "@/convex/_generated/api";
 import {
   resolvePostAuthSetupHref,
-  type PostAuthBootstrapResult,
   type PostAuthBootstrapOperations,
+  type PostAuthBootstrapResult,
   type PostAuthUserProfile,
 } from "./postAuthBootstrapCore";
 
@@ -20,6 +20,14 @@ function toPostAuthUserProfile(user: AuthKitUser): PostAuthUserProfile {
     lastName: user.lastName || undefined,
     profileImageUrl: user.profilePictureUrl || undefined,
   };
+}
+
+function isMissingBootstrapFunctionError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return (
+    message.includes("Could not find public function") &&
+    message.includes("bootstrapPostAuthSetup")
+  );
 }
 
 export async function bootstrapPostAuthSetup({
@@ -36,20 +44,31 @@ export async function bootstrapPostAuthSetup({
 
   const client = new ConvexHttpClient(convexUrl);
   client.setAuth(accessToken);
+  const profile = toPostAuthUserProfile(user);
 
-  const operations: PostAuthBootstrapOperations = {
-    upsertUser: (profile) =>
-      client.mutation(api.users.createOrUpdateUser, profile),
-    getSetupBootstrapState: () =>
-      client.query(api.setupSessions.getSetupBootstrapState, {}),
-    startFirstWorkspaceSetup: () =>
-      client.mutation(api.setupSessions.startSetupSession, {
-        mode: "first_workspace",
-      }),
-  };
+  try {
+    return await client.mutation(
+      api.setupSessions.bootstrapPostAuthSetup,
+      profile
+    );
+  } catch (error) {
+    // Allow rolling deploys or local dev without `convex dev` running to fall
+    // back to the existing 3-call sequence instead of dropping bootstrap.
+    if (!isMissingBootstrapFunctionError(error)) {
+      throw error;
+    }
 
-  return await resolvePostAuthSetupHref(
-    toPostAuthUserProfile(user),
-    operations
-  );
+    const operations: PostAuthBootstrapOperations = {
+      upsertUser: (nextProfile) =>
+        client.mutation(api.users.createOrUpdateUser, nextProfile),
+      getSetupBootstrapState: () =>
+        client.query(api.setupSessions.getSetupBootstrapState, {}),
+      startFirstWorkspaceSetup: () =>
+        client.mutation(api.setupSessions.startSetupSession, {
+          mode: "first_workspace",
+        }),
+    };
+
+    return await resolvePostAuthSetupHref(profile, operations);
+  }
 }

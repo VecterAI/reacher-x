@@ -10,8 +10,8 @@ import type {
   highLoadNoticeValidator,
   highLoadScopeValidator,
 } from "@/convex/validators";
-import { usePreferredShellQueryArgs } from "@/shared/hooks/usePreferredShellQueryArgs";
 import { useQueryWithStatus } from "@/shared/hooks/useQueryWithStatus";
+import { useAppShellState } from "@/features/webapp/contexts/AppShellContext";
 import { useOnlineStatus } from "@/shared/hooks/useOnlineStatus";
 import { isBackendStatusBannerEnabled } from "@/shared/lib/backendStatusBanner";
 import { getCurrentUTCTimestamp } from "@/shared/lib/utils/time/timeUtils";
@@ -115,11 +115,7 @@ export function HighLoadAlert() {
   const { isAuthenticated } = useConvexAuth();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const shellArgs = usePreferredShellQueryArgs();
-  const shell = useQueryWithStatus(
-    api.shell.getAppShellState,
-    isAuthenticated ? shellArgs : "skip"
-  );
+  const shell = useAppShellState();
   if (!isAuthenticated || shell.isError || !shell.data) return null;
 
   if (pathname === "/agent/setup") {

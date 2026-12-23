@@ -733,6 +733,40 @@ function AvatarDropdown({
   );
 }
 
+function AvatarSkeletonPlaceholder({
+  authPendingOnly = false,
+}: {
+  authPendingOnly?: boolean;
+}) {
+  return (
+    <span
+      data-rx-auth-pending={authPendingOnly ? "" : undefined}
+      className="inline-flex size-10 items-center justify-center"
+      aria-busy="true"
+      aria-disabled="true"
+    >
+      <Skeleton className="size-8 rounded-full" />
+    </span>
+  );
+}
+
+function SignedInHeaderActionsPlaceholder() {
+  return (
+    <>
+      <span
+        className={marketingButton({ variant: "outline", size: "sm" })}
+        aria-busy="true"
+        aria-disabled="true"
+      >
+        <Triangle className="size-4" aria-hidden="true" />
+        Dashboard
+      </span>
+      <Separator orientation="vertical" className="h-6" />
+      <AvatarSkeletonPlaceholder />
+    </>
+  );
+}
+
 /* -------------------------------------------------------------------------- */
 /*  Header                                                                    */
 /* -------------------------------------------------------------------------- */
@@ -778,7 +812,7 @@ export function Header({ githubStarsCount }: { githubStarsCount: number }) {
           <Separator orientation="vertical" className="h-6" />
 
           {loading ? (
-            <Skeleton className="h-10 w-10 rounded-full" />
+            <SignedInHeaderActionsPlaceholder />
           ) : user ? (
             <>
               <LandingPrimaryCta variant="outline" size="sm" />
@@ -787,16 +821,21 @@ export function Header({ githubStarsCount }: { githubStarsCount: number }) {
             </>
           ) : (
             <>
-              <LandingAuthLink
-                href={LOGIN_HREF}
-                className={marketingButton({
-                  variant: "outline",
-                  size: "sm",
-                })}
-              >
-                Log in
-              </LandingAuthLink>
-              <LandingPrimaryCta size="sm" />
+              <div className="flex items-center gap-2" data-rx-anon-only="">
+                <LandingAuthLink
+                  href={LOGIN_HREF}
+                  className={marketingButton({
+                    variant: "outline",
+                    size: "sm",
+                  })}
+                >
+                  Log in
+                </LandingAuthLink>
+                <LandingPrimaryCta size="sm" />
+              </div>
+              <div className="flex items-center gap-2" data-rx-auth-pending="">
+                <SignedInHeaderActionsPlaceholder />
+              </div>
             </>
           )}
         </div>
@@ -812,7 +851,13 @@ export function Header({ githubStarsCount }: { githubStarsCount: number }) {
           >
             Menu
           </Button>
-          {!loading && user && <AvatarDropdown user={user} />}
+          {loading ? (
+            <AvatarSkeletonPlaceholder />
+          ) : user ? (
+            <AvatarDropdown user={user} />
+          ) : (
+            <AvatarSkeletonPlaceholder authPendingOnly />
+          )}
         </div>
 
         {/* Mobile Drawer */}
@@ -839,6 +884,7 @@ export function Header({ githubStarsCount }: { githubStarsCount: number }) {
                     <DrawerClose asChild>
                       <LandingAuthLink
                         href={LOGIN_HREF}
+                        data-rx-anon-only=""
                         className={marketingButton({
                           variant: "outline",
                           className: "min-w-0 flex-1",
