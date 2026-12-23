@@ -37,7 +37,7 @@ Some values belong in `.env.local`; others belong in your Convex deployment sett
 Social providers have a few details worth knowing up front.
 
 - **SocialAPI** covers X search, hydration, and monitoring. It is invite only, so ask the maintainer for access.
-- **treg.to** is the recommended provider for LinkedIn reads (pay-as-you-go, with free starter credit). **Renidly** (formerly LinkdAPI) remains supported as a config-level legacy fallback when `TREG_API_KEY` is unset or `LINKEDIN_DATA_PROVIDER=linkdapi`, though its signup requires a work email address.
+- **treg.to** is the recommended provider for LinkedIn reads (pay-as-you-go, with free starter credit). **Renidly** (formerly LinkdAPI) remains supported as a config-level legacy fallback when `LINKEDIN_DATA_PROVIDER=linkdapi`, or when both `LINKEDIN_DATA_PROVIDER` and `TREG_API_KEY` are unset, though its signup requires a work email address.
 - **Unipile** covers LinkedIn messaging and connected accounts, and uses standard signup.
 
 Everything else follows the standard flow: Convex and WorkOS dashboards for the core, OpenRouter for models, Polar for billing, Resend for email.
