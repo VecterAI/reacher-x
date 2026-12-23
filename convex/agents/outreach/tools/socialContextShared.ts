@@ -39,6 +39,7 @@ import {
   extractProspectThreadContext,
   MISSING_PROSPECT_SELECTION_MESSAGE,
 } from "./helpers";
+import { mergeLinkedInProfileSupplemental } from "../../../../shared/lib/linkedin/profile";
 import { getCurrentUTCTimestamp } from "../../../../shared/lib/utils/time/timeUtils";
 import { truncateText } from "../../../../shared/lib/utils/text/truncateText";
 
@@ -924,16 +925,7 @@ async function fetchLinkedInProfile(
           result.currentCompany?.name ?? currentPosition?.companyName,
       })
       .catch(() => null);
-    const merged = {
-      ...result,
-      ...supplemental,
-      contact: supplemental?.contact ?? result.contact,
-      currentCompany: supplemental?.currentCompany ?? result.currentCompany,
-      featuredPosts: supplemental?.featuredPosts ?? result.featuredPosts,
-      positions: result.positions,
-      recentPosts: result.recentPosts,
-      recentPostsCursor: result.recentPostsCursor,
-    };
+    const merged = mergeLinkedInProfileSupplemental(result, supplemental);
     const mergedCurrentPosition = merged.positions.find(
       (position: (typeof merged.positions)[number]) => position.isCurrent
     );
