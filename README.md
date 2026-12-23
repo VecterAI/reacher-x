@@ -162,7 +162,7 @@ Read VISION.md first so the product vision is clear, then follow CONTRIBUTING.md
 5. Create a branch for one focused change: git switch -c fix/short-description
 6. Install dependencies with pnpm install, then copy .env.example to .env.local.
 7. Install agent tooling for this repo: the Convex plugin for Claude Code, Codex, or Cursor (or npx -y convex@latest mcp start), the Vercel MCP with vercel mcp, and npx convex ai-files install for repo AI files. The repo already ships Convex skills under skills/.
-8. Read docs/configuration.md. Configure only the services for my change area and ask me for missing keys. Special cases: SocialAPI.me access comes from the maintainer, and Renidly signup needs a work email address.
+8. Read docs/configuration.md. Configure only the services for my change area and ask me for missing keys. Special cases: SocialAPI.me access comes from the maintainer; LinkedIn reads use treg.to by default (pay-as-you-go with free starter credit), with Renidly/LinkdAPI as an optional config-level legacy fallback that requires a work email.
 9. Select a dev Convex deployment with npx convex dev --once. Set backend-only values with npx convex env set. Never commit .env.local and never upload it to Convex. If my change needs a completed workspace to unlock the dashboard (approving setup examples with plan access opens the workspace immediately and starts the background discovery, qualification, and enrichment workflows), override AI_ONBOARDING_MODEL, AI_SETUP_AGENT_MODEL, AI_MAIN_AGENT_MODEL, AI_OUTREACH_AGENT_MODEL, AI_FAST_MODEL, and AI_REASONING_MODEL on the dev Convex deployment with a cheap tool-calling model such as google/gemini-2.5-flash-lite or z-ai/glm-5.3-flash instead of expensive production defaults. Never use free OpenRouter models (such as Nvidia Nemotron :free variants) because they fail at tool calling and structured outputs and will break workspace setup and background workflows.
 10. Run npx convex dev and pnpm dev in separate terminals. The site is at http://localhost:3000. For marketing, blog, or demo work, also run cp demos/app/.env.example demos/app/.env.local and pnpm dev:demo in a third terminal; the demo app is at http://localhost:3001.
 11. Before committing, run: pnpm exec tsc --noEmit, pnpm lint:strict, pnpm test:convex, and pnpm exec prettier --check on changed files.
@@ -204,7 +204,7 @@ For the marketing and blog interactive demos, run `cp demos/app/.env.example dem
 
 Next.js reads local values from `.env.local`. Convex secrets are set per deployment with `npx convex env set`. Copying `.env.example` does not configure the Convex backend. [docs/configuration.md](./docs/configuration.md) has the full variable groups, model routing, and provider limits. Production builds of the main app also need `NEXT_PUBLIC_BLOG_DEMO_ORIGIN` set.
 
-Full functionality needs external provider accounts: Convex, WorkOS, AI providers, X/Twitter, LinkdAPI and Unipile (LinkedIn), Polar (billing), and Resend (email). You only need credentials for the area you work on.
+Full functionality needs external provider accounts: Convex, WorkOS, AI providers, X/Twitter, treg.to (or legacy LinkdAPI/Renidly fallback) and Unipile (LinkedIn), Polar (billing), and Resend (email). You only need credentials for the area you work on.
 
 ## Project structure
 
