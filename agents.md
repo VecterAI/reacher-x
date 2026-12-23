@@ -115,7 +115,12 @@ The pitch deck description:
 
 ## Open source
 
-- This is an open-source project, so keep docs up to date (dev resources/files like env and configuration, etc.).
+- This is an open-source project, so keep public docs, blog posts, and contributor resources in sync with the codebase. Whenever a change affects setup, providers, environment variables, models, architecture, workflows, or product behavior, search and update every affected surface in the same PR:
+  - `content/blog/` (especially `run-reacherx-yourself.mdx` and the `how-reacherx-*.mdx` engineering walkthroughs, including their `updated` frontmatter date and any quoted code snippets)
+  - `README.md`, `CONTRIBUTING.md`, `ROADMAP.md`, and `VISION.md`
+  - `docs/` (`docs/development-setup.md`, `docs/configuration.md`, `docs/architecture.md`, and diagrams/examples inside them)
+  - `.env.example` and `.env.benchmark.example`
+- Do not stop after updating one config table: grep across `content/blog/`, `docs/`, and root markdown files for renamed providers, old model defaults, stale prompts, or broken links before opening a PR.
 - Make it easy for devs and their AI agents to quickly start working on or contributing to this project.
 
 ## DRY
