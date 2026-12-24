@@ -95,12 +95,13 @@ describe("routing after public thread removal", () => {
   );
 
   test("runs eager AuthKit and sets rx-auth hint for signed-in /home visits", async () => {
+    const sessionCookieName = process.env.WORKOS_COOKIE_NAME || "wos-session";
     mocks.authkit.mockResolvedValue({
       session: { user: { id: "test-user" } },
       headers: new Headers(),
     });
     const request = new NextRequest("https://reacherx.com/home", {
-      headers: { cookie: "wos-session=sealed" },
+      headers: { cookie: `${sessionCookieName}=sealed` },
     });
     const response = await proxy(request);
     expect(mocks.authkit).toHaveBeenCalledWith(request, { eagerAuth: true });

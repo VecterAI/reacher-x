@@ -24,6 +24,7 @@ export type ConvexAuthTokenTelemetryEvent =
 export type FetchConvexAccessTokenOptions = {
   forceRefreshToken?: boolean;
   onTelemetry?: (event: ConvexAuthTokenTelemetryEvent) => void;
+  onTransientFailure?: () => void;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
   retryDelayMs?: number;
@@ -245,6 +246,7 @@ async function runTokenRequestWithRetry(args: {
   timeoutMs: number;
   retryDelayMs: number;
   onTelemetry?: (event: ConvexAuthTokenTelemetryEvent) => void;
+  onTransientFailure?: () => void;
   epoch: number;
 }): Promise<string | null> {
   const url = args.forceRefreshToken
@@ -255,11 +257,19 @@ async function runTokenRequestWithRetry(args: {
   let lastReason = "unknown";
 
   for (let attempt = 1; attempt <= 2; attempt += 1) {
+    if (args.epoch !== cacheEpoch) {
+      return null;
+    }
+
     const result = await fetchTokenOnce({
       url,
       fetchImpl: args.fetchImpl,
       timeoutMs: args.timeoutMs,
     });
+
+    if (args.epoch !== cacheEpoch) {
+      return null;
+    }
 
     if (result.kind === "ok") {
       const durationMs = Date.now() - startedAt;
@@ -272,9 +282,7 @@ async function runTokenRequestWithRetry(args: {
         });
       }
 
-      if (args.epoch === cacheEpoch) {
-        cachedToken = result.token;
-      }
+      cachedToken = result.token;
       return result.token;
     }
 
@@ -286,6 +294,10 @@ async function runTokenRequestWithRetry(args: {
     }
   }
 
+  if (args.epoch !== cacheEpoch) {
+    return null;
+  }
+
   args.onTelemetry?.({
     event: "convex_auth_token_fetch_failed",
     durationMs: Date.now() - startedAt,
@@ -293,6 +305,7 @@ async function runTokenRequestWithRetry(args: {
     status: lastStatus,
     reason: lastReason,
   });
+  args.onTransientFailure?.();
 
   return null;
 }
@@ -331,6 +344,7 @@ export async function fetchConvexAccessToken(
       timeoutMs,
       retryDelayMs,
       onTelemetry: options.onTelemetry,
+      onTransientFailure: options.onTransientFailure,
       epoch,
     }).finally(() => {
       if (epoch === cacheEpoch) {
@@ -351,6 +365,7 @@ export async function fetchConvexAccessToken(
     timeoutMs,
     retryDelayMs,
     onTelemetry: options.onTelemetry,
+    onTransientFailure: options.onTransientFailure,
     epoch,
   }).finally(() => {
     if (epoch === cacheEpoch) {

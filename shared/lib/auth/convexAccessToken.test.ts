@@ -173,4 +173,62 @@ describe("convexAccessToken", () => {
     expect(await fetchConvexAccessToken({ fetchImpl: fetchMock })).toBe(tokenB);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  test("discards an in-flight token result when the session changes mid-request", async () => {
+    syncConvexAuthSession("user-a:sess-a");
+    const tokenA = createJwt(Math.floor(Date.now() / 1000) + 120);
+    const tokenB = createJwt(Math.floor(Date.now() / 1000) + 120);
+
+    let resolveFirstFetch: ((response: Response) => void) | undefined;
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveFirstFetch = resolve;
+          })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ accessToken: tokenB }), { status: 200 })
+      );
+
+    const pendingFirst = fetchConvexAccessToken({ fetchImpl: fetchMock });
+    syncConvexAuthSession("user-b:sess-b");
+    resolveFirstFetch?.(
+      new Response(JSON.stringify({ accessToken: tokenA }), { status: 200 })
+    );
+
+    expect(await pendingFirst).toBeNull();
+    expect(await fetchConvexAccessToken({ fetchImpl: fetchMock })).toBe(tokenB);
+  });
+
+  test("notifies onTransientFailure only for retryable outages, not confirmed signed-out responses", async () => {
+    const onTransientFailure = vi.fn();
+
+    const signedOutFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ accessToken: null }), { status: 200 })
+      );
+    expect(
+      await fetchConvexAccessToken({
+        fetchImpl: signedOutFetch,
+        retryDelayMs: 0,
+        onTransientFailure,
+      })
+    ).toBeNull();
+    expect(onTransientFailure).not.toHaveBeenCalled();
+
+    const outageFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response("unavailable", { status: 503 }));
+    expect(
+      await fetchConvexAccessToken({
+        fetchImpl: outageFetch,
+        retryDelayMs: 0,
+        onTransientFailure,
+      })
+    ).toBeNull();
+    expect(onTransientFailure).toHaveBeenCalledOnce();
+  });
 });

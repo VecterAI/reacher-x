@@ -10,6 +10,8 @@ import { marketingPageWidth } from "@/features/landing/ui/components/marketing/M
 import { BlogToolbar } from "./BlogToolbar";
 import { InfiniteScrollTrigger } from "@/shared/ui/components/InfiniteScrollTrigger";
 import {
+  BLOG_DESCRIPTION,
+  BLOG_ORIGIN,
   BLOG_PAGE_SIZE,
   blogCategoryHref,
   filterBlogPosts,
@@ -18,6 +20,50 @@ import {
   type BlogPostSummary,
 } from "../../lib/blogHelpers";
 import { BlogCard } from "./BlogCard";
+
+/**
+ * Keeps document head metadata synchronized with client-side category tabs so
+ * canonical, Markdown alternate, description, and social tags match direct SSR
+ * loads without triggering a page request.
+ */
+function syncBlogListingDocumentMetadata(
+  nextCategory: BlogCategory | undefined
+): void {
+  if (typeof document === "undefined") {
+    return;
+  }
+
+  const categoryMeta = nextCategory ? getBlogCategory(nextCategory) : undefined;
+  const title = categoryMeta?.label ?? "Blog";
+  const description = categoryMeta?.description ?? BLOG_DESCRIPTION;
+  const pathname = blogCategoryHref(nextCategory);
+  const canonicalUrl = `${BLOG_ORIGIN}${pathname}`;
+  const markdownUrl = `${BLOG_ORIGIN}/markdown${pathname}`;
+
+  document.title = title;
+
+  const setLinkHref = (selector: string, href: string) => {
+    const el = document.head.querySelector<HTMLLinkElement>(selector);
+    if (el) {
+      el.href = href;
+    }
+  };
+  const setMetaContent = (selector: string, content: string) => {
+    const el = document.head.querySelector<HTMLMetaElement>(selector);
+    if (el) {
+      el.content = content;
+    }
+  };
+
+  setLinkHref('link[rel="canonical"]', canonicalUrl);
+  setLinkHref('link[rel="alternate"][type="text/markdown"]', markdownUrl);
+  setMetaContent('meta[name="description"]', description);
+  setMetaContent('meta[property="og:title"]', title);
+  setMetaContent('meta[property="og:description"]', description);
+  setMetaContent('meta[property="og:url"]', canonicalUrl);
+  setMetaContent('meta[name="twitter:title"]', title);
+  setMetaContent('meta[name="twitter:description"]', description);
+}
 
 function parseCategoryFromPathname(
   pathname: string,
@@ -62,8 +108,7 @@ export function BlogIndex({
         categories
       );
       setActiveCategory(nextCategory);
-      const label = nextCategory ? getBlogCategory(nextCategory)?.label : null;
-      document.title = label ?? "Blog";
+      syncBlogListingDocumentMetadata(nextCategory);
     };
 
     window.addEventListener("popstate", syncCategoryFromLocation);
@@ -81,8 +126,7 @@ export function BlogIndex({
       setActiveCategory(nextCategory);
       const nextHref = `${blogCategoryHref(nextCategory)}${q ? `?q=${encodeURIComponent(q)}` : ""}`;
       window.history.pushState(null, "", nextHref);
-      const label = nextCategory ? getBlogCategory(nextCategory)?.label : null;
-      document.title = label ?? "Blog";
+      syncBlogListingDocumentMetadata(nextCategory);
       if (page !== 1) {
         void setQuery({ page: 1 });
       }
