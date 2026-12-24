@@ -149,6 +149,17 @@ describe("X DM send eligibility", () => {
     expect(x.write).not.toHaveBeenCalled();
   });
 
+  test("does not send when evidence expires during the failed live check", async () => {
+    const { send } = await seed(59_000);
+    x.hydrateProfile.mockImplementation(async () => {
+      vi.setSystemTime(NOW + 2_000);
+      throw new Error("provider unavailable");
+    });
+
+    await expect(send()).rejects.toThrow();
+    expect(x.write).not.toHaveBeenCalled();
+  });
+
   test("does not send when the provider omits DM eligibility", async () => {
     const { send } = await seed(0);
     x.hydrateProfile.mockResolvedValue(

@@ -366,6 +366,14 @@ export const upsertConversationSnapshotInternal = internalMutation({
         q.eq("userId", args.userId).eq("conversationId", args.conversationId)
       )
       .first();
+    // Eligibility and its read time move together. Message-only syncs replay
+    // values read earlier, so they must not replace newer live evidence.
+    const eligibility =
+      existingConversation?.eligibilityCheckedAt !== undefined &&
+      existingConversation.eligibilityCheckedAt >
+        (args.eligibilityCheckedAt ?? Number.NEGATIVE_INFINITY)
+        ? existingConversation
+        : args;
 
     const sortedMessages = sortMessagesByTime(args.messages);
     const latestMessage =
@@ -389,14 +397,10 @@ export const upsertConversationSnapshotInternal = internalMutation({
       participantAvatarUrl: args.participantAvatarUrl,
       participantProfileUrl: args.participantProfileUrl,
       participantVerified: args.participantVerified,
-      eligibilityEnabled: args.eligibilityEnabled,
-      eligibilityReasonCode: args.eligibilityReasonCode,
-      eligibilityReasonLabel: args.eligibilityReasonLabel,
-      eligibilityCheckedAt: pickOptionalPatchValue(
-        args,
-        "eligibilityCheckedAt",
-        existingConversation?.eligibilityCheckedAt
-      ),
+      eligibilityEnabled: eligibility.eligibilityEnabled,
+      eligibilityReasonCode: eligibility.eligibilityReasonCode,
+      eligibilityReasonLabel: eligibility.eligibilityReasonLabel,
+      eligibilityCheckedAt: eligibility.eligibilityCheckedAt,
       disabledFeatures: args.disabledFeatures,
       readOnly: args.readOnly,
       contentType: args.contentType,

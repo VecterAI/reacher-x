@@ -774,36 +774,29 @@ async function resolveLiveProspectDmEligibility(args: {
   connectionStatus: XConnectionStatus;
   cachedSnapshot: any;
 }): Promise<LiveProspectDmEligibility> {
-  const fallbackNow = getCurrentUTCTimestamp();
   const cachedConversation = args.cachedSnapshot?.conversation;
-  const fallbackEligibility = buildDmEligibility({
-    isConnected: args.connectionStatus.isConnected,
-    missingScopes: args.connectionStatus.missingScopes,
-    receivesYourDm: resolveFallbackDmReceivesYourDm({
-      storedCanDm: args.prospectIdentity.canDm,
-      conversation: cachedConversation,
-      now: fallbackNow,
-    }),
-    restriction: resolveFreshCachedDmRestriction({
-      conversation: cachedConversation,
-      now: fallbackNow,
-    }),
-    conversationId: cachedConversation?.conversationId,
-    recipientDisplayName: args.prospectIdentity.displayName,
-    recipientUsername: args.prospectIdentity.username,
-    recipientVerified: args.prospectIdentity.verified,
-    senderUsername: args.connectionStatus.screenName,
-    senderVerified: args.connectionStatus.verified,
-  });
-
-  if (
-    !args.connectionStatus.isConnected ||
-    (args.connectionStatus.missingScopes ?? []).some(
-      (scope) => scope === "dm.read" || scope === "dm.write"
-    ) ||
-    !args.prospectIdentity.username ||
-    !args.connectionStatus.xUserId
-  ) {
+  // Built only when needed so its age is judged after the live read fails.
+  const resolveFallback = (): LiveProspectDmEligibility => {
+    const fallbackNow = getCurrentUTCTimestamp();
+    const fallbackEligibility = buildDmEligibility({
+      isConnected: args.connectionStatus.isConnected,
+      missingScopes: args.connectionStatus.missingScopes,
+      receivesYourDm: resolveFallbackDmReceivesYourDm({
+        storedCanDm: args.prospectIdentity.canDm,
+        conversation: cachedConversation,
+        now: fallbackNow,
+      }),
+      restriction: resolveFreshCachedDmRestriction({
+        conversation: cachedConversation,
+        now: fallbackNow,
+      }),
+      conversationId: cachedConversation?.conversationId,
+      recipientDisplayName: args.prospectIdentity.displayName,
+      recipientUsername: args.prospectIdentity.username,
+      recipientVerified: args.prospectIdentity.verified,
+      senderUsername: args.connectionStatus.screenName,
+      senderVerified: args.connectionStatus.verified,
+    });
     return {
       eligibility: fallbackEligibility,
       conversationId: fallbackEligibility.conversationId,
@@ -816,6 +809,17 @@ async function resolveLiveProspectDmEligibility(args: {
       participantVerified:
         args.cachedSnapshot?.conversation?.participantVerified,
     };
+  };
+
+  if (
+    !args.connectionStatus.isConnected ||
+    (args.connectionStatus.missingScopes ?? []).some(
+      (scope) => scope === "dm.read" || scope === "dm.write"
+    ) ||
+    !args.prospectIdentity.username ||
+    !args.connectionStatus.xUserId
+  ) {
+    return resolveFallback();
   }
 
   try {
@@ -875,18 +879,7 @@ async function resolveLiveProspectDmEligibility(args: {
       username: args.prospectIdentity.username,
     });
 
-    return {
-      eligibility: fallbackEligibility,
-      conversationId: fallbackEligibility.conversationId,
-      participantUserId: args.cachedSnapshot?.conversation?.participantUserId,
-      participantUsername:
-        args.cachedSnapshot?.conversation?.participantUsername,
-      participantName: args.cachedSnapshot?.conversation?.participantName,
-      participantAvatarUrl:
-        args.cachedSnapshot?.conversation?.participantAvatarUrl,
-      participantVerified:
-        args.cachedSnapshot?.conversation?.participantVerified,
-    };
+    return resolveFallback();
   }
 }
 
@@ -1341,6 +1334,7 @@ async function getProspectXDmHistoryPageForUser(
     provider,
     prospectIdentity.username
   );
+  const eligibilityCheckedAt = getCurrentUTCTimestamp();
   const conversationId = computeOneToOneDmConversationId(
     connectionStatus.xUserId,
     profileUserId
@@ -1352,7 +1346,7 @@ async function getProspectXDmHistoryPageForUser(
     limit: args.limit,
     sinceMs: args.sinceMs,
   });
-  const eligibilityCheckedAt = getCurrentUTCTimestamp();
+  const syncedAt = getCurrentUTCTimestamp();
   const eligibility = buildDmEligibility({
     isConnected: connectionStatus.isConnected,
     missingScopes: connectionStatus.missingScopes,
@@ -1372,8 +1366,8 @@ async function getProspectXDmHistoryPageForUser(
       eligibility,
       eligibilityCheckedAt,
       messages: page.messages,
-      lastSyncAttemptAt: eligibilityCheckedAt,
-      lastSyncSuccessAt: eligibilityCheckedAt,
+      lastSyncAttemptAt: syncedAt,
+      lastSyncSuccessAt: syncedAt,
       history: page.history,
       historyOldestLoadedAt: page.oldestLoadedAt,
     });

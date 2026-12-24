@@ -222,6 +222,47 @@ describe("platform conversation realtime revision", () => {
     expect(after?.contentUpdatedAt).toBe(before?.contentUpdatedAt);
   });
 
+  test("message-only syncs keep the latest eligibility and its read time", async () => {
+    const t = convexTest(schema, modules);
+    const { userId, prospectId } = await seedTwitterConversation(
+      t,
+      "eligibility"
+    );
+    const upsert = (eligibility: {
+      eligibilityEnabled: boolean;
+      eligibilityReasonCode: "eligible" | "not_allowed";
+      eligibilityCheckedAt?: number;
+    }) =>
+      t.mutation(
+        internal.platformConversations.upsertConversationSnapshotInternal,
+        {
+          userId,
+          prospectId,
+          platform: "twitter",
+          conversationId: "conversation-eligibility",
+          messages: [],
+          ...eligibility,
+        }
+      );
+    const blocked = {
+      eligibilityEnabled: false,
+      eligibilityReasonCode: "not_allowed" as const,
+      eligibilityCheckedAt: 200,
+    };
+    await upsert(blocked);
+
+    // Replays an eligibility value that was read before the live check.
+    await upsert({
+      eligibilityEnabled: true,
+      eligibilityReasonCode: "eligible",
+    });
+
+    const conversation = await t.run((ctx) =>
+      ctx.db.query("platformConversations").unique()
+    );
+    expect(conversation).toMatchObject(blocked);
+  });
+
   test("marks only sent messages read and advances the conversation receipt", async () => {
     const t = convexTest(schema, modules);
     const seeded = await t.run(async (ctx) => {
