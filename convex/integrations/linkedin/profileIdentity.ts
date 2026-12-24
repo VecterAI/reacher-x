@@ -134,3 +134,61 @@ export function withLinkedInProfileUrnFallback<T extends { urn: string }>(
   const fallback = findProfileQueryUrn(requestedIdentifiers);
   return fallback ? { ...profile, urn: fallback } : profile;
 }
+
+function decodeLinkedInProfileUrnMemberBytes(
+  normalizedUrn: string
+): { family: number; memberBytes: Uint8Array } | null {
+  if (!/^(ACo|ACw)[A-Za-z0-9_-]{10,}$/.test(normalizedUrn)) {
+    return null;
+  }
+  const base64 = normalizedUrn.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
+  try {
+    const binary = atob(padded);
+    if (binary.length < 9) return null;
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    if (bytes[0] !== 0x00 || (bytes[1] !== 0x2a && bytes[1] !== 0x2c)) {
+      return null;
+    }
+    return { family: bytes[1], memberBytes: bytes.subarray(2, 9) };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * LinkedIn search returns `ACw...` URNs while profile fetches return canonical
+ * `ACo...` URNs for the same member. Both encode the same member ID at byte
+ * offsets 2..8, so compare those bytes only across `ACw`/`ACo` families.
+ */
+export function areLinkedInProfileUrnsEquivalent(
+  left?: string | null,
+  right?: string | null
+): boolean {
+  const normalizedLeft = normalizeLinkedInProfileQueryUrn(left);
+  const normalizedRight = normalizeLinkedInProfileQueryUrn(right);
+  if (!normalizedLeft || !normalizedRight) {
+    return false;
+  }
+  if (normalizedLeft === normalizedRight) {
+    return true;
+  }
+  const decodedLeft = decodeLinkedInProfileUrnMemberBytes(normalizedLeft);
+  const decodedRight = decodeLinkedInProfileUrnMemberBytes(normalizedRight);
+  if (!decodedLeft || !decodedRight) {
+    return false;
+  }
+  // Same-family URNs (both ACo or both ACw) must match their full string.
+  if (decodedLeft.family === decodedRight.family) {
+    return false;
+  }
+  for (let i = 0; i < decodedLeft.memberBytes.length; i += 1) {
+    if (decodedLeft.memberBytes[i] !== decodedRight.memberBytes[i]) {
+      return false;
+    }
+  }
+  return true;
+}

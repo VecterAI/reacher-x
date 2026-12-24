@@ -11,6 +11,7 @@ import {
 } from "./qualificationDiscoveryEvidenceCore";
 import { prepareQualificationCandidates } from "./qualificationEvidenceCore";
 import { sanitizeLinkedInProfileForWorkflow } from "./workflowSafeProspect";
+import { areLinkedInProfileUrnsEquivalent } from "../integrations/linkedin/profileIdentity";
 
 const prospect = {
   _id: "prospect",
@@ -436,5 +437,28 @@ describe("LinkedIn role dates and experience summary (#161)", () => {
       name: "Language 1",
       proficiency: "PROFESSIONAL_WORKING",
     });
+  });
+
+  test("areLinkedInProfileUrnsEquivalent matches ACw search URNs to canonical ACo profile URNs", () => {
+    expect(
+      areLinkedInProfileUrnsEquivalent(
+        "urn:li:fsd_profile:ACoAAGB263MBD42XNPZnYvbKY5oyJ8b0bMSwFA8",
+        "ACwAAGB263MB_zUTaLZHywK2aKhM3CXxUM5fTuI"
+      )
+    ).toBe(true);
+    expect(
+      areLinkedInProfileUrnsEquivalent(
+        "urn:li:fsd_profile:ACoAACsHVyAB2YGnmEzUnk8shBJqTqutV0UqLlY",
+        "ACwAAGB263MB_zUTaLZHywK2aKhM3CXxUM5fTuI"
+      )
+    ).toBe(false);
+    expect(
+      areLinkedInProfileUrnsEquivalent(
+        "urn:li:fsd_profile:ACoAAGB263MBD42XNPZnYvbKY5oyJ8b0bMSwFA8",
+        "urn:li:fsd_profile:ACoAAGB263MB_DIFFERENT_SIGNATURE_BYTES"
+      )
+    ).toBe(false);
+    expect(areLinkedInProfileUrnsEquivalent("12345", "12345")).toBe(true);
+    expect(areLinkedInProfileUrnsEquivalent("12345", "99999")).toBe(false);
   });
 });
