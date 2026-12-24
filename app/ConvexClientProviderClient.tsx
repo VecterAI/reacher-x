@@ -29,8 +29,8 @@ const ANONYMOUS_INITIAL_AUTH: AuthKitInitialAuth = { user: null };
 
 const AUTH_RECOVERY_BASE_DELAY_MS = 3_000;
 const AUTH_RECOVERY_MAX_DELAY_MS = 30_000;
-const PUBLIC_SESSION_RETRY_DELAY_MS = 5_000;
-const MAX_PUBLIC_SESSION_RETRIES = 2;
+const PUBLIC_SESSION_RETRY_BASE_DELAY_MS = 5_000;
+const PUBLIC_SESSION_RETRY_MAX_DELAY_MS = 30_000;
 
 function captureAuthTokenTelemetry(
   event: ConvexAuthTokenTelemetryEvent,
@@ -108,23 +108,30 @@ function PublicSessionHydrator() {
     // temporary network outage does not discard a valid session hint.
     let cancelled = false;
     let onOnline: (() => void) | null = null;
+    let onVisibilityChange: (() => void) | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const triggerRetry = () => {
+      if (!cancelled) {
+        setRetryCount((count) => count + 1);
+      }
+    };
 
     const scheduleRetry = () => {
       if (cancelled) return;
-      onOnline = () => {
-        if (!cancelled) {
-          setRetryCount((count) => count + 1);
+      onOnline = triggerRetry;
+      onVisibilityChange = () => {
+        if (document.visibilityState === "visible") {
+          triggerRetry();
         }
       };
       window.addEventListener("online", onOnline, { once: true });
-      if (retryCount < MAX_PUBLIC_SESSION_RETRIES) {
-        retryTimer = setTimeout(() => {
-          if (!cancelled) {
-            setRetryCount((count) => count + 1);
-          }
-        }, PUBLIC_SESSION_RETRY_DELAY_MS);
-      }
+      document.addEventListener("visibilitychange", onVisibilityChange);
+      const delayMs = Math.min(
+        PUBLIC_SESSION_RETRY_MAX_DELAY_MS,
+        PUBLIC_SESSION_RETRY_BASE_DELAY_MS * 2 ** Math.min(retryCount, 3)
+      );
+      retryTimer = setTimeout(triggerRetry, delayMs);
     };
 
     void fetch("/api/auth/session", {
@@ -141,8 +148,10 @@ function PublicSessionHydrator() {
         const session = (await response.json()) as { user?: unknown };
         if (cancelled) return;
         if (session.user) {
-          if (retryCount < MAX_PUBLIC_SESSION_RETRIES) {
-            setRetryCount((count) => count + 1);
+          if (retryCount === 0) {
+            triggerRetry();
+          } else {
+            scheduleRetry();
           }
           return;
         }
@@ -157,6 +166,9 @@ function PublicSessionHydrator() {
       cancelled = true;
       if (onOnline) {
         window.removeEventListener("online", onOnline);
+      }
+      if (onVisibilityChange) {
+        document.removeEventListener("visibilitychange", onVisibilityChange);
       }
       if (retryTimer !== null) {
         clearTimeout(retryTimer);
