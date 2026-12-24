@@ -5,8 +5,8 @@ import type { Doc } from "../_generated/dataModel";
 import { internal } from "../_generated/api";
 import { getStringProperty, isRecord } from "./typeGuards";
 import {
+  areLinkedInProfileUrnsEquivalent,
   resolveLinkedInProspectProfileIdentifiers,
-  normalizeLinkedInProfileQueryUrn,
 } from "../integrations/linkedin/profileIdentity";
 import { getLearningTargetingFingerprint } from "./learningTargetingHelpers";
 import {
@@ -242,8 +242,8 @@ export async function collectQualificationDiscoveryEvidence(
     profile.username?.toLowerCase() === identifiers.username.toLowerCase();
   const sameUrn =
     identifiers.profileUrn &&
-    [profile.urn, String(profile.id)].some(
-      (id) => normalizeLinkedInProfileQueryUrn(id) === identifiers.profileUrn
+    [profile.urn, String(profile.id)].some((id) =>
+      areLinkedInProfileUrnsEquivalent(id, identifiers.profileUrn)
     );
   // A stable known identity takes precedence over a mutable/reused username.
   if (identifiers.profileUrn ? !sameUrn : !sameUsername)
