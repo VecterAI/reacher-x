@@ -3283,10 +3283,17 @@ export function AgentChat({
       const text = getUIMessageDisplayText(message).trim();
       return text.length > 0 && text !== "__INIT__";
     });
+  const isFreshEmptySetupSession = Boolean(
+    setupSessionForInlineCard &&
+    !setupSessionForInlineCard.seedDescription &&
+    (setupSessionForInlineCard.status === "draft" ||
+      setupSessionForInlineCard.status === "awaiting_input")
+  );
   const isExplicitSetupThreadHydrating =
     isSetupRoute &&
     Boolean(threadId) &&
     !hasSetupUserMessage &&
+    !isFreshEmptySetupSession &&
     ((isSetupDraftLoading && !setupSessionForInlineCard) ||
       messageStatus === "LoadingFirstPage");
   const isSetupAudienceEntry =

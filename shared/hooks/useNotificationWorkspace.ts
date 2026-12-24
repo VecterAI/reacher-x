@@ -1,10 +1,8 @@
 "use client";
 
 import { useMemo } from "react";
-import { api } from "@/convex/_generated/api";
+import { useAppShellState } from "@/features/webapp/contexts/AppShellContext";
 import { useConvexReady } from "./useConvexReady";
-import { usePreferredShellQueryArgs } from "./usePreferredShellQueryArgs";
-import { useQueryWithStatus } from "./useQueryWithStatus";
 
 /**
  * Resolves the workspace notifications should be scoped to for the current
@@ -17,11 +15,7 @@ export function useNotificationWorkspace() {
     isLoading: isConvexReadyLoading,
     isReady: isConvexReady,
   } = useConvexReady();
-  const preferredShellQueryArgs = usePreferredShellQueryArgs();
-  const shellStateQuery = useQueryWithStatus(
-    api.shell.getAppShellState,
-    isConvexReady ? preferredShellQueryArgs : "skip"
-  );
+  const shellStateQuery = useAppShellState();
   const shellState = shellStateQuery.data;
 
   const workspaceId = useMemo(() => {

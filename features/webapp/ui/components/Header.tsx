@@ -6,7 +6,7 @@ import * as React from "react";
 import Link from "next/link";
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
-import { useMutation } from "convex/react";
+import { useConvexAuth, useMutation } from "convex/react";
 import { useTheme } from "next-themes";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@workos-inc/authkit-nextjs/components";
@@ -71,11 +71,8 @@ import {
 import { Skeleton } from "@/shared/ui/components/Skeleton";
 import { AsciiSpinnerText } from "@/shared/ui/components/AsciiSpinnerText";
 import { useAuth as useAppAuth } from "@/shared/hooks/useAuth";
-import {
-  useActiveUseCaseLabels,
-  usePreferredShellQueryArgs,
-  useQueryWithStatus,
-} from "@/shared/hooks";
+import { useActiveUseCaseLabels, useQueryWithStatus } from "@/shared/hooks";
+import { useAppShellState } from "@/features/webapp/contexts/AppShellContext";
 import { useWorkspaceTransition } from "@/features/webapp/contexts/WorkspaceTransitionContext";
 import { toast } from "sonner";
 import { useStore } from "@nanostores/react";
@@ -160,6 +157,8 @@ export function Header({
   ...props
 }: HeaderProps) {
   const { user, loading } = useAuth();
+  const { isAuthenticated: convexAuthenticated, isLoading: convexAuthLoading } =
+    useConvexAuth();
   const { workspace } = useAppAuth();
   const { pageLabels, routes } = useActiveUseCaseLabels();
   const router = useRouter();
@@ -170,25 +169,21 @@ export function Header({
     useWorkspaceTransition();
   const locked = useStore($onboardingLock);
   const preferredShellContext = usePreferredShellContext();
-  const preferredShellQueryArgs = usePreferredShellQueryArgs();
   const { modal, requestNewWorkspace } = useNewWorkspaceDraftFlow({
-    enabled: Boolean(user) && !locked,
+    enabled: Boolean(user) && convexAuthenticated && !locked,
   });
 
   // Get current user plan
   const planQuery = useQueryWithStatus(
     api.plans.getCurrentPlan,
-    user ? {} : "skip"
+    user && convexAuthenticated ? {} : "skip"
   );
   const workspaceCreationEligibilityQuery = useQueryWithStatus(
     api.plans.getWorkspaceCreationEligibility,
-    user ? {} : "skip"
+    user && convexAuthenticated ? {} : "skip"
   );
-  // Get user workspaces
-  const shellStateQuery = useQueryWithStatus(
-    api.shell.getAppShellState,
-    user ? preferredShellQueryArgs : "skip"
-  );
+  // Get user workspaces from the shared chrome subscription
+  const shellStateQuery = useAppShellState();
   const plan = planQuery.data;
   const workspaceCreationEligibility = workspaceCreationEligibilityQuery.data;
   const shellState = shellStateQuery.data;
@@ -242,7 +237,9 @@ export function Header({
     (isFree || workspaceCreationEligibility?.allowed === false);
   const isHeaderLoading =
     loading ||
+    convexAuthLoading ||
     (!!user &&
+      convexAuthenticated &&
       (planQuery.isPending ||
         workspaceCreationEligibilityQuery.isPending ||
         shellStateQuery.isPending));

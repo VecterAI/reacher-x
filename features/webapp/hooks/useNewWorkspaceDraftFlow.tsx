@@ -87,6 +87,15 @@ export function useNewWorkspaceDraftFlow(args?: NewWorkspaceDraftFlowArgs) {
       // creates a draft or returns the existing active draft without mutating it.
       const result = await startSetupSession({ mode });
       if (result.reused) {
+        if (activeDraft && activeDraft.threadId === result.threadId) {
+          setDialogDraft({
+            sessionId: activeDraft.sessionId,
+            threadId: activeDraft.threadId,
+            displayName: activeDraft.displayName,
+          });
+          setOpen(true);
+          return;
+        }
         const decision = await convex.query(
           api.setupSessions.getNewWorkspaceDecisionState,
           {}
@@ -116,6 +125,7 @@ export function useNewWorkspaceDraftFlow(args?: NewWorkspaceDraftFlowArgs) {
       setIsSubmitting(false);
     }
   }, [
+    activeDraft,
     convex,
     enabled,
     isSubmitting,

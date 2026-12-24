@@ -44,6 +44,7 @@ import { getSetupWorkflowEventName } from "./lib/setupWorkflowEvents";
 import { buildAdditionalWorkspaceSetupPrompt } from "./agents/prompts";
 import { persistRawModelResponse } from "./lib/modelTelemetry";
 import {
+  createOrUpdateUserArgsValidator,
   icpValidator,
   planTierValidator,
   setupInputModeValidator,
@@ -51,6 +52,8 @@ import {
   workspaceTargetingSpecValidator,
   workspaceUseCaseKeyValidator,
 } from "./validators";
+import { upsertViewerUser } from "./users";
+import { buildSetupHref } from "../shared/lib/urls/setupHref";
 import {
   getWorkspaceUseCase,
   resolveWorkspaceUseCaseKey,
@@ -598,20 +601,28 @@ export const getSetupSessionState = query({
     threadId: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const user = await requireViewerUser(ctx);
-
-    let session: SetupSessionDoc | null = null;
     if (args.sessionId) {
-      session = await requireOwnedSetupSession(ctx, args.sessionId, user._id);
-    } else if (args.threadId) {
-      session = await getOwnedSetupSessionByThreadId(
+      const user = await requireViewerUser(ctx);
+      const session = await requireOwnedSetupSession(
         ctx,
-        args.threadId,
+        args.sessionId,
         user._id
       );
-    } else {
-      session = await getAccessibleActiveSetupSessionForUser(ctx, user._id);
+      return await toPublicSetupSessionState(ctx, session, user);
     }
+
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) {
+      return null;
+    }
+    const user = await getUserByIdentity(ctx, identity);
+    if (!user) {
+      return null;
+    }
+
+    const session = args.threadId
+      ? await getOwnedSetupSessionByThreadId(ctx, args.threadId, user._id)
+      : await getAccessibleActiveSetupSessionForUser(ctx, user._id);
 
     return session ? await toPublicSetupSessionState(ctx, session, user) : null;
   },
@@ -697,6 +708,142 @@ export const getNewWorkspaceDecisionState = query({
   },
 });
 
+async function createSetupSessionForUser(
+  ctx: MutationCtx,
+  args: {
+    userId: Id<"users">;
+    mode: SetupSessionDoc["mode"];
+    useCaseKey?: WorkspaceUseCaseKey;
+  }
+) {
+  const activeSession = await getAccessibleActiveSetupSessionForUser(
+    ctx,
+    args.userId
+  );
+  if (activeSession) {
+    return {
+      sessionId: activeSession._id,
+      threadId: activeSession.setupThreadId,
+      reused: true,
+    };
+  }
+
+  if (args.mode === "new_workspace") {
+    const eligibility = await ctx.runQuery(
+      internal.plans.getWorkspaceCreationEligibilityByUserId,
+      {
+        userId: args.userId,
+      }
+    );
+    if (!eligibility.allowed) {
+      throwAppError(
+        "PLAN_LIMIT_REACHED",
+        eligibility.reason ?? "Workspace limit reached."
+      );
+    }
+  }
+
+  // Lean setup: skip manual use-case step. Provisional key until description
+  // classification runs on submit (defaults to Custom outreach).
+  const resolvedUseCaseKey = args.useCaseKey
+    ? resolveWorkspaceUseCaseKey(args.useCaseKey)
+    : ("general_outreach" satisfies WorkspaceUseCaseKey);
+  const threadTitle =
+    args.mode === "new_workspace" ? "Workspace setup draft" : "Workspace setup";
+  const threadSummary =
+    args.mode === "new_workspace"
+      ? buildAdditionalWorkspaceSetupPrompt(resolvedUseCaseKey).slice(0, 150)
+      : undefined;
+
+  const now = getCurrentUTCTimestamp();
+  const [threadId, draftOrdinal, entitlementSlot] = await Promise.all([
+    createThread(ctx, components.agent, {
+      userId: args.userId,
+      title: threadTitle,
+      summary: threadSummary,
+    }),
+    resolveNextSetupDraftOrdinal(ctx.db, args.userId),
+    resolveNextEntitlementSlotForUser(ctx, args.userId),
+  ]);
+  const sessionId = await ctx.db.insert("workspaceSetupSessions", {
+    flowVersion: 2,
+    userId: args.userId,
+    mode: args.mode,
+    status: "awaiting_input",
+    setupThreadId: threadId,
+    useCaseKey: resolvedUseCaseKey,
+    draftOrdinal,
+    entitlementSlot,
+    lastUserActionAt: now,
+    lastActiveAt: now,
+    statusUpdatedAt: now,
+  });
+
+  await ctx.scheduler.runAfter(
+    0,
+    internal.setupSessions.startSetupSessionWorkflowInternal,
+    {
+      sessionId,
+    }
+  );
+
+  return {
+    sessionId,
+    threadId,
+    reused: false,
+  };
+}
+
+/**
+ * Atomic post-auth bootstrap called once from `/callback` to provision the
+ * user and resolve or create their first-workspace setup session in one trip.
+ */
+export const bootstrapPostAuthSetup = mutation({
+  args: createOrUpdateUserArgsValidator,
+  handler: async (ctx, args) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) {
+      throw new Error("Not authenticated");
+    }
+
+    const userId = await upsertViewerUser(ctx, identity, args);
+    const [activeSession, defaultWorkspace] = await Promise.all([
+      getAccessibleActiveSetupSessionForUser(ctx, userId),
+      getDefaultWorkspaceForUser(ctx, userId),
+    ]);
+    const requiresFirstWorkspace =
+      !defaultWorkspace ||
+      !hasRequiredWorkspaceAgentData(defaultWorkspace) ||
+      !defaultWorkspace.setupCompletedAt;
+
+    if (activeSession) {
+      return {
+        setupHref: buildSetupHref(activeSession.setupThreadId),
+        requiresFirstWorkspace,
+        resumedExistingSession: true,
+      };
+    }
+
+    if (!requiresFirstWorkspace) {
+      return {
+        setupHref: null,
+        requiresFirstWorkspace: false,
+        resumedExistingSession: false,
+      };
+    }
+
+    const session = await createSetupSessionForUser(ctx, {
+      userId,
+      mode: "first_workspace",
+    });
+    return {
+      setupHref: buildSetupHref(session.threadId),
+      requiresFirstWorkspace: true,
+      resumedExistingSession: session.reused,
+    };
+  },
+});
+
 export const startSetupSession = mutation({
   args: {
     mode: setupSessionModeValidator,
@@ -704,84 +851,13 @@ export const startSetupSession = mutation({
   },
   handler: async (ctx, args) => {
     const user = await requireViewerUser(ctx);
-    const activeSession = await getAccessibleActiveSetupSessionForUser(
-      ctx,
-      user._id
-    );
-    if (activeSession) {
-      return {
-        sessionId: activeSession._id,
-        threadId: activeSession.setupThreadId,
-        reused: true,
-      };
-    }
-
-    if (args.mode === "new_workspace") {
-      const eligibility = await ctx.runQuery(
-        internal.plans.getWorkspaceCreationEligibilityByUserId,
-        {
-          userId: user._id,
-        }
-      );
-      if (!eligibility.allowed) {
-        throwAppError(
-          "PLAN_LIMIT_REACHED",
-          eligibility.reason ?? "Workspace limit reached."
-        );
-      }
-    }
-
-    // Lean setup: skip manual use-case step. Provisional key until description
-    // classification runs on submit (defaults to Custom outreach).
-    const resolvedUseCaseKey = args.useCaseKey
-      ? resolveWorkspaceUseCaseKey(args.useCaseKey)
-      : ("general_outreach" satisfies WorkspaceUseCaseKey);
-    const threadTitle =
-      args.mode === "new_workspace"
-        ? "Workspace setup draft"
-        : "Workspace setup";
-    const threadSummary =
-      args.mode === "new_workspace"
-        ? buildAdditionalWorkspaceSetupPrompt(resolvedUseCaseKey).slice(0, 150)
-        : undefined;
-
-    const now = getCurrentUTCTimestamp();
-    const [threadId, draftOrdinal, entitlementSlot] = await Promise.all([
-      createThread(ctx, components.agent, {
-        userId: user._id,
-        title: threadTitle,
-        summary: threadSummary,
-      }),
-      resolveNextSetupDraftOrdinal(ctx.db, user._id),
-      resolveNextEntitlementSlotForUser(ctx, user._id),
-    ]);
-    const sessionId = await ctx.db.insert("workspaceSetupSessions", {
-      flowVersion: 2,
+    return await createSetupSessionForUser(ctx, {
       userId: user._id,
       mode: args.mode,
-      status: "awaiting_input",
-      setupThreadId: threadId,
-      useCaseKey: resolvedUseCaseKey,
-      draftOrdinal,
-      entitlementSlot,
-      lastUserActionAt: now,
-      lastActiveAt: now,
-      statusUpdatedAt: now,
+      useCaseKey: args.useCaseKey
+        ? resolveWorkspaceUseCaseKey(args.useCaseKey)
+        : undefined,
     });
-
-    await ctx.scheduler.runAfter(
-      0,
-      internal.setupSessions.startSetupSessionWorkflowInternal,
-      {
-        sessionId,
-      }
-    );
-
-    return {
-      sessionId,
-      threadId,
-      reused: false,
-    };
   },
 });
 

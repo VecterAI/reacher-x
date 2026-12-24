@@ -1,5 +1,7 @@
 import { internal } from "./_generated/api";
+import type { MutationCtx } from "./_generated/server";
 import { internalQuery, mutation, query } from "./lib/functionBuilders";
+import type { ViewerIdentity } from "./lib/accessHelpers";
 import { getCurrentUTCTimestamp } from "../shared/lib/utils/time/timeUtils";
 import { normalizeEmailAddress } from "../shared/lib/utils/contact/contactUtils";
 import { getPendingComplimentaryGrant } from "./lib/planGrantCore";
@@ -9,7 +11,94 @@ import {
   getUserByWorkosIdArgsValidator,
   getUserByIdArgsValidator,
 } from "./validators";
-import { v } from "convex/values";
+import { v, type Infer } from "convex/values";
+
+export type UpsertViewerUserArgs = Infer<
+  typeof createOrUpdateUserArgsValidator
+>;
+
+/**
+ * Create or update the viewer's mirrored user record and claim any matching
+ * complimentary plan grant. Shared by `createOrUpdateUser` and post-auth
+ * bootstrap so both stay consistent.
+ */
+export async function upsertViewerUser(
+  ctx: MutationCtx,
+  identity: ViewerIdentity,
+  args: UpsertViewerUserArgs
+) {
+  if (identity.subject !== args.workosUserId) {
+    throw new Error("Authenticated user does not match the requested user");
+  }
+
+  // Check if user already exists
+  const existingUser = await ctx.db
+    .query("users")
+    .withIndex("by_workos_user_id", (q) =>
+      q.eq("workosUserId", args.workosUserId)
+    )
+    .first();
+
+  const normalizedArgsEmail = normalizeEmailAddress(args.email);
+  let userId;
+  if (existingUser) {
+    // Update existing user without altering existing email casing.
+    await ctx.db.patch(existingUser._id, {
+      email: args.email,
+      firstName: args.firstName,
+      lastName: args.lastName,
+      profileImageUrl: args.profileImageUrl,
+    });
+    userId = existingUser._id;
+  } else {
+    // Create new user with normalized email so email-based lookups match reliably.
+    userId = await ctx.db.insert("users", {
+      workosUserId: args.workosUserId,
+      email: normalizedArgsEmail ?? args.email,
+      firstName: args.firstName,
+      lastName: args.lastName,
+      profileImageUrl: args.profileImageUrl,
+    });
+  }
+
+  const pendingGrant = normalizedArgsEmail
+    ? await getPendingComplimentaryGrant(ctx, normalizedArgsEmail)
+    : null;
+  if (pendingGrant) {
+    const identityEmail =
+      typeof identity.email === "string"
+        ? normalizeEmailAddress(identity.email)
+        : undefined;
+    if (identityEmail !== undefined) {
+      if (
+        identity.emailVerified === true &&
+        identityEmail === pendingGrant.email
+      ) {
+        await claimPendingComplimentaryGrantForUser(ctx, {
+          userId,
+          email: identityEmail,
+        });
+      } else if (
+        identityEmail === pendingGrant.email &&
+        identity.emailVerified === undefined
+      ) {
+        await ctx.scheduler.runAfter(
+          0,
+          internal.testerPlans.verifyAndClaimPendingGrantInternal,
+          { userId, workosUserId: args.workosUserId }
+        );
+      }
+    } else {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.testerPlans.verifyAndClaimPendingGrantInternal,
+        { userId, workosUserId: args.workosUserId }
+      );
+    }
+  }
+
+  return userId;
+}
 
 // ============================================================================
 // Internal Queries (for use by actions)
@@ -42,77 +131,7 @@ export const createOrUpdateUser = mutation({
     if (!identity) {
       throw new Error("Not authenticated");
     }
-    if (identity.subject !== args.workosUserId) {
-      throw new Error("Authenticated user does not match the requested user");
-    }
-
-    // Check if user already exists
-    const existingUser = await ctx.db
-      .query("users")
-      .withIndex("by_workos_user_id", (q) =>
-        q.eq("workosUserId", args.workosUserId)
-      )
-      .first();
-
-    const normalizedArgsEmail = normalizeEmailAddress(args.email);
-    let userId;
-    if (existingUser) {
-      // Update existing user without altering existing email casing.
-      await ctx.db.patch(existingUser._id, {
-        email: args.email,
-        firstName: args.firstName,
-        lastName: args.lastName,
-        profileImageUrl: args.profileImageUrl,
-      });
-      userId = existingUser._id;
-    } else {
-      // Create new user with normalized email so email-based lookups match reliably.
-      userId = await ctx.db.insert("users", {
-        workosUserId: args.workosUserId,
-        email: normalizedArgsEmail ?? args.email,
-        firstName: args.firstName,
-        lastName: args.lastName,
-        profileImageUrl: args.profileImageUrl,
-      });
-    }
-
-    const pendingGrant = normalizedArgsEmail
-      ? await getPendingComplimentaryGrant(ctx, normalizedArgsEmail)
-      : null;
-    if (pendingGrant) {
-      const identityEmail =
-        typeof identity.email === "string"
-          ? normalizeEmailAddress(identity.email)
-          : undefined;
-      if (identityEmail !== undefined) {
-        if (
-          identity.emailVerified === true &&
-          identityEmail === pendingGrant.email
-        ) {
-          await claimPendingComplimentaryGrantForUser(ctx, {
-            userId,
-            email: identityEmail,
-          });
-        } else if (
-          identityEmail === pendingGrant.email &&
-          identity.emailVerified === undefined
-        ) {
-          await ctx.scheduler.runAfter(
-            0,
-            internal.testerPlans.verifyAndClaimPendingGrantInternal,
-            { userId, workosUserId: args.workosUserId }
-          );
-        }
-      } else {
-        await ctx.scheduler.runAfter(
-          0,
-          internal.testerPlans.verifyAndClaimPendingGrantInternal,
-          { userId, workosUserId: args.workosUserId }
-        );
-      }
-    }
-
-    return userId;
+    return await upsertViewerUser(ctx, identity, args);
   },
 });
 

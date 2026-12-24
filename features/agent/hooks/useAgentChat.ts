@@ -13,7 +13,7 @@ import {
   useMemo,
   useRef,
 } from "react";
-import { useMutation } from "convex/react";
+import { useConvexAuth, useMutation } from "convex/react";
 import { usePathname } from "next/navigation";
 import {
   useUIMessages,
@@ -205,6 +205,7 @@ export function useAgentChat(
   const chatSessionEpochRef = useRef(0);
 
   // Convex hooks
+  const { isAuthenticated: isConvexAuthenticated } = useConvexAuth();
   const {
     currentUser,
     isReady: isConvexReady,
@@ -217,7 +218,7 @@ export function useAgentChat(
 
   const setupBootstrapStateQuery = useQueryWithStatus(
     api.setupSessions.getSetupBootstrapState,
-    isConvexReady && shouldResolveSetupBootstrap ? {} : "skip"
+    isConvexAuthenticated && shouldResolveSetupBootstrap ? {} : "skip"
   );
   const setupBootstrapState = setupBootstrapStateQuery.data;
   const existingSetupSession = setupBootstrapState?.activeSession ?? null;
@@ -682,7 +683,7 @@ export function useAgentChat(
         : internalThreadId;
   const setupSessionStateQuery = useQueryWithStatus(
     api.setupSessions.getSetupSessionState,
-    isConvexReady && isSetupRoute && threadId ? { threadId } : "skip"
+    isConvexAuthenticated && isSetupRoute && threadId ? { threadId } : "skip"
   );
   const setupSessionForChat =
     setupSessionStateQuery.data ?? existingSetupSession;

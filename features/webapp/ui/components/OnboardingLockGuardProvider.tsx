@@ -2,8 +2,10 @@
 
 import { type ReactNode, useEffect, useMemo, startTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useConvexAuth } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { usePreferredShellQueryArgs, useQueryWithStatus } from "@/shared/hooks";
+import { useAppShellState } from "@/features/webapp/contexts/AppShellContext";
 import { $onboardingLock } from "@/shared/stores/onboarding";
 import {
   resolveOnboardingNavigationAction,
@@ -37,10 +39,8 @@ export function OnboardingLockGuardProvider({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const preferredShellQueryArgs = usePreferredShellQueryArgs();
-  const shellStateQuery = useQueryWithStatus(
-    api.shell.getAppShellState,
-    preferredShellQueryArgs
-  );
+  const { isAuthenticated, isLoading: isAuthLoading } = useConvexAuth();
+  const shellStateQuery = useAppShellState();
   const workspaceStatusQuery = useQueryWithStatus(
     api.workspaces.getWorkspaceSetupStatus,
     preferredShellQueryArgs
@@ -57,7 +57,7 @@ export function OnboardingLockGuardProvider({
     workspaceStatusQuery.data?.status === "complete";
 
   useEffect(() => {
-    if (shellStateQuery.isError) {
+    if (shellStateQuery.isError || (!isAuthLoading && !isAuthenticated)) {
       $onboardingLock.set(false);
       return;
     }
@@ -65,7 +65,13 @@ export function OnboardingLockGuardProvider({
     $onboardingLock.set(
       deriveEffectiveLocked(shellState, isWorkspaceContextReady)
     );
-  }, [isWorkspaceContextReady, shellState, shellStateQuery.isError]);
+  }, [
+    isAuthenticated,
+    isAuthLoading,
+    isWorkspaceContextReady,
+    shellState,
+    shellStateQuery.isError,
+  ]);
 
   useEffect(() => {
     return () => {

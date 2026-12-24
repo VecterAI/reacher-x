@@ -14,7 +14,8 @@ import { useConvexAuth } from "convex/react";
 import { usePathname } from "next/navigation";
 import { api } from "@/convex/_generated/api";
 import type { workspacePlanUsageValidator } from "@/convex/validators";
-import { usePreferredShellQueryArgs, useQueryWithStatus } from "@/shared/hooks";
+import { useQueryWithStatus } from "@/shared/hooks";
+import { useAppShellState } from "@/features/webapp/contexts/AppShellContext";
 import { useWorkspaceUsageClock } from "./useWorkspaceUsageClock";
 
 export type WorkspacePlanUsage = Infer<typeof workspacePlanUsageValidator>;
@@ -31,11 +32,7 @@ export function WorkspacePlanUsageProvider({
 }) {
   const { isAuthenticated } = useConvexAuth();
   const pathname = usePathname();
-  const shellArgs = usePreferredShellQueryArgs();
-  const shell = useQueryWithStatus(
-    api.shell.getAppShellState,
-    isAuthenticated ? shellArgs : "skip"
-  );
+  const shell = useAppShellState();
   const workspaceId =
     shell.data?.activeContextType === "workspace"
       ? (shell.data.workspaceSystemStatus?.workspaceId as

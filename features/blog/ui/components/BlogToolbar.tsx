@@ -19,11 +19,13 @@ export function BlogToolbar({
   categories,
   query = "",
   onSearch,
+  onSelectCategory,
 }: {
   category?: BlogCategory;
   categories: readonly BlogCategory[];
   query?: string;
   onSearch?: (query: string) => void;
+  onSelectCategory?: (category: BlogCategory | undefined) => void;
 }) {
   const tabs = [
     { slug: undefined, label: "All" },
@@ -41,6 +43,21 @@ export function BlogToolbar({
           >
             <Link
               href={`${blogCategoryHref(item.slug)}${query ? `?q=${encodeURIComponent(query)}` : ""}`}
+              onClick={(event) => {
+                if (
+                  !onSelectCategory ||
+                  event.defaultPrevented ||
+                  event.button !== 0 ||
+                  event.metaKey ||
+                  event.ctrlKey ||
+                  event.shiftKey ||
+                  event.altKey
+                ) {
+                  return;
+                }
+                event.preventDefault();
+                onSelectCategory(item.slug);
+              }}
             >
               {item.label}
             </Link>

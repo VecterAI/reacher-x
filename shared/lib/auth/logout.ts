@@ -2,12 +2,21 @@
 
 import { toast } from "sonner";
 import { submitDocumentFormIntentionally } from "@/shared/lib/convex/intentionalDocumentNavigation";
+import {
+  clearAuthHintCookie,
+  clearConvexAccessTokenCache,
+} from "./convexAccessToken";
 import { createLogoutController } from "./logoutCore";
 
 const LOGOUT_TOAST_ID = "logout";
 
 const controller = createLogoutController({
   clearBrowserData: async () => {
+    clearConvexAccessTokenCache();
+    clearAuthHintCookie();
+    if (typeof document !== "undefined" && document.documentElement?.dataset) {
+      delete document.documentElement.dataset.rxSignedIn;
+    }
     const { clearXChatBrowserData } =
       await import("@/features/agent/lib/xChatBrowserSession");
     await clearXChatBrowserData();
