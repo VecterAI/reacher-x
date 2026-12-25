@@ -914,7 +914,7 @@ async function syncProspectDmConversationForUser(
   let profileUserId: string;
   let conversationId: string;
   let eligibility: XDmEligibility;
-  let eligibilityCheckedAt = syncAttemptAt;
+  let eligibilityCheckedAt: number;
   let participantUsername: string | undefined;
   let participantName: string | undefined;
   let participantAvatarUrl: string | undefined;
@@ -935,6 +935,7 @@ async function syncProspectDmConversationForUser(
       provider,
       args.prospectIdentity.username!
     );
+    eligibilityCheckedAt = getCurrentUTCTimestamp();
     profileUserId = hydrated.profileUserId;
     const profile = hydrated.profile;
     conversationId = computeOneToOneDmConversationId(
