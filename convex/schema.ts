@@ -1306,6 +1306,7 @@ export default defineSchema({
     eligibilityEnabled: v.optional(v.boolean()),
     eligibilityReasonCode: v.optional(xDmEligibilityReasonCodeValidator),
     eligibilityReasonLabel: v.optional(v.string()),
+    eligibilityCheckedAt: v.optional(v.number()),
     disabledFeatures: v.optional(v.array(v.string())),
     readOnly: v.optional(v.boolean()),
     contentType: v.optional(v.string()),

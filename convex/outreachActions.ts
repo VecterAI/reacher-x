@@ -968,23 +968,26 @@ export const executeDmTask = internalAction({
           typeof result?.messageId === "string" ? result.messageId : undefined;
       } else {
         providerCallStarted = true;
-        const result = await ctx.runAction(internal.x.sendDmMessageInternal, {
-          userId: planUserId,
-          prospectId: plan.prospectId,
-          conversationId:
-            typeof previousResult?.conversationId === "string"
-              ? previousResult.conversationId
-              : undefined,
-          text: task.content || "",
-          mediaUrls,
-          mediaDescriptions: task.mediaDescriptions || [],
-        });
-        conversationId =
-          typeof result?.conversationId === "string"
-            ? result.conversationId
-            : undefined;
-        messageId =
-          typeof result?.messageId === "string" ? result.messageId : undefined;
+        const result = await ctx.runAction(
+          internal.x.sendDmMessageForOutreachInternal,
+          {
+            userId: planUserId,
+            prospectId: plan.prospectId,
+            conversationId:
+              typeof previousResult?.conversationId === "string"
+                ? previousResult.conversationId
+                : undefined,
+            text: task.content || "",
+            mediaUrls,
+            mediaDescriptions: task.mediaDescriptions || [],
+          }
+        );
+        if (!result.success) {
+          providerCallStarted = result.dispatched;
+          throw new Error(result.message);
+        }
+        conversationId = result.conversationId;
+        messageId = result.messageId;
       }
 
       await ctx.runMutation(internal.outreach.updateTaskResult, {

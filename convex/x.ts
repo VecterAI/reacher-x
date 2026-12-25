@@ -21,6 +21,11 @@ import {
 } from "./lib/xDm";
 import { buildXDmEligibility as buildDmEligibility } from "./lib/xDmEligibilityCore";
 import {
+  isFreshCachedDmEligibility,
+  resolveFallbackDmReceivesYourDm,
+  resolveFreshCachedDmRestriction,
+} from "./lib/xDmEligibilityFreshnessCore";
+import {
   executeCuratedTwitterAction,
   formatXWriteActionError,
   getDmEvents,
@@ -509,6 +514,7 @@ async function persistDmConversationSnapshot(
     participantAvatarUrl?: string;
     participantVerified?: boolean;
     eligibility: XDmEligibility;
+    eligibilityCheckedAt?: number;
     messages: XDmMessage[];
     lastSyncAttemptAt?: number;
     lastSyncSuccessAt?: number;
@@ -535,6 +541,7 @@ async function persistDmConversationSnapshot(
       eligibilityEnabled: args.eligibility.enabled,
       eligibilityReasonCode: args.eligibility.reasonCode,
       eligibilityReasonLabel: args.eligibility.reasonLabel,
+      eligibilityCheckedAt: args.eligibilityCheckedAt,
       lastSyncedAt: args.lastSyncSuccessAt,
       lastSyncAttemptAt: args.lastSyncAttemptAt,
       lastSyncSuccessAt: args.lastSyncSuccessAt,
@@ -605,11 +612,21 @@ function buildBaseDmPanelContext(args: {
   draftAttachments?: XDmAttachmentSummary[];
   actionRequestId?: string;
 }): XDmPanelContext {
+  const now = getCurrentUTCTimestamp();
+  const cachedConversation = args.cachedSnapshot?.conversation;
   const currentConnectionEligibility = buildDmEligibility({
     isConnected: args.connectionStatus.isConnected,
     missingScopes: args.connectionStatus.missingScopes,
-    receivesYourDm: args.prospectIdentity.canDm,
-    conversationId: args.cachedSnapshot?.conversation?.conversationId,
+    receivesYourDm: resolveFallbackDmReceivesYourDm({
+      storedCanDm: args.prospectIdentity.canDm,
+      conversation: cachedConversation,
+      now,
+    }),
+    restriction: resolveFreshCachedDmRestriction({
+      conversation: cachedConversation,
+      now,
+    }),
+    conversationId: cachedConversation?.conversationId,
     recipientDisplayName: args.prospectIdentity.displayName,
     recipientUsername: args.prospectIdentity.username,
     recipientVerified: args.prospectIdentity.verified,
@@ -621,11 +638,10 @@ function buildBaseDmPanelContext(args: {
     !(args.connectionStatus.missingScopes ?? []).some(
       (scope) => scope === "dm.read" || scope === "dm.write"
     ) &&
-    (args.cachedSnapshot?.conversation?.eligibilityReasonCode === "eligible" ||
-      args.cachedSnapshot?.conversation?.eligibilityReasonCode ===
-        "not_allowed" ||
-      args.cachedSnapshot?.conversation?.eligibilityReasonCode ===
-        "subscription_required");
+    isFreshCachedDmEligibility({ conversation: cachedConversation, now }) &&
+    (cachedConversation?.eligibilityReasonCode === "eligible" ||
+      cachedConversation?.eligibilityReasonCode === "not_allowed" ||
+      cachedConversation?.eligibilityReasonCode === "subscription_required");
   const cachedReasonCode = normalizeCachedXDmEligibilityReason(
     args.cachedSnapshot?.conversation?.eligibilityReasonCode
   );
@@ -738,14 +754,7 @@ function shouldPerformLiveDmSync(snapshot: any): boolean {
   );
 }
 
-async function resolveLiveProspectDmEligibility(args: {
-  ctx: any;
-  userId: Id<"users">;
-  prospect: any;
-  prospectIdentity: ReturnType<typeof resolveProspectTwitterIdentity>;
-  connectionStatus: XConnectionStatus;
-  cachedSnapshot: any;
-}): Promise<{
+type LiveProspectDmEligibility = {
   eligibility: XDmEligibility;
   conversationId?: string;
   participantUserId?: string;
@@ -753,27 +762,41 @@ async function resolveLiveProspectDmEligibility(args: {
   participantName?: string;
   participantAvatarUrl?: string;
   participantVerified?: boolean;
-}> {
-  const fallbackEligibility = buildDmEligibility({
-    isConnected: args.connectionStatus.isConnected,
-    missingScopes: args.connectionStatus.missingScopes,
-    receivesYourDm: args.prospectIdentity.canDm,
-    conversationId: args.cachedSnapshot?.conversation?.conversationId,
-    recipientDisplayName: args.prospectIdentity.displayName,
-    recipientUsername: args.prospectIdentity.username,
-    recipientVerified: args.prospectIdentity.verified,
-    senderUsername: args.connectionStatus.screenName,
-    senderVerified: args.connectionStatus.verified,
-  });
+  /** Set only when a live provider profile read produced this result. */
+  eligibilityCheckedAt?: number;
+};
 
-  if (
-    !args.connectionStatus.isConnected ||
-    (args.connectionStatus.missingScopes ?? []).some(
-      (scope) => scope === "dm.read" || scope === "dm.write"
-    ) ||
-    !args.prospectIdentity.username ||
-    !args.connectionStatus.xUserId
-  ) {
+async function resolveLiveProspectDmEligibility(args: {
+  ctx: any;
+  userId: Id<"users">;
+  prospect: any;
+  prospectIdentity: ReturnType<typeof resolveProspectTwitterIdentity>;
+  connectionStatus: XConnectionStatus;
+  cachedSnapshot: any;
+}): Promise<LiveProspectDmEligibility> {
+  const cachedConversation = args.cachedSnapshot?.conversation;
+  // Built only when needed so its age is judged after the live read fails.
+  const resolveFallback = (): LiveProspectDmEligibility => {
+    const fallbackNow = getCurrentUTCTimestamp();
+    const fallbackEligibility = buildDmEligibility({
+      isConnected: args.connectionStatus.isConnected,
+      missingScopes: args.connectionStatus.missingScopes,
+      receivesYourDm: resolveFallbackDmReceivesYourDm({
+        storedCanDm: args.prospectIdentity.canDm,
+        conversation: cachedConversation,
+        now: fallbackNow,
+      }),
+      restriction: resolveFreshCachedDmRestriction({
+        conversation: cachedConversation,
+        now: fallbackNow,
+      }),
+      conversationId: cachedConversation?.conversationId,
+      recipientDisplayName: args.prospectIdentity.displayName,
+      recipientUsername: args.prospectIdentity.username,
+      recipientVerified: args.prospectIdentity.verified,
+      senderUsername: args.connectionStatus.screenName,
+      senderVerified: args.connectionStatus.verified,
+    });
     return {
       eligibility: fallbackEligibility,
       conversationId: fallbackEligibility.conversationId,
@@ -786,6 +809,17 @@ async function resolveLiveProspectDmEligibility(args: {
       participantVerified:
         args.cachedSnapshot?.conversation?.participantVerified,
     };
+  };
+
+  if (
+    !args.connectionStatus.isConnected ||
+    (args.connectionStatus.missingScopes ?? []).some(
+      (scope) => scope === "dm.read" || scope === "dm.write"
+    ) ||
+    !args.prospectIdentity.username ||
+    !args.connectionStatus.xUserId
+  ) {
+    return resolveFallback();
   }
 
   try {
@@ -811,6 +845,7 @@ async function resolveLiveProspectDmEligibility(args: {
       senderVerified: args.connectionStatus.verified,
     });
     const messages = toCachedDmMessages(args.cachedSnapshot);
+    const eligibilityCheckedAt = getCurrentUTCTimestamp();
 
     await persistDmConversationSnapshot(args.ctx, {
       userId: args.userId,
@@ -822,6 +857,7 @@ async function resolveLiveProspectDmEligibility(args: {
       participantAvatarUrl: profile.profile_image_url_https,
       participantVerified: profile.verified,
       eligibility,
+      eligibilityCheckedAt,
       messages,
     });
 
@@ -833,6 +869,7 @@ async function resolveLiveProspectDmEligibility(args: {
       participantName: profile.name,
       participantAvatarUrl: profile.profile_image_url_https,
       participantVerified: profile.verified,
+      eligibilityCheckedAt,
     };
   } catch (error) {
     logger.warn("Unable to resolve live X/Twitter DM eligibility", {
@@ -842,18 +879,7 @@ async function resolveLiveProspectDmEligibility(args: {
       username: args.prospectIdentity.username,
     });
 
-    return {
-      eligibility: fallbackEligibility,
-      conversationId: fallbackEligibility.conversationId,
-      participantUserId: args.cachedSnapshot?.conversation?.participantUserId,
-      participantUsername:
-        args.cachedSnapshot?.conversation?.participantUsername,
-      participantName: args.cachedSnapshot?.conversation?.participantName,
-      participantAvatarUrl:
-        args.cachedSnapshot?.conversation?.participantAvatarUrl,
-      participantVerified:
-        args.cachedSnapshot?.conversation?.participantVerified,
-    };
+    return resolveFallback();
   }
 }
 
@@ -869,6 +895,7 @@ async function syncProspectDmConversationForUser(
     historySinceMs?: number;
     historyLimit?: number;
     activitySubscriptionsEnsured: boolean;
+    prefetchedLiveEligibility?: LiveProspectDmEligibility;
   }
 ): Promise<XDmPanelContext> {
   const syncAttemptAt = getCurrentUTCTimestamp();
@@ -877,25 +904,61 @@ async function syncProspectDmConversationForUser(
     requiredScopes: ["tweet.read", "users.read", "dm.read"],
   });
 
-  const { profileUserId, profile } = await getHydratedProfileByUsername(
-    provider,
-    args.prospectIdentity.username!
-  );
-  const conversationId = computeOneToOneDmConversationId(
-    args.connectionStatus.xUserId!,
-    profileUserId
-  );
-  const eligibility = buildDmEligibility({
-    isConnected: args.connectionStatus.isConnected,
-    missingScopes: args.connectionStatus.missingScopes,
-    receivesYourDm: profile.can_dm_known === false ? undefined : profile.can_dm,
-    conversationId,
-    recipientDisplayName: profile.name ?? args.prospectIdentity.displayName,
-    recipientUsername: profile.username ?? profile.screen_name,
-    recipientVerified: profile.verified,
-    senderUsername: args.connectionStatus.screenName,
-    senderVerified: args.connectionStatus.verified,
-  });
+  const prefetched = args.prefetchedLiveEligibility;
+  const canReusePrefetched =
+    typeof prefetched?.eligibilityCheckedAt === "number" &&
+    typeof prefetched.conversationId === "string" &&
+    prefetched.conversationId.length > 0 &&
+    typeof prefetched.participantUserId === "string" &&
+    prefetched.participantUserId.length > 0;
+  let profileUserId: string;
+  let conversationId: string;
+  let eligibility: XDmEligibility;
+  let eligibilityCheckedAt: number;
+  let participantUsername: string | undefined;
+  let participantName: string | undefined;
+  let participantAvatarUrl: string | undefined;
+  let participantVerified: boolean | undefined;
+
+  if (canReusePrefetched && prefetched) {
+    profileUserId = prefetched.participantUserId!;
+    conversationId = prefetched.conversationId!;
+    eligibility = prefetched.eligibility;
+    // Keep the original read time so reuse never extends the evidence age.
+    eligibilityCheckedAt = prefetched.eligibilityCheckedAt!;
+    participantUsername = prefetched.participantUsername;
+    participantName = prefetched.participantName;
+    participantAvatarUrl = prefetched.participantAvatarUrl;
+    participantVerified = prefetched.participantVerified;
+  } else {
+    const hydrated = await getHydratedProfileByUsername(
+      provider,
+      args.prospectIdentity.username!
+    );
+    eligibilityCheckedAt = getCurrentUTCTimestamp();
+    profileUserId = hydrated.profileUserId;
+    const profile = hydrated.profile;
+    conversationId = computeOneToOneDmConversationId(
+      args.connectionStatus.xUserId!,
+      profileUserId
+    );
+    eligibility = buildDmEligibility({
+      isConnected: args.connectionStatus.isConnected,
+      missingScopes: args.connectionStatus.missingScopes,
+      receivesYourDm:
+        profile.can_dm_known === false ? undefined : profile.can_dm,
+      conversationId,
+      recipientDisplayName: profile.name ?? args.prospectIdentity.displayName,
+      recipientUsername: profile.username ?? profile.screen_name,
+      recipientVerified: profile.verified,
+      senderUsername: args.connectionStatus.screenName,
+      senderVerified: args.connectionStatus.verified,
+    });
+    participantUsername = profile.username ?? profile.screen_name;
+    participantName = profile.name;
+    participantAvatarUrl = profile.profile_image_url_https;
+    participantVerified = profile.verified;
+  }
 
   let persistedMessages = args.baseContext.messages;
   let panelMessages = args.baseContext.messages;
@@ -928,11 +991,12 @@ async function syncProspectDmConversationForUser(
         prospect: args.prospect,
         conversationId,
         participantUserId: profileUserId,
-        participantUsername: profile.username ?? profile.screen_name,
-        participantName: profile.name,
-        participantAvatarUrl: profile.profile_image_url_https,
-        participantVerified: profile.verified,
+        participantUsername,
+        participantName,
+        participantAvatarUrl,
+        participantVerified,
         eligibility,
+        eligibilityCheckedAt,
         messages: persistedMessages,
         lastSyncAttemptAt: syncAttemptAt,
         lastSyncSuccessAt: getCurrentUTCTimestamp(),
@@ -951,11 +1015,12 @@ async function syncProspectDmConversationForUser(
         prospect: args.prospect,
         conversationId,
         participantUserId: profileUserId,
-        participantUsername: profile.username ?? profile.screen_name,
-        participantName: profile.name,
-        participantAvatarUrl: profile.profile_image_url_https,
-        participantVerified: profile.verified,
+        participantUsername,
+        participantName,
+        participantAvatarUrl,
+        participantVerified,
         eligibility,
+        eligibilityCheckedAt,
         messages: persistedMessages,
         lastSyncAttemptAt: syncAttemptAt,
         // A 404 means the provider has no legacy DM history for this
@@ -972,11 +1037,12 @@ async function syncProspectDmConversationForUser(
           prospect: args.prospect,
           conversationId,
           participantUserId: profileUserId,
-          participantUsername: profile.username ?? profile.screen_name,
-          participantName: profile.name,
-          participantAvatarUrl: profile.profile_image_url_https,
-          participantVerified: profile.verified,
+          participantUsername,
+          participantName,
+          participantAvatarUrl,
+          participantVerified,
           eligibility,
+          eligibilityCheckedAt,
           messages: persistedMessages,
           lastSyncAttemptAt: syncAttemptAt,
           nextSyncAllowedAt,
@@ -988,9 +1054,7 @@ async function syncProspectDmConversationForUser(
           conversationId,
           participantUserId: profileUserId,
           participantUsername:
-            profile.username ??
-            profile.screen_name ??
-            args.baseContext.participantUsername,
+            participantUsername ?? args.baseContext.participantUsername,
           eligibility,
           warning: {
             code: "rate_limited",
@@ -1009,9 +1073,7 @@ async function syncProspectDmConversationForUser(
     conversationId,
     participantUserId: profileUserId,
     participantUsername:
-      profile.username ??
-      profile.screen_name ??
-      args.baseContext.participantUsername,
+      participantUsername ?? args.baseContext.participantUsername,
     eligibility,
     messages: panelMessages,
     history,
@@ -1036,6 +1098,7 @@ async function resolveProspectDmPanelContext(
     historyCursor?: string;
     historySinceMs?: number;
     historyLimit?: number;
+    prefetchedLiveEligibility?: LiveProspectDmEligibility;
   }
 ): Promise<XDmPanelContext | null> {
   const prospect = await getOwnedTwitterProspectForUser(
@@ -1170,6 +1233,7 @@ async function resolveProspectDmPanelContext(
       historySinceMs: options?.historySinceMs,
       historyLimit: options?.historyLimit,
       activitySubscriptionsEnsured: dmSubscriptions.ensured,
+      prefetchedLiveEligibility: options?.prefetchedLiveEligibility,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -1271,6 +1335,7 @@ async function getProspectXDmHistoryPageForUser(
     provider,
     prospectIdentity.username
   );
+  const eligibilityCheckedAt = getCurrentUTCTimestamp();
   const conversationId = computeOneToOneDmConversationId(
     connectionStatus.xUserId,
     profileUserId
@@ -1282,10 +1347,11 @@ async function getProspectXDmHistoryPageForUser(
     limit: args.limit,
     sinceMs: args.sinceMs,
   });
+  const syncedAt = getCurrentUTCTimestamp();
   const eligibility = buildDmEligibility({
     isConnected: connectionStatus.isConnected,
     missingScopes: connectionStatus.missingScopes,
-    receivesYourDm: profile.can_dm,
+    receivesYourDm: profile.can_dm_known === false ? undefined : profile.can_dm,
     conversationId,
   });
   if (shouldPersistRecentConversationHistoryPage(args)) {
@@ -1299,9 +1365,10 @@ async function getProspectXDmHistoryPageForUser(
       participantAvatarUrl: profile.profile_image_url_https,
       participantVerified: profile.verified,
       eligibility,
+      eligibilityCheckedAt,
       messages: page.messages,
-      lastSyncAttemptAt: getCurrentUTCTimestamp(),
-      lastSyncSuccessAt: getCurrentUTCTimestamp(),
+      lastSyncAttemptAt: syncedAt,
+      lastSyncSuccessAt: syncedAt,
       history: page.history,
       historyOldestLoadedAt: page.oldestLoadedAt,
     });
@@ -2203,7 +2270,7 @@ export const refreshProspectDmConversationInternal = internalAction({
   },
 });
 
-async function getProspectDmStateForUser(
+async function resolveProspectDmStateForUser(
   ctx: any,
   userId: Id<"users">,
   prospectId: Id<"prospects">
@@ -2255,18 +2322,30 @@ async function getProspectDmStateForUser(
   });
 
   return {
-    prospect: panelContext.prospect,
-    participantUserId:
-      liveEligibility.participantUserId ?? panelContext.participantUserId,
-    conversationId:
-      liveEligibility.conversationId ?? panelContext.conversationId,
-    eligibility: liveEligibility.eligibility,
-    messageCount: panelContext.messages.length,
-    latestMessageAt:
-      panelContext.messages.length > 0
-        ? panelContext.messages[panelContext.messages.length - 1]?.createdAt
-        : undefined,
+    state: {
+      prospect: panelContext.prospect,
+      participantUserId:
+        liveEligibility.participantUserId ?? panelContext.participantUserId,
+      conversationId:
+        liveEligibility.conversationId ?? panelContext.conversationId,
+      eligibility: liveEligibility.eligibility,
+      messageCount: panelContext.messages.length,
+      latestMessageAt:
+        panelContext.messages.length > 0
+          ? panelContext.messages[panelContext.messages.length - 1]?.createdAt
+          : undefined,
+    },
+    liveEligibility,
   };
+}
+
+async function getProspectDmStateForUser(
+  ctx: any,
+  userId: Id<"users">,
+  prospectId: Id<"prospects">
+) {
+  const resolved = await resolveProspectDmStateForUser(ctx, userId, prospectId);
+  return resolved?.state ?? null;
 }
 
 async function syncDmConversationForUser(
@@ -3081,6 +3160,8 @@ async function sendDmMessageForUser(
     mediaUrls?: string[];
     mediaDescriptions?: string[];
     actionRequestId?: Id<"agentActionRequests">;
+    /** Called after preflight checks and media upload, right before the DM write. */
+    onDispatch?: () => void;
   }
 ) {
   const mediaUrlsFiltered = (args.mediaUrls ?? []).filter(
@@ -3111,12 +3192,13 @@ async function sendDmMessageForUser(
   if (!prospect) {
     throw new Error("Profile not found.");
   }
-  const dmState = await getProspectDmStateForUser(
+  const resolvedDmState = await resolveProspectDmStateForUser(
     ctx,
     args.userId,
     args.prospectId
   );
-  if (!dmState) {
+  const dmState = resolvedDmState?.state;
+  if (!dmState || !resolvedDmState) {
     throw new Error("Profile not found.");
   }
   if (!dmState.eligibility.enabled) {
@@ -3125,7 +3207,8 @@ async function sendDmMessageForUser(
   const panelContext = await resolveProspectDmPanelContext(
     ctx,
     args.userId,
-    args.prospectId
+    args.prospectId,
+    { prefetchedLiveEligibility: resolvedDmState.liveEligibility }
   );
   if (!panelContext) {
     throw new Error("Profile not found.");
@@ -3169,6 +3252,7 @@ async function sendDmMessageForUser(
       targetUserId: actionKey === "send_dm" ? targetUserId : undefined,
       text: trimmedText.length > 0 ? trimmedText : undefined,
       mediaUrls: mediaUrlsFiltered,
+      onDispatch: args.onDispatch,
     });
 
     if (args.actionRequestId) {
@@ -3294,6 +3378,52 @@ export const sendDmMessageInternal = internalAction({
   },
   handler: async (ctx, args) => {
     return await sendDmMessageForUser(ctx, args);
+  },
+});
+
+export const sendDmMessageForOutreachInternal = internalAction({
+  args: {
+    userId: v.id("users"),
+    prospectId: v.id("prospects"),
+    conversationId: v.optional(v.string()),
+    text: v.string(),
+    mediaUrls: v.optional(v.array(v.string())),
+    mediaDescriptions: v.optional(v.array(v.string())),
+  },
+  returns: v.union(
+    v.object({
+      success: v.literal(true),
+      conversationId: v.optional(v.string()),
+      messageId: v.optional(v.string()),
+    }),
+    v.object({
+      success: v.literal(false),
+      message: v.string(),
+      // False when a preflight check or media upload failed before the DM write.
+      dispatched: v.boolean(),
+    })
+  ),
+  handler: async (ctx, args) => {
+    let dispatched = false;
+    try {
+      const result = await sendDmMessageForUser(ctx, {
+        ...args,
+        onDispatch: () => {
+          dispatched = true;
+        },
+      });
+      return {
+        success: true as const,
+        conversationId: result.conversationId,
+        messageId: result.messageId,
+      };
+    } catch (error) {
+      return {
+        success: false as const,
+        message: error instanceof Error ? error.message : String(error),
+        dispatched,
+      };
+    }
   },
 });
 
