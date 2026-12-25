@@ -131,3 +131,27 @@ test("ignores a late response from the previous prospect", async () => {
 
   expect(panel.data?.eligibility.enabled).toBe(false);
 });
+
+test("a refresh that joins a failing request does not leak the rejection", async () => {
+  const unhandled = vi.fn();
+  process.on("unhandledRejection", unhandled);
+  try {
+    getPanel.mockResolvedValueOnce(context(false, "unknown"));
+    await render();
+    let failRequest: (error: Error) => void = () => {};
+    getPanel.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        failRequest = reject;
+      })
+    );
+    await wait(30_000);
+    await setVisibility("visible");
+    expect(getPanel).toHaveBeenCalledTimes(2);
+
+    await act(async () => failRequest(new Error("provider unavailable")));
+    await wait(1);
+    expect(unhandled).not.toHaveBeenCalled();
+  } finally {
+    process.off("unhandledRejection", unhandled);
+  }
+});

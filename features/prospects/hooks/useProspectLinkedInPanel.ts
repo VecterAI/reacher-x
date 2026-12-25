@@ -227,6 +227,23 @@ export function useProspectLinkedInPanel(args: {
       });
     };
 
+    const commitFailure = (failure: unknown) => {
+      if (hasVisibleData || activeCacheKeyRef.current !== requestCacheKey) {
+        return;
+      }
+      dataRef.current = null;
+      startTransition(() => {
+        setData(null);
+        setError(
+          captureClientErrorMessage(
+            failure,
+            "Unable to load messages right now. Please try again.",
+            "ProspectLinkedInPanel"
+          )
+        );
+      });
+    };
+
     const existingRequest = panelInflight.get(cacheKey);
     if (existingRequest) {
       setLoading(!hasVisibleData);
@@ -235,6 +252,9 @@ export function useProspectLinkedInPanel(args: {
         const result = await existingRequest;
         commitResult(result);
         return result;
+      } catch (err) {
+        commitFailure(err);
+        return null;
       } finally {
         if (activeCacheKeyRef.current === requestCacheKey) {
           setLoading(false);
@@ -272,19 +292,7 @@ export function useProspectLinkedInPanel(args: {
         }
       }
 
-      if (!hasVisibleData && activeCacheKeyRef.current === requestCacheKey) {
-        dataRef.current = null;
-        startTransition(() => {
-          setData(null);
-          setError(
-            captureClientErrorMessage(
-              lastErr,
-              "Unable to load messages right now. Please try again.",
-              "ProspectLinkedInPanel"
-            )
-          );
-        });
-      }
+      commitFailure(lastErr);
       return null;
     } finally {
       panelInflight.delete(cacheKey);

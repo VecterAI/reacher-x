@@ -623,6 +623,42 @@ describe("LinkedIn panel and send use the same conversation access", () => {
     expect(unipile.sendChat).not.toHaveBeenCalled();
   });
 
+  test("a new chat does not inherit another account's messages", async () => {
+    const t = createTest();
+    const seeded = await seedLinkedInOutreach(t, "old-history");
+    await seedConversation(t, seeded, { accountId: "linkedin-account-old" });
+    await t.run(async (ctx) => {
+      await ctx.db.insert("platformConversationMessages", {
+        userId: seeded.userId,
+        prospectId: seeded.prospectId,
+        platform: "linkedin",
+        conversationId: "cached-chat-1",
+        messageId: "old-message-1",
+        text: "Sent from the previous account.",
+        direction: "sent",
+        createdAtMs: 1,
+        updatedAt: 1,
+      });
+    });
+    unipile.getProfile.mockResolvedValue({
+      ...notConnectedProfile(),
+      is_relationship: true,
+    });
+
+    const { result } = await executeSeededDm(t, seeded);
+    expect(result).toMatchObject({ conversationId: "new-chat-1" });
+
+    const messages = await t.run(async (ctx) =>
+      ctx.db.query("platformConversationMessages").collect()
+    );
+    expect(
+      messages.map((message) => [message.conversationId, message.messageId])
+    ).toEqual([
+      ["cached-chat-1", "old-message-1"],
+      ["new-chat-1", "message-1"],
+    ]);
+  });
+
   test("a conversation id from another prospect is not used", async () => {
     const t = createTest();
     const seeded = await seedLinkedInOutreach(t, "other-prospect");

@@ -2911,10 +2911,6 @@ async function sendLinkedInMessageForUser(
       prospectId: args.prospectId,
     }
   );
-  const cachedMessages = toCachedMessages(cachedSnapshot);
-  const quotedMessage = quoteId
-    ? cachedMessages.find((message) => message.id === quoteId)
-    : undefined;
   const requestedConversation: Doc<"platformConversations"> | null =
     args.conversationId
       ? await ctx.runQuery(
@@ -2942,6 +2938,25 @@ async function sendLinkedInMessageForUser(
     });
     effectiveConversationId = existingChats[0]?.id;
   }
+
+  // Use only this conversation's history. The snapshot can hold another one,
+  // and these messages are saved back under the conversation sent to.
+  const conversationSnapshot: any = !effectiveConversationId
+    ? null
+    : cachedSnapshot?.conversation?.conversationId === effectiveConversationId
+      ? cachedSnapshot
+      : await ctx.runQuery(
+          internal.platformConversations.getConversationSnapshotInternal,
+          {
+            userId: args.userId,
+            platform: "linkedin",
+            conversationId: effectiveConversationId,
+          }
+        );
+  const cachedMessages = toCachedMessages(conversationSnapshot);
+  const quotedMessage = quoteId
+    ? cachedMessages.find((message) => message.id === quoteId)
+    : undefined;
 
   const liveMessageAccess = await resolveLiveLinkedInMessageAccess({
     accountId: storedAccount.accountId,
