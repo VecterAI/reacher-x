@@ -96,8 +96,14 @@ async function seed(cachedEligibilityAgeMs?: number) {
   });
   return {
     t,
+    ids,
     send: () =>
       t.action(internal.x.sendDmMessageInternal, { ...ids, text: "Hello" }),
+    sendForOutreach: () =>
+      t.action(internal.x.sendDmMessageForOutreachInternal, {
+        ...ids,
+        text: "Hello",
+      }),
   };
 }
 
@@ -168,5 +174,32 @@ describe("X DM send eligibility", () => {
 
     await expect(send()).rejects.toThrow();
     expect(x.write).not.toHaveBeenCalled();
+  });
+
+  test("outreach send reports dispatched=false when blocked before writing and dispatched=true after write starts", async () => {
+    const blockedCase = await seed(61_000);
+    x.hydrateProfile.mockRejectedValue(new Error("provider unavailable"));
+
+    const blockedResult = await blockedCase.sendForOutreach();
+    expect(blockedResult).toMatchObject({
+      success: false,
+      dispatched: false,
+    });
+    expect(x.write).not.toHaveBeenCalled();
+
+    const dispatchedCase = await seed();
+    x.hydrateProfile.mockResolvedValue(
+      liveProfile({ can_dm: true, can_dm_known: true })
+    );
+    x.write.mockImplementation(async (_provider, input) => {
+      input.onDispatch?.();
+      throw new Error("network timeout");
+    });
+
+    const dispatchedResult = await dispatchedCase.sendForOutreach();
+    expect(dispatchedResult).toMatchObject({
+      success: false,
+      dispatched: true,
+    });
   });
 });

@@ -2447,6 +2447,8 @@ export async function executeCuratedTwitterAction(
     conversationId?: string;
     mediaUrls?: string[];
     mediaDescriptions?: string[];
+    /** Called after local preparation, right before the provider DM write. */
+    onDispatch?: () => void;
   }
 ): Promise<TwitterActionExecutionResult> {
   switch (input.actionKey) {
@@ -2578,6 +2580,7 @@ export async function executeCuratedTwitterAction(
         typeof input.text === "string" && input.text.trim().length > 0
           ? input.text.trim()
           : undefined;
+      input.onDispatch?.();
       const result = await sendDmToParticipant(
         context,
         input.targetUserId!,
@@ -2613,6 +2616,7 @@ export async function executeCuratedTwitterAction(
         typeof input.text === "string" && input.text.trim().length > 0
           ? input.text.trim()
           : undefined;
+      input.onDispatch?.();
       const result = await sendDmToConversation(
         context,
         input.conversationId!,

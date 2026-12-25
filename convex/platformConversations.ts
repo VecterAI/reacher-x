@@ -5,6 +5,7 @@ import {
   buildChangedPatch,
   buildChangedPatchWithUpdatedAt,
 } from "./lib/patchHelpers";
+import { isFreshCachedDmEligibility } from "./lib/xDmEligibilityFreshnessCore";
 import {
   mergeConversationAttachments,
   mergeConversationQuotedMessage,
@@ -479,17 +480,32 @@ export const upsertConversationSnapshotInternal = internalMutation({
       participantAvatarUrl: args.participantAvatarUrl,
       participantProfileUrl: args.participantProfileUrl,
       participantVerified: args.participantVerified,
-      eligibilityEnabled: args.eligibilityEnabled,
-      eligibilityReasonCode: args.eligibilityReasonCode,
-      eligibilityReasonLabel: args.eligibilityReasonLabel,
+      eligibilityEnabled: eligibility.eligibilityEnabled,
+      eligibilityReasonCode: eligibility.eligibilityReasonCode,
+      eligibilityReasonLabel: eligibility.eligibilityReasonLabel,
       disabledFeatures: args.disabledFeatures,
       readOnly: args.readOnly,
       contentType: args.contentType,
       latestMessageId: conversationPatch.latestMessageId,
       latestMessageAt: conversationPatch.latestMessageAt,
     };
+    const didEligibilityRefreshFromStaleToFresh =
+      args.platform === "twitter" &&
+      Boolean(existingConversation) &&
+      typeof eligibility.eligibilityCheckedAt === "number" &&
+      !isFreshCachedDmEligibility({
+        conversation: existingConversation,
+        now,
+      }) &&
+      isFreshCachedDmEligibility({
+        conversation: {
+          eligibilityCheckedAt: eligibility.eligibilityCheckedAt,
+        },
+        now,
+      });
     let didContentChange = existingConversation
-      ? buildChangedPatch(
+      ? didEligibilityRefreshFromStaleToFresh ||
+        buildChangedPatch(
           existingConversation as unknown as Record<string, unknown>,
           conversationContentPatch
         ) !== null

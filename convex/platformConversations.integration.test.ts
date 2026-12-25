@@ -250,6 +250,9 @@ describe("platform conversation realtime revision", () => {
       eligibilityCheckedAt: 200,
     };
     await upsert(blocked);
+    const before = await t.run((ctx) =>
+      ctx.db.query("platformConversations").unique()
+    );
 
     // Replays an eligibility value that was read before the live check.
     await upsert({
@@ -261,6 +264,55 @@ describe("platform conversation realtime revision", () => {
       ctx.db.query("platformConversations").unique()
     );
     expect(conversation).toMatchObject(blocked);
+    expect(conversation?.contentUpdatedAt).toBe(before?.contentUpdatedAt);
+  });
+
+  test("advances content revision only when eligibility refreshes from stale to fresh", async () => {
+    const t = convexTest(schema, modules);
+    const { userId, prospectId } = await seedTwitterConversation(
+      t,
+      "stale-to-fresh"
+    );
+    const now = Date.now();
+    const upsert = (eligibilityCheckedAt: number) =>
+      t.mutation(
+        internal.platformConversations.upsertConversationSnapshotInternal,
+        {
+          userId,
+          prospectId,
+          platform: "twitter",
+          conversationId: "conversation-stale-to-fresh",
+          eligibilityEnabled: true,
+          eligibilityReasonCode: "eligible",
+          eligibilityCheckedAt,
+          messages: [],
+        }
+      );
+
+    // Seed an already-stale live eligibility check.
+    await upsert(now - 120_000);
+    const staleRow = await t.run((ctx) =>
+      ctx.db.query("platformConversations").unique()
+    );
+    await t.run(async (ctx) => {
+      await ctx.db.patch(staleRow!._id, { contentUpdatedAt: now - 120_000 });
+    });
+
+    // A fresh check returning the same positive must advance contentUpdatedAt
+    // so an open panel showing "unknown" refetches and re-enables.
+    await upsert(Date.now());
+    const freshRow = await t.run((ctx) =>
+      ctx.db.query("platformConversations").unique()
+    );
+    expect(freshRow?.contentUpdatedAt).toBeGreaterThan(now - 120_000);
+
+    // A follow-up check while already fresh should not trigger another panel refetch.
+    const freshContentUpdatedAt = freshRow!.contentUpdatedAt!;
+    await upsert(Date.now());
+    const repeatFreshRow = await t.run((ctx) =>
+      ctx.db.query("platformConversations").unique()
+    );
+    expect(repeatFreshRow?.contentUpdatedAt).toBe(freshContentUpdatedAt);
   });
 
   test("marks only sent messages read and advances the conversation receipt", async () => {

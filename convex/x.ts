@@ -3159,6 +3159,8 @@ async function sendDmMessageForUser(
     mediaUrls?: string[];
     mediaDescriptions?: string[];
     actionRequestId?: Id<"agentActionRequests">;
+    /** Called after preflight checks and media upload, right before the DM write. */
+    onDispatch?: () => void;
   }
 ) {
   const mediaUrlsFiltered = (args.mediaUrls ?? []).filter(
@@ -3249,6 +3251,7 @@ async function sendDmMessageForUser(
       targetUserId: actionKey === "send_dm" ? targetUserId : undefined,
       text: trimmedText.length > 0 ? trimmedText : undefined,
       mediaUrls: mediaUrlsFiltered,
+      onDispatch: args.onDispatch,
     });
 
     if (args.actionRequestId) {
@@ -3374,6 +3377,52 @@ export const sendDmMessageInternal = internalAction({
   },
   handler: async (ctx, args) => {
     return await sendDmMessageForUser(ctx, args);
+  },
+});
+
+export const sendDmMessageForOutreachInternal = internalAction({
+  args: {
+    userId: v.id("users"),
+    prospectId: v.id("prospects"),
+    conversationId: v.optional(v.string()),
+    text: v.string(),
+    mediaUrls: v.optional(v.array(v.string())),
+    mediaDescriptions: v.optional(v.array(v.string())),
+  },
+  returns: v.union(
+    v.object({
+      success: v.literal(true),
+      conversationId: v.optional(v.string()),
+      messageId: v.optional(v.string()),
+    }),
+    v.object({
+      success: v.literal(false),
+      message: v.string(),
+      // False when a preflight check or media upload failed before the DM write.
+      dispatched: v.boolean(),
+    })
+  ),
+  handler: async (ctx, args) => {
+    let dispatched = false;
+    try {
+      const result = await sendDmMessageForUser(ctx, {
+        ...args,
+        onDispatch: () => {
+          dispatched = true;
+        },
+      });
+      return {
+        success: true as const,
+        conversationId: result.conversationId,
+        messageId: result.messageId,
+      };
+    } catch (error) {
+      return {
+        success: false as const,
+        message: error instanceof Error ? error.message : String(error),
+        dispatched,
+      };
+    }
   },
 });
 
