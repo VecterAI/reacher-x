@@ -84,6 +84,7 @@ export function PlanResumeButton({
               <AlertDialogCancel size="xs">Cancel</AlertDialogCancel>
               <AlertDialogAction
                 size="xs"
+                disabled={disabled}
                 onClick={() => onResume({ confirmUncertainOutcome: true })}
               >
                 I checked, resume

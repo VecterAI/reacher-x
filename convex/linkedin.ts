@@ -1952,7 +1952,6 @@ function buildEligibility(args: {
   providerId?: string;
   conversationId?: string;
   relationshipStatus?: LinkedInRelationshipStatus;
-  canSendInmail?: boolean;
 }): LinkedInConversationEligibility {
   if (!args.status.isConnected) {
     return {
@@ -1985,14 +1984,10 @@ function buildEligibility(args: {
     };
   }
 
-  if (
-    args.relationshipStatus !== undefined ||
-    args.canSendInmail !== undefined
-  ) {
+  if (args.relationshipStatus !== undefined) {
     const access = evaluateLinkedInMessageAccess({
       relationshipStatus: args.relationshipStatus,
       hasExistingConversation: Boolean(args.conversationId),
-      canSendInmail: args.canSendInmail,
     });
     if (!access.eligible) {
       return {
@@ -2094,7 +2089,6 @@ async function resolveLiveLinkedInMessageAccess(args: {
   conversationId?: string;
 }): Promise<{
   relationshipStatus?: LinkedInRelationshipStatus;
-  canSendInmail?: boolean;
   sentInvitationPending?: boolean;
 }> {
   if (args.conversationId) {
@@ -2118,7 +2112,6 @@ async function resolveLiveLinkedInMessageAccess(args: {
       : "unknown";
   return {
     relationshipStatus,
-    canSendInmail: liveProfile?.can_send_inmail === true,
     sentInvitationPending:
       relationshipStatus === "pending" &&
       liveProfile?.invitation?.type !== "RECEIVED",
@@ -2972,7 +2965,6 @@ async function sendLinkedInMessageForUser(
   const access = evaluateLinkedInMessageAccess({
     relationshipStatus: liveMessageAccess.relationshipStatus,
     hasExistingConversation: Boolean(effectiveConversationId),
-    canSendInmail: liveMessageAccess.canSendInmail,
   });
   if (!eligibility.enabled) {
     throw new LinkedInMessageAccessError(
@@ -3017,7 +3009,6 @@ async function sendLinkedInMessageForUser(
       text: trimmedText || undefined,
       mediaUrls,
       voiceMessageUrl,
-      inmail: access.eligible && access.basis === "inmail",
       onDispatch: args.onDispatch,
     });
     effectiveConversationId =

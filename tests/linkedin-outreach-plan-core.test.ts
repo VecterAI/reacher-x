@@ -25,7 +25,7 @@ test("LinkedIn DM eligibility allows a connection or existing conversation", () 
   assert.equal(isLinkedInDmEligible(null), false);
 });
 
-test("LinkedIn message access respects existing chats, connected status and InMail", () => {
+test("LinkedIn message access requires an existing chat or accepted connection", () => {
   assert.deepEqual(
     evaluateLinkedInMessageAccess({
       relationshipStatus: "not_connected",
@@ -36,13 +36,6 @@ test("LinkedIn message access respects existing chats, connected status and InMa
   assert.deepEqual(
     evaluateLinkedInMessageAccess({ relationshipStatus: "connected" }),
     { eligible: true, basis: "connected" }
-  );
-  assert.deepEqual(
-    evaluateLinkedInMessageAccess({
-      relationshipStatus: "not_connected",
-      canSendInmail: true,
-    }),
-    { eligible: true, basis: "inmail" }
   );
   assert.deepEqual(
     evaluateLinkedInMessageAccess({ relationshipStatus: "pending" }),

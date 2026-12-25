@@ -64,8 +64,8 @@ const startArgs = {
 const replyArgs = { accountId: "account-1", chatId: "chat-1", onDispatch };
 
 describe("LinkedIn new chat request", () => {
-  test("asks for an InMail when that is the access basis", async () => {
-    await startLinkedInChat({ ...startArgs, text: "Hello", inmail: true });
+  test("sends connections an ordinary message", async () => {
+    await startLinkedInChat({ ...startArgs, text: "Hello" });
 
     expect(requests).toHaveLength(1);
     expect(new URL(requests[0].url).pathname).toBe("/api/v1/chats");
@@ -73,52 +73,6 @@ describe("LinkedIn new chat request", () => {
       account_id: "account-1",
       attendees_ids: "ACoProspect",
       text: "Hello",
-      "linkedin[api]": "classic",
-      "linkedin[inmail]": "true",
-    });
-  });
-
-  test("keeps the InMail option on a voice message", async () => {
-    await startLinkedInChat({
-      ...startArgs,
-      voiceMessageUrl: FILE_URL,
-      inmail: true,
-    });
-
-    expect(requests[0].body.get("linkedin[inmail]")).toBe("true");
-    expect(requests[0].body.get("linkedin[api]")).toBe("classic");
-    expect(requests[0].body.has("voice_message")).toBe(true);
-  });
-
-  test("sends connections an ordinary message", async () => {
-    await startLinkedInChat({ ...startArgs, text: "Hello", inmail: false });
-
-    expect(Object.fromEntries(requests[0].body)).toEqual({
-      account_id: "account-1",
-      attendees_ids: "ACoProspect",
-      text: "Hello",
-    });
-  });
-
-  test("keeps the provider error when InMail credits run out", async () => {
-    apiResponse = async () =>
-      jsonResponse(
-        {
-          status: 422,
-          type: "errors/insufficient_credits",
-          title: "Insufficient credits",
-          detail: "No InMail credits left.",
-        },
-        422
-      );
-
-    await expect(
-      startLinkedInChat({ ...startArgs, text: "Hello", inmail: true })
-    ).rejects.toMatchObject({
-      status: 422,
-      type: "errors/insufficient_credits",
-      classification: "unprocessable",
-      retryable: false,
     });
   });
 });

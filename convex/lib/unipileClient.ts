@@ -875,8 +875,6 @@ export async function startLinkedInChat(args: {
   text?: string;
   mediaUrls?: string[];
   voiceMessageUrl?: string;
-  /** Start the chat as an InMail. Required to reach a non-connection. */
-  inmail?: boolean;
   /** Called after local preparation, right before the provider write. */
   onDispatch?: () => void;
 }) {
@@ -900,10 +898,6 @@ export async function startLinkedInChat(args: {
       formData.append("account_id", args.accountId);
       formData.append("attendees_ids", args.attendeeProviderId);
       formData.append("text", args.text?.trim() ?? "");
-      if (args.inmail) {
-        formData.append("linkedin[api]", "classic");
-        formData.append("linkedin[inmail]", "true");
-      }
       await appendRemoteFile(
         formData,
         "voice_message",
@@ -924,10 +918,6 @@ export async function startLinkedInChat(args: {
       attendees_ids: [args.attendeeProviderId],
       text: args.text?.trim() ?? "",
       ...(attachments.length > 0 ? { attachments } : {}),
-      // The SDK drops `inmail` unless `api` is set explicitly.
-      ...(args.inmail
-        ? { options: { linkedin: { api: "classic" as const, inmail: true } } }
-        : {}),
     });
   });
 }

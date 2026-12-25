@@ -519,27 +519,37 @@ describe("LinkedIn message eligibility and recovery errors", () => {
 });
 
 describe("LinkedIn send access basis", () => {
-  test.each([
-    { name: "InMail", profile: { can_send_inmail: true }, inmail: true },
-    {
-      name: "connected",
-      profile: { is_relationship: true, can_send_inmail: true },
-      inmail: false,
-    },
-  ])("starts a chat with inmail=$inmail for $name access", async (scenario) => {
+  test("does not silently send an InMail to a non-connection even when can_send_inmail is true", async () => {
     const t = createTest();
-    const seeded = await seedLinkedInOutreach(t, "access-basis");
+    const seeded = await seedLinkedInOutreach(t, "no-silent-inmail");
     unipile.getProfile.mockResolvedValue({
       ...notConnectedProfile(),
-      ...scenario.profile,
+      can_send_inmail: true,
+    });
+    unipile.sendInvitation.mockResolvedValue({
+      invitation_id: "inv-connect-first",
+    });
+
+    const { result } = await executeSeededDm(t, seeded);
+
+    expect(result).toMatchObject({ success: false, recoveryStarted: true });
+    expect(unipile.startChat).not.toHaveBeenCalled();
+    expect(unipile.sendInvitation).toHaveBeenCalledTimes(1);
+  });
+
+  test("starts a standard chat for a connected prospect", async () => {
+    const t = createTest();
+    const seeded = await seedLinkedInOutreach(t, "connected-chat");
+    unipile.getProfile.mockResolvedValue({
+      ...notConnectedProfile(),
+      is_relationship: true,
+      can_send_inmail: true,
     });
 
     const { result } = await executeSeededDm(t, seeded);
 
     expect(result).toMatchObject({ success: true });
-    expect(unipile.startChat).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ inmail: scenario.inmail })
-    );
+    expect(unipile.startChat).toHaveBeenCalledTimes(1);
   });
 
   test("a failed attachment download is a plain failure", async () => {
