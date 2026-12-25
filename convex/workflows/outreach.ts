@@ -12,7 +12,7 @@ import { Doc } from "../_generated/dataModel";
 import { getProspectDisplayFields } from "../lib/notificationHelpers";
 import {
   OUTREACH_WRITE_STEP_RETRY_OPTIONS,
-  UNCERTAIN_OUTREACH_WRITE_MESSAGE,
+  getUncertainOutreachWriteMessage,
   hasUncertainOutreachWriteOutcome,
 } from "../lib/outreachWriteRetryCore";
 import { logger } from "../../shared/lib/logger";
@@ -214,7 +214,7 @@ export const outreachPlanWorkflow = workflowManager.define({
         return {
           success: false,
           status: "paused",
-          error: UNCERTAIN_OUTREACH_WRITE_MESSAGE,
+          error: getUncertainOutreachWriteMessage(task.resultData),
         };
       }
 

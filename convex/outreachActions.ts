@@ -930,6 +930,7 @@ export const executeDmTask = internalAction({
       : (task.approvalContext?.platform ?? "twitter");
 
     let providerCallStarted = false;
+    let invitationPending = false;
     try {
       const mediaValidation = await ctx.runQuery(
         internal.outreach.validateTaskMediaForExecution,
@@ -957,6 +958,7 @@ export const executeDmTask = internalAction({
         );
         if (!result.success) {
           providerCallStarted = result.dispatched;
+          invitationPending = result.invitationPending ?? false;
           throw new UnipileError({
             message: result.message,
             status: result.status,
@@ -1033,6 +1035,7 @@ export const executeDmTask = internalAction({
             taskId: args.taskId,
             planId: args.planId,
             errorMessage: structured.message,
+            invitationPending,
           }
         );
         if (recovery.started) {
@@ -1047,9 +1050,10 @@ export const executeDmTask = internalAction({
             recoveryStarted: true,
           };
         }
-        if (recovery.failure) {
+        if (recovery.failure?.dispatched) {
           // The invitation is an external write too, so an ambiguous failure
-          // must stay unconfirmed instead of looking safe to resume.
+          // must stay unconfirmed instead of looking safe to resume. When no
+          // invitation was attempted, the original reason still stands.
           structured = resolveOutreachWriteFailure(
             {
               classification: normalizeLinkedInFailureClass(
@@ -1060,7 +1064,8 @@ export const executeDmTask = internalAction({
               code: recovery.failure.status,
               details: recovery.failure.type,
             },
-            true
+            true,
+            "connection_request"
           );
         }
       }

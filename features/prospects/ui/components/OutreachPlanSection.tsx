@@ -1,6 +1,7 @@
 "use client";
 
 import { useApproveOutreachPlan } from "@/shared/hooks/useApproveOutreachPlan";
+import { useResumeOutreachPlan } from "@/shared/hooks/useResumeOutreachPlan";
 
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
@@ -18,6 +19,7 @@ import type {
   TwitterPostSummary,
 } from "@/shared/lib/twitter/contracts";
 import { OutreachPlanCard } from "./outreach-plan/OutreachPlanCard";
+import type { ResumePlanOptions } from "./outreach-plan/PlanResumeButton";
 import { usePanelStack } from "../../contexts/PanelStackContext";
 
 // ============================================================================
@@ -51,7 +53,7 @@ export function OutreachPlanSection({
   const isArchived = prospect?.status === "archived";
 
   const { approvePlan, isApproving } = useApproveOutreachPlan();
-  const resumePlan = useMutation(api.outreach.resumePlan);
+  const { resumePlan, isResuming } = useResumeOutreachPlan();
   const pausePlan = useMutation(api.outreach.pausePlan);
   const deletePlan = useMutation(api.outreach.deletePlan);
   const approveTask = useMutation(api.outreach.approveTask);
@@ -139,8 +141,8 @@ export function OutreachPlanSection({
     await pausePlan({ planId: plan._id });
   };
 
-  const handleResume = async () => {
-    await resumePlan({ planId: plan._id });
+  const handleResume = async (options?: ResumePlanOptions) => {
+    await resumePlan({ planId: plan._id, ...options });
   };
 
   const handleDeletePlan = async () => {
@@ -224,7 +226,7 @@ export function OutreachPlanSection({
       onApproveTask={handleApproveTask}
       onViewTask={handleViewTask}
       onTaskClick={handleTaskClick}
-      actionsDisabled={isArchived || isApproving}
+      actionsDisabled={isArchived || isApproving || isResuming}
     />
   );
 }

@@ -6,8 +6,10 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import workflowComponentSchema from "../node_modules/@convex-dev/workflow/dist/component/schema.js";
 import workpoolComponentSchema from "../node_modules/@convex-dev/workpool/dist/component/schema.js";
 import { api, internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 import { createOutreachPlan } from "./lib/outreachCore";
 import {
+  UNCERTAIN_CONNECTION_REQUEST_MESSAGE,
   UNCERTAIN_OUTREACH_WRITE_MESSAGE,
   hasUncertainOutreachWriteOutcome,
 } from "./lib/outreachWriteRetryCore";
@@ -156,6 +158,49 @@ function notConnectedProfile() {
   };
 }
 
+/** Fail after the client has handed the message to the provider. */
+function failAfterDispatch(error: unknown) {
+  return async (args: { onDispatch?: () => void }) => {
+    args.onDispatch?.();
+    throw error;
+  };
+}
+
+async function executeSeededDm(
+  t: ReturnType<typeof createTest>,
+  seeded: Awaited<ReturnType<typeof seedLinkedInOutreach>>
+) {
+  const result = await t.action(internal.outreachActions.executeDmTask, {
+    taskId: seeded.taskId,
+    planId: seeded.planId,
+    executionGeneration: 0,
+  });
+  const { task, monitors } = await t.run(async (ctx) => ({
+    task: await ctx.db.get("outreachTasks", seeded.taskId),
+    monitors: await ctx.db.query("outreachRecoveryMonitors").collect(),
+  }));
+  return { result, task, monitors };
+}
+
+async function seedConversation(
+  t: ReturnType<typeof createTest>,
+  seeded: Awaited<ReturnType<typeof seedLinkedInOutreach>>,
+  overrides: { accountId?: string; prospectId?: Id<"prospects"> } = {}
+) {
+  await t.run(async (ctx) => {
+    await ctx.db.insert("platformConversations", {
+      userId: seeded.userId,
+      workspaceId: seeded.workspaceId,
+      prospectId: seeded.prospectId,
+      platform: "linkedin",
+      conversationId: "cached-chat-1",
+      accountId: "linkedin-account-1",
+      updatedAt: 1,
+      ...overrides,
+    });
+  });
+}
+
 beforeEach(() => {
   for (const mock of Object.values(unipile)) {
     mock.mockReset();
@@ -274,6 +319,7 @@ describe("LinkedIn message eligibility and recovery errors", () => {
       status: 429,
       type: "errors/too_many_requests",
       retryable: true,
+      dispatched: true,
     });
 
     const recovery = await t.action(
@@ -292,6 +338,7 @@ describe("LinkedIn message eligibility and recovery errors", () => {
         status: 429,
         type: "errors/too_many_requests",
         retryable: true,
+        dispatched: true,
       },
     });
   });
@@ -362,7 +409,7 @@ describe("LinkedIn message eligibility and recovery errors", () => {
         ...notConnectedProfile(),
         is_relationship: true,
       });
-      unipile.startChat.mockRejectedValue(error);
+      unipile.startChat.mockImplementation(failAfterDispatch(error));
 
       const result = await t.action(internal.outreachActions.executeDmTask, {
         taskId: seeded.taskId,
@@ -429,7 +476,7 @@ describe("LinkedIn message eligibility and recovery errors", () => {
       t
         .withIdentity({ subject: "linkedin-eligibility-uncertain-invitation" })
         .mutation(api.outreach.resumePlan, { planId: seeded.planId })
-    ).rejects.toThrow(UNCERTAIN_OUTREACH_WRITE_MESSAGE);
+    ).rejects.toThrow(UNCERTAIN_CONNECTION_REQUEST_MESSAGE);
     expect(unipile.sendInvitation).toHaveBeenCalledTimes(1);
   });
 
@@ -468,5 +515,295 @@ describe("LinkedIn message eligibility and recovery errors", () => {
       },
     });
     expect(unipile.startChat).not.toHaveBeenCalled();
+  });
+});
+
+describe("LinkedIn send access basis", () => {
+  test.each([
+    { name: "InMail", profile: { can_send_inmail: true }, inmail: true },
+    {
+      name: "connected",
+      profile: { is_relationship: true, can_send_inmail: true },
+      inmail: false,
+    },
+  ])("starts a chat with inmail=$inmail for $name access", async (scenario) => {
+    const t = createTest();
+    const seeded = await seedLinkedInOutreach(t, "access-basis");
+    unipile.getProfile.mockResolvedValue({
+      ...notConnectedProfile(),
+      ...scenario.profile,
+    });
+
+    const { result } = await executeSeededDm(t, seeded);
+
+    expect(result).toMatchObject({ success: true });
+    expect(unipile.startChat).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ inmail: scenario.inmail })
+    );
+  });
+
+  test("a failed attachment download is a plain failure", async () => {
+    const t = createTest();
+    const seeded = await seedLinkedInOutreach(t, "attachment-download");
+    unipile.listChats.mockResolvedValue([{ id: "existing-chat-1" }]);
+    unipile.sendChat.mockRejectedValue(
+      new Error("Failed to fetch attachment: 404")
+    );
+
+    const { task } = await executeSeededDm(t, seeded);
+
+    expect(task?.status).toBe("failed");
+    expect(hasUncertainOutreachWriteOutcome(task?.resultData)).toBe(false);
+  });
+});
+
+describe("LinkedIn panel and send use the same conversation access", () => {
+  const openPanel = (
+    t: ReturnType<typeof createTest>,
+    suffix: string,
+    prospectId: Id<"prospects">
+  ) =>
+    t
+      .withIdentity({ subject: `linkedin-eligibility-${suffix}` })
+      .action(api.linkedin.getLinkedInConversationPanelContext, { prospectId });
+
+  test("a cached conversation stays open for an unconnected prospect", async () => {
+    const t = createTest();
+    const seeded = await seedLinkedInOutreach(t, "cached-chat");
+    await seedConversation(t, seeded);
+
+    const panel = await openPanel(t, "cached-chat", seeded.prospectId);
+    expect(panel?.eligibility.enabled).toBe(true);
+
+    await executeSeededDm(t, seeded);
+    expect(unipile.sendChat).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ chatId: "cached-chat-1" })
+    );
+    expect(unipile.getProfile).not.toHaveBeenCalled();
+  });
+
+  test("a chat without the optional attendee provider id counts as existing", async () => {
+    const t = createTest();
+    const seeded = await seedLinkedInOutreach(t, "no-attendee-id");
+    unipile.listChats.mockResolvedValue([{ id: "existing-chat-1" }]);
+
+    const panel = await openPanel(t, "no-attendee-id", seeded.prospectId);
+    expect(panel?.eligibility.enabled).toBe(true);
+
+    const { result } = await executeSeededDm(t, seeded);
+    expect(result).toMatchObject({
+      success: true,
+      conversationId: "existing-chat-1",
+    });
+  });
+
+  test("a failed relationship lookup leaves the composer off with an unknown reason", async () => {
+    const t = createTest();
+    const seeded = await seedLinkedInOutreach(t, "lookup-failure");
+    unipile.getProfile.mockRejectedValue(new Error("request timed out"));
+
+    const panel = await openPanel(t, "lookup-failure", seeded.prospectId);
+    expect(panel?.eligibility).toMatchObject({
+      enabled: false,
+      reasonCode: "unknown",
+    });
+  });
+
+  test("a conversation from another LinkedIn account grants no access", async () => {
+    const t = createTest();
+    const seeded = await seedLinkedInOutreach(t, "other-account");
+    await seedConversation(t, seeded, { accountId: "linkedin-account-old" });
+
+    const panel = await openPanel(t, "other-account", seeded.prospectId);
+    expect(panel?.eligibility).toMatchObject({
+      enabled: false,
+      reasonCode: "not_allowed",
+    });
+    await executeSeededDm(t, seeded);
+    expect(unipile.sendChat).not.toHaveBeenCalled();
+  });
+
+  test("a conversation id from another prospect is not used", async () => {
+    const t = createTest();
+    const seeded = await seedLinkedInOutreach(t, "other-prospect");
+    const other = await seedLinkedInOutreach(t, "other-prospect-owner");
+    await seedConversation(t, seeded, { prospectId: other.prospectId });
+
+    await expect(
+      t
+        .withIdentity({ subject: "linkedin-eligibility-other-prospect" })
+        .action(api.linkedin.sendLinkedInMessage, {
+          prospectId: seeded.prospectId,
+          conversationId: "cached-chat-1",
+          text: "A useful observation.",
+        })
+    ).rejects.toMatchObject({ data: { code: "FORBIDDEN" } });
+    expect(unipile.sendChat).not.toHaveBeenCalled();
+  });
+});
+
+describe("connect-first recovery", () => {
+  const pausePlan = (
+    t: ReturnType<typeof createTest>,
+    planId: Id<"outreachPlans">
+  ) => t.run(async (ctx) => ctx.db.patch(planId, { status: "paused" }));
+
+  test("a local invitation failure keeps the original reason", async () => {
+    const t = createTest();
+    const seeded = await seedLinkedInOutreach(t, "local-invitation");
+    // The account disconnects between the access check and the invitation.
+    unipile.getProfile.mockImplementation(async () => {
+      await t.run(async (ctx) => {
+        const account = await ctx.db.query("linkedinAccounts").first();
+        if (account) {
+          await ctx.db.patch(account._id, { status: "reconnect_required" });
+        }
+      });
+      return notConnectedProfile();
+    });
+
+    const { task } = await executeSeededDm(t, seeded);
+
+    expect(unipile.sendInvitation).not.toHaveBeenCalled();
+    expect(task?.resultData).toMatchObject({
+      error: { classification: "not_connected" },
+    });
+    expect(hasUncertainOutreachWriteOutcome(task?.resultData)).toBe(false);
+  });
+
+  test("a pending request is monitored without sending another", async () => {
+    const t = createTest();
+    const seeded = await seedLinkedInOutreach(t, "pending");
+    unipile.getProfile.mockResolvedValue({
+      ...notConnectedProfile(),
+      invitation: { type: "SENT", status: "PENDING" },
+    });
+
+    const { result, task, monitors } = await executeSeededDm(t, seeded);
+
+    expect(result).toMatchObject({ recoveryStarted: true });
+    expect(unipile.sendInvitation).not.toHaveBeenCalled();
+    expect(task?.status).toBe("waiting_connection");
+    expect(monitors).toMatchObject([
+      { kind: "linkedin_connection_then_dm", status: "active" },
+    ]);
+  });
+
+  test.each([
+    {
+      name: "the request did go out",
+      profile: { invitation: { type: "SENT", status: "PENDING" } },
+      invitations: 1,
+      messages: 0,
+      status: "waiting_connection",
+    },
+    {
+      name: "the request was already accepted",
+      profile: { is_relationship: true },
+      invitations: 1,
+      messages: 1,
+      status: "completed",
+    },
+    {
+      name: "the request never went out",
+      profile: {},
+      invitations: 2,
+      messages: 0,
+      status: "waiting_connection",
+    },
+  ])(
+    "an unconfirmed invitation continues after the owner confirms and $name",
+    async (scenario) => {
+      vi.useFakeTimers();
+      try {
+        const t = createTest();
+        const seeded = await seedLinkedInOutreach(t, "confirmed");
+        unipile.sendInvitation.mockRejectedValueOnce(
+          new Error("request timed out")
+        );
+        await executeSeededDm(t, seeded);
+        await pausePlan(t, seeded.planId);
+
+        const owner = t.withIdentity({
+          subject: "linkedin-eligibility-confirmed",
+        });
+        await expect(
+          owner.mutation(api.outreach.resumePlan, { planId: seeded.planId })
+        ).rejects.toThrow(UNCERTAIN_CONNECTION_REQUEST_MESSAGE);
+        await owner.mutation(api.outreach.resumePlan, {
+          planId: seeded.planId,
+          confirmUncertainOutcome: true,
+        });
+
+        // Stand in for the workflow starting the task again.
+        await t.run(async (ctx) => {
+          await ctx.db.patch(seeded.planId, { status: "executing" });
+          await ctx.db.patch(seeded.taskId, { status: "executing" });
+        });
+        unipile.getProfile.mockResolvedValue({
+          ...notConnectedProfile(),
+          ...scenario.profile,
+        });
+        const { task } = await executeSeededDm(t, seeded);
+
+        expect(unipile.sendInvitation).toHaveBeenCalledTimes(
+          scenario.invitations
+        );
+        expect(unipile.startChat).toHaveBeenCalledTimes(scenario.messages);
+        expect(task?.status).toBe(scenario.status);
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  );
+
+  test("automatic recovery and the agent cannot bypass the owner", async () => {
+    const t = createTest();
+    const seeded = await seedLinkedInOutreach(t, "bypass");
+    unipile.sendInvitation.mockRejectedValue(new Error("request timed out"));
+    await executeSeededDm(t, seeded);
+    await pausePlan(t, seeded.planId);
+    unipile.getProfile.mockResolvedValue({
+      ...notConnectedProfile(),
+      is_relationship: true,
+    });
+
+    await expect(
+      t.mutation(internal.outreach.setPlanLifecycleInternal, {
+        planId: seeded.planId,
+        action: "resume",
+      })
+    ).rejects.toThrow(UNCERTAIN_CONNECTION_REQUEST_MESSAGE);
+    await expect(
+      t.mutation(internal.outreachRecovery.resetFailedLinkedInDmForRecovery, {
+        planId: seeded.planId,
+        taskId: seeded.taskId,
+      })
+    ).resolves.toEqual({ applied: false });
+    const recovery = await t.action(
+      internal.outreachRecovery.recoverFailedLinkedInOutreach,
+      { dryRun: false }
+    );
+    expect(recovery.decisions).toMatchObject([{ outcome: "requires_review" }]);
+  });
+
+  test("a superseded unconfirmed task does not hold up the plan", async () => {
+    vi.useFakeTimers();
+    try {
+      const t = createTest();
+      const seeded = await seedLinkedInOutreach(t, "superseded");
+      unipile.sendInvitation.mockRejectedValue(new Error("request timed out"));
+      await executeSeededDm(t, seeded);
+      await pausePlan(t, seeded.planId);
+      await t.run(async (ctx) =>
+        ctx.db.patch(seeded.taskId, { supersededAt: 1 })
+      );
+
+      await t
+        .withIdentity({ subject: "linkedin-eligibility-superseded" })
+        .mutation(api.outreach.resumePlan, { planId: seeded.planId });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

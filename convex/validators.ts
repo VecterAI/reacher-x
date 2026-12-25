@@ -2005,6 +2005,7 @@ export const linkedInRecoveryCandidateValidator = v.object({
   errorMessage: v.optional(v.string()),
   hasActiveRecoveryMonitor: v.boolean(),
   hasPostedArtifact: v.boolean(),
+  hasUncertainOutcome: v.boolean(),
 });
 
 export const outreachInteractionChannelValidator = v.union(
