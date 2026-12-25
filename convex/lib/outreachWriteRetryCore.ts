@@ -26,6 +26,15 @@ const UNCERTAIN_OUTCOME_CLASSES: ReadonlySet<string> = new Set([
 export const UNCERTAIN_OUTREACH_WRITE_MESSAGE =
   "We could not confirm whether this was sent. Check the conversation before trying again.";
 
+export const UNCERTAIN_CONNECTION_REQUEST_MESSAGE =
+  "We could not confirm whether the LinkedIn connection request was sent. Check your sent invitations on LinkedIn before trying again.";
+
+/**
+ * A DM task can be interrupted by its own write or by the connection request
+ * that has to come first. The owner checks a different place for each.
+ */
+export type UncertainOutreachWriteOperation = "task" | "connection_request";
+
 /**
  * Once a provider write has been dispatched, an uncertain failure (timeout,
  * provider 5xx, or a local error while saving the result) is not safe to
@@ -39,7 +48,11 @@ export function resolveOutreachWriteFailure<
     retryable: boolean;
     details?: unknown;
   },
->(failure: T, providerCallStarted: boolean): T {
+>(
+  failure: T,
+  providerCallStarted: boolean,
+  operation: UncertainOutreachWriteOperation = "task"
+): T {
   if (
     !providerCallStarted ||
     !UNCERTAIN_OUTCOME_CLASSES.has(failure.classification)
@@ -48,9 +61,16 @@ export function resolveOutreachWriteFailure<
   }
   return {
     ...failure,
-    message: UNCERTAIN_OUTREACH_WRITE_MESSAGE,
+    message:
+      operation === "connection_request"
+        ? UNCERTAIN_CONNECTION_REQUEST_MESSAGE
+        : UNCERTAIN_OUTREACH_WRITE_MESSAGE,
     retryable: false,
-    details: { uncertainOutcome: true, original: failure.message },
+    details: {
+      uncertainOutcome: true,
+      original: failure.message,
+      ...(operation === "connection_request" ? { operation } : {}),
+    },
   };
 }
 
@@ -62,6 +82,24 @@ export function hasUncertainOutreachWriteOutcome(resultData: unknown): boolean {
   const error = getNestedRecord(resultData, "error");
   const details = getNestedRecord(error, "details");
   return details?.uncertainOutcome === true;
+}
+
+/** Returns which write is unconfirmed, or null when nothing is. */
+export function getUncertainOutreachWriteOperation(
+  resultData: unknown
+): UncertainOutreachWriteOperation | null {
+  if (!hasUncertainOutreachWriteOutcome(resultData)) return null;
+  const error = getNestedRecord(resultData, "error");
+  return getNestedRecord(error, "details")?.operation === "connection_request"
+    ? "connection_request"
+    : "task";
+}
+
+/** User-facing explanation for a stored unconfirmed write. */
+export function getUncertainOutreachWriteMessage(resultData: unknown): string {
+  return getUncertainOutreachWriteOperation(resultData) === "connection_request"
+    ? UNCERTAIN_CONNECTION_REQUEST_MESSAGE
+    : UNCERTAIN_OUTREACH_WRITE_MESSAGE;
 }
 
 /**

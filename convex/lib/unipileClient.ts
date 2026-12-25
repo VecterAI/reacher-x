@@ -875,6 +875,8 @@ export async function startLinkedInChat(args: {
   text?: string;
   mediaUrls?: string[];
   voiceMessageUrl?: string;
+  /** Called after local preparation, right before the provider write. */
+  onDispatch?: () => void;
 }) {
   return await withUnipileErrorHandling(async () => {
     const attachments = args.voiceMessageUrl
@@ -902,13 +904,16 @@ export async function startLinkedInChat(args: {
         args.voiceMessageUrl,
         LINKEDIN_NATIVE_VOICE_MESSAGE_MIME_TYPE
       );
+      args.onDispatch?.();
       return await requestUnipile<{
         chat_id?: string | null;
         message_id?: string | null;
       }>("/api/v1/chats", { method: "POST", body: formData });
     }
 
-    return await getUnipileClient().messaging.startNewChat({
+    const client = getUnipileClient();
+    args.onDispatch?.();
+    return await client.messaging.startNewChat({
       account_id: args.accountId,
       attendees_ids: [args.attendeeProviderId],
       text: args.text?.trim() ?? "",
@@ -925,6 +930,8 @@ export async function sendLinkedInChatMessage(args: {
   quoteProviderId?: string;
   mediaUrls?: string[];
   voiceMessageUrl?: string;
+  /** Called after local preparation, right before the provider write. */
+  onDispatch?: () => void;
 }) {
   const attachments = args.voiceMessageUrl
     ? []
@@ -948,27 +955,29 @@ export async function sendLinkedInChatMessage(args: {
         args.voiceMessageUrl,
         LINKEDIN_NATIVE_VOICE_MESSAGE_MIME_TYPE
       );
+      args.onDispatch?.();
       return await requestUnipile<{ message_id?: string | null }>(
         `/api/v1/chats/${args.chatId}/messages`,
         { method: "POST", body: formData }
       );
     }
-    return await withUnipileErrorHandling(
-      async () =>
-        await getUnipileClient().messaging.sendMessage(
-          {
-            chat_id: args.chatId,
-            text: args.text?.trim() ?? "",
-            ...(attachments.length > 0 ? { attachments } : {}),
+    return await withUnipileErrorHandling(async () => {
+      const client = getUnipileClient();
+      args.onDispatch?.();
+      return await client.messaging.sendMessage(
+        {
+          chat_id: args.chatId,
+          text: args.text?.trim() ?? "",
+          ...(attachments.length > 0 ? { attachments } : {}),
+        },
+        {
+          extra_params: {
+            account_id: args.accountId,
+            ...(quoteId ? { quote_id: quoteId } : {}),
           },
-          {
-            extra_params: {
-              account_id: args.accountId,
-              ...(quoteId ? { quote_id: quoteId } : {}),
-            },
-          }
-        )
-    );
+        }
+      );
+    });
   };
 
   const quoteId = args.quoteId?.trim();

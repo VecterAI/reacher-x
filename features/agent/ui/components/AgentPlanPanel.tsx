@@ -1,6 +1,7 @@
 "use client";
 
 import { useApproveOutreachPlan } from "@/shared/hooks/useApproveOutreachPlan";
+import { useResumeOutreachPlan } from "@/shared/hooks/useResumeOutreachPlan";
 
 import { PlanConnectButton } from "@/features/prospects/ui/components/outreach-plan/PlanAccountConnection";
 import { useCallback } from "react";
@@ -26,6 +27,8 @@ import {
 import {
   OutreachPlanCard,
   PlanActionMenu,
+  PlanResumeButton,
+  type ResumePlanOptions,
   getOutreachPlanStatusLabel,
 } from "@/features/prospects/ui/components/outreach-plan";
 import { cn } from "@/shared/lib/utils";
@@ -82,11 +85,11 @@ export function AgentPlanPanel({
   );
   const prospectArchived = prospectQuery.data?.status === "archived";
   const { approvePlan, isApproving } = useApproveOutreachPlan();
+  const { resumePlan, isResuming } = useResumeOutreachPlan();
   const headerPlanActionsDisabled =
-    prospectQuery.isPending || prospectArchived || isApproving;
+    prospectQuery.isPending || prospectArchived || isApproving || isResuming;
 
   const pausePlan = useMutation(api.outreach.pausePlan);
-  const resumePlan = useMutation(api.outreach.resumePlan);
   const deletePlan = useMutation(api.outreach.deletePlan);
   const approveTask = useMutation(api.outreach.approveTask);
 
@@ -113,10 +116,13 @@ export function AgentPlanPanel({
     await pausePlan({ planId: plan._id });
   }, [pausePlan, plan]);
 
-  const handleResumePlan = useCallback(async () => {
-    if (!plan) return;
-    await resumePlan({ planId: plan._id });
-  }, [plan, resumePlan]);
+  const handleResumePlan = useCallback(
+    async (options?: ResumePlanOptions) => {
+      if (!plan) return;
+      await resumePlan({ planId: plan._id, ...options });
+    },
+    [plan, resumePlan]
+  );
 
   const handleEditPlan = useCallback(() => {
     const url = resolvedThreadId
@@ -202,14 +208,11 @@ export function AgentPlanPanel({
                 )}
                 {isResumable &&
                   !planData?.readiness.missingPlatforms.length && (
-                    <Button
-                      size="xs"
-                      variant="secondary"
-                      onClick={handleResumePlan}
+                    <PlanResumeButton
+                      tasks={tasks}
+                      onResume={handleResumePlan}
                       disabled={headerPlanActionsDisabled}
-                    >
-                      Resume
-                    </Button>
+                    />
                   )}
                 <PlanActionMenu
                   onEdit={handleEditPlan}

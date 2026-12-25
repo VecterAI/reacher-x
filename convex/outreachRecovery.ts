@@ -29,6 +29,7 @@ import {
   normalizeOutreachMessageText,
 } from "./lib/outreachRecoveryCore";
 import { getPostedOutreachArtifactId } from "./lib/outreachResultCore";
+import { hasUncertainOutreachWriteOutcome } from "./lib/outreachWriteRetryCore";
 import {
   isLinkedInDmEligible,
   type LinkedInRelationshipStatus,
@@ -323,6 +324,9 @@ export const listFailedLinkedInOutreachRecoveryCandidatesInternal =
             hasActiveRecoveryMonitor: activeRecoveryMonitor !== null,
             hasPostedArtifact:
               getPostedOutreachArtifactId(task, task.resultData) !== null,
+            hasUncertainOutcome: hasUncertainOutreachWriteOutcome(
+              task.resultData
+            ),
           });
           if (candidates.length >= limit) return candidates;
         }
@@ -358,7 +362,10 @@ export const resetFailedLinkedInDmForRecovery = internalMutation({
     ) {
       return { applied: false };
     }
-    if (getPostedOutreachArtifactId(task, task.resultData) !== null) {
+    if (
+      getPostedOutreachArtifactId(task, task.resultData) !== null ||
+      hasUncertainOutreachWriteOutcome(task.resultData)
+    ) {
       return { applied: false };
     }
 
@@ -618,6 +625,19 @@ export const recoverFailedLinkedInOutreach = internalAction({
           outcome: "requires_review",
           reason:
             "The provider recorded an external artifact for this task, so it was not retried automatically.",
+        });
+        continue;
+      }
+
+      if (candidate.hasUncertainOutcome) {
+        requiresReviewCount += 1;
+        decisions.push({
+          planId: candidate.planId,
+          taskId: candidate.taskId,
+          taskType: candidate.taskType,
+          outcome: "requires_review",
+          reason:
+            "An earlier send or connection request is unconfirmed. The plan owner must check it and resume the plan.",
         });
         continue;
       }
@@ -1193,9 +1213,36 @@ export const beginLinkedInConnectionThenDmRecovery = internalAction({
     taskId: v.id("outreachTasks"),
     planId: v.id("outreachPlans"),
     errorMessage: v.string(),
+    /** A live check already found the user's request waiting for acceptance. */
+    invitationPending: v.optional(v.boolean()),
   },
-  returns: v.object({ started: v.boolean() }),
-  handler: async (ctx, args) => {
+  returns: v.object({
+    started: v.boolean(),
+    failure: v.optional(
+      v.object({
+        errorClass: v.string(),
+        errorMessage: v.string(),
+        status: v.optional(v.number()),
+        type: v.optional(v.string()),
+        retryable: v.optional(v.boolean()),
+        dispatched: v.boolean(),
+      })
+    ),
+  }),
+  handler: async (
+    ctx,
+    args
+  ): Promise<{
+    started: boolean;
+    failure?: {
+      errorClass: string;
+      errorMessage: string;
+      status?: number;
+      type?: string;
+      retryable?: boolean;
+      dispatched: boolean;
+    };
+  }> => {
     const planData = await ctx.runQuery(internal.outreach.getPlanInternal, {
       planId: args.planId,
     });
@@ -1209,6 +1256,21 @@ export const beginLinkedInConnectionThenDmRecovery = internalAction({
       task.approvalContext?.platform !== "linkedin"
     ) {
       return { started: false };
+    }
+
+    if (args.invitationPending) {
+      // Wait on the request the user already sent instead of sending another.
+      await ctx.runMutation(
+        internalRecovery.startLinkedInConnectionThenDmRecovery,
+        {
+          taskId: task._id,
+          planId: planData.plan._id,
+          sourcePostId: String(planData.plan.prospectId),
+          errorMessage: args.errorMessage,
+          invitationOutcome: "invitation_pending",
+        }
+      );
+      return { started: true };
     }
 
     const invitation = await ctx.runAction(
@@ -1225,9 +1287,26 @@ export const beginLinkedInConnectionThenDmRecovery = internalAction({
           taskId: String(task._id),
           classification: invitation.errorClass,
           message: invitation.errorMessage,
+          status: invitation.status,
+          type: invitation.type,
+          retryable: invitation.retryable,
         }
       );
-      return { started: false };
+      return {
+        started: false,
+        failure: {
+          errorClass: invitation.errorClass ?? "unknown_error",
+          errorMessage:
+            invitation.errorMessage ??
+            "LinkedIn connection request could not be sent.",
+          ...(invitation.status !== undefined
+            ? { status: invitation.status }
+            : {}),
+          ...(invitation.type !== undefined ? { type: invitation.type } : {}),
+          retryable: invitation.retryable ?? false,
+          dispatched: invitation.dispatched,
+        },
+      };
     }
 
     if (invitation.outcome === "already_connected") {

@@ -7,8 +7,8 @@ import {
   resolveLinkedInCompanyLookupArgs,
 } from "./lib/linkedinProspectIdentityCore";
 
-import { v, type Infer } from "convex/values";
-import { throwAppError } from "./lib/appError";
+import { ConvexError, v, type Infer } from "convex/values";
+import { throwAppError, type AppErrorPayload } from "./lib/appError";
 import { action, internalAction } from "./lib/functionBuilders";
 import { api, components, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -43,6 +43,10 @@ import {
   normalizeLinkedInReactionType,
 } from "./lib/unipileClient";
 import { planUnipileWebhookReconciliation } from "./lib/unipileWebhookReconciliationCore";
+import {
+  evaluateLinkedInMessageAccess,
+  type LinkedInRelationshipStatus,
+} from "./lib/linkedinOutreachPlanCore";
 import {
   assertCacheableProviderMedia,
   buildPlatformConversationMediaCacheKey,
@@ -1193,13 +1197,28 @@ async function getLinkedInUserProfileWithFallback(args: {
   sections?: string[];
 }) {
   for (const identifier of args.identifiers) {
-    const liveProfile = await getLinkedInUserProfile({
-      accountId: args.accountId,
-      identifier,
-      sections: args.sections,
-    }).catch(() => null);
-    if (liveProfile) {
-      return liveProfile;
+    try {
+      const liveProfile = await getLinkedInUserProfile({
+        accountId: args.accountId,
+        identifier,
+        sections: args.sections,
+      });
+      if (liveProfile) {
+        return liveProfile;
+      }
+    } catch (error) {
+      const failure = getLinkedInFailure(error);
+      // A lookup identifier can legitimately miss or be rejected (for example a
+      // stale vanity username); try the remaining provider identifiers. Real provider
+      // failures (auth, rate limit, network) must reach the caller so they are
+      // not mistaken for an unknown relationship.
+      if (
+        failure.classification === "target_not_found" ||
+        failure.classification === "unprocessable"
+      ) {
+        continue;
+      }
+      throw error;
     }
   }
   return null;
@@ -1932,6 +1951,7 @@ function buildEligibility(args: {
   status: LinkedInConnectionStatus;
   providerId?: string;
   conversationId?: string;
+  relationshipStatus?: LinkedInRelationshipStatus;
 }): LinkedInConversationEligibility {
   if (!args.status.isConnected) {
     return {
@@ -1964,11 +1984,137 @@ function buildEligibility(args: {
     };
   }
 
+  if (args.relationshipStatus !== undefined) {
+    const access = evaluateLinkedInMessageAccess({
+      relationshipStatus: args.relationshipStatus,
+      hasExistingConversation: Boolean(args.conversationId),
+    });
+    if (!access.eligible) {
+      return {
+        enabled: false,
+        reasonCode: access.reason === "unknown" ? "unknown" : "not_allowed",
+        reasonLabel:
+          access.reason === "pending"
+            ? "A LinkedIn connection request is pending. Messaging becomes available after it is accepted."
+            : access.reason === "not_connected"
+              ? "Connect with this person on LinkedIn before sending a message."
+              : "LinkedIn messaging eligibility could not be verified. Try again before sending.",
+        conversationId: args.conversationId,
+      };
+    }
+  }
+
   return {
     enabled: true,
     reasonCode: "eligible",
     reasonLabel: "Message available on LinkedIn.",
     conversationId: args.conversationId,
+  };
+}
+
+function buildLinkedInPanelFailureWarning(
+  failure: ReturnType<typeof getLinkedInFailure>
+): LinkedInConversationPanelContext["warning"] {
+  if (
+    failure.classification !== "rate_limited" &&
+    failure.classification !== "feature_not_subscribed" &&
+    failure.classification !== "action_required" &&
+    failure.classification !== "reauth_required"
+  ) {
+    return undefined;
+  }
+  return {
+    code:
+      failure.classification === "rate_limited"
+        ? "rate_limited"
+        : failure.classification === "feature_not_subscribed"
+          ? "feature_not_subscribed"
+          : failure.classification === "action_required"
+            ? "action_required"
+            : "credentials_required",
+    message: failure.message,
+  };
+}
+
+/**
+ * Definitive "this account cannot message this person" result. Stays a
+ * ConvexError so the UI shows the reason, and carries the outreach failure
+ * class so connect-first recovery can react to it.
+ */
+class LinkedInMessageAccessError extends ConvexError<AppErrorPayload> {
+  classification: "not_connected" | "unknown";
+  /** The user's own connection request is still waiting to be accepted. */
+  invitationPending: boolean;
+
+  constructor(
+    message: string,
+    classification: LinkedInMessageAccessError["classification"],
+    invitationPending: boolean
+  ) {
+    super({ code: "FORBIDDEN", message });
+    this.classification = classification;
+    this.invitationPending = invitationPending;
+  }
+}
+
+/**
+ * A cached conversation grants message access only to the prospect it belongs
+ * to and through the LinkedIn account it was synced from. Rows without an
+ * account id predate account tracking and stay usable.
+ */
+function getUsableCachedConversationId(
+  conversation:
+    | Pick<
+        Doc<"platformConversations">,
+        "conversationId" | "accountId" | "prospectId" | "platform"
+      >
+    | null
+    | undefined,
+  args: { accountId: string; prospectId: Id<"prospects"> }
+): string | undefined {
+  if (
+    !conversation ||
+    conversation.platform !== "linkedin" ||
+    conversation.prospectId !== args.prospectId ||
+    (conversation.accountId && conversation.accountId !== args.accountId)
+  ) {
+    return undefined;
+  }
+  return conversation.conversationId;
+}
+
+async function resolveLiveLinkedInMessageAccess(args: {
+  accountId: string;
+  prospectIdentity: ReturnType<typeof getProspectLinkedInIdentity>;
+  conversationId?: string;
+}): Promise<{
+  relationshipStatus?: LinkedInRelationshipStatus;
+  sentInvitationPending?: boolean;
+}> {
+  if (args.conversationId) {
+    return {};
+  }
+  const identifiers = getLinkedInUserLookupIdentifiers(args.prospectIdentity);
+  if (identifiers.length === 0) {
+    return {};
+  }
+  const liveProfile = await getLinkedInUserProfileWithFallback({
+    accountId: args.accountId,
+    identifiers,
+    sections: ["*_preview"],
+  });
+  const connectionStatus = toLiveProfileConnectionStatus(liveProfile);
+  const relationshipStatus: LinkedInRelationshipStatus =
+    connectionStatus === "connected" ||
+    connectionStatus === "pending" ||
+    connectionStatus === "not_connected"
+      ? connectionStatus
+      : "unknown";
+  return {
+    relationshipStatus,
+    sentInvitationPending:
+      relationshipStatus === "pending" &&
+      liveProfile?.invitation?.type !== "RECEIVED",
   };
 }
 
@@ -2688,6 +2834,8 @@ async function sendLinkedInMessageForUser(
     }>;
     quoteId?: string;
     actionRequestId?: Id<"agentActionRequests">;
+    /** Called after local preparation, right before the provider write. */
+    onDispatch?: () => void;
   }
 ): Promise<SendLinkedInMessageResult> {
   const startedAt = getCurrentUTCTimestamp();
@@ -2756,25 +2904,24 @@ async function sendLinkedInMessageForUser(
       prospectId: args.prospectId,
     }
   );
-  const cachedMessages = toCachedMessages(cachedSnapshot);
-  const quotedMessage = quoteId
-    ? cachedMessages.find((message) => message.id === quoteId)
-    : undefined;
-  const conversationId: string | undefined =
-    args.conversationId ?? cachedSnapshot?.conversation?.conversationId;
-  const eligibility = buildEligibility({
-    status: toConnectionStatus(storedAccount),
-    providerId: prospectIdentity.providerId,
-    conversationId,
-  });
-  if (!eligibility.enabled) {
-    throwAppError("FORBIDDEN", eligibility.reasonLabel);
-  }
-
-  let result:
-    | { chat_id?: string | null; message_id?: string | null }
-    | { message_id?: string | null };
-  let effectiveConversationId: string | undefined = conversationId;
+  const requestedConversation: Doc<"platformConversations"> | null =
+    args.conversationId
+      ? await ctx.runQuery(
+          internal.platformConversations
+            .getConversationByUserAndConversationIdInternal,
+          { userId: args.userId, conversationId: args.conversationId }
+        )
+      : null;
+  const conversationOwner = {
+    accountId: storedAccount.accountId,
+    prospectId: args.prospectId,
+  };
+  let effectiveConversationId: string | undefined =
+    getUsableCachedConversationId(requestedConversation, conversationOwner) ??
+    getUsableCachedConversationId(
+      cachedSnapshot?.conversation,
+      conversationOwner
+    );
 
   if (!effectiveConversationId && prospectIdentity.providerId) {
     const existingChats = await listLinkedInChatsForAttendeeOrEmpty({
@@ -2785,6 +2932,55 @@ async function sendLinkedInMessageForUser(
     effectiveConversationId = existingChats[0]?.id;
   }
 
+  // Use only this conversation's history. The snapshot can hold another one,
+  // and these messages are saved back under the conversation sent to.
+  const conversationSnapshot: any = !effectiveConversationId
+    ? null
+    : cachedSnapshot?.conversation?.conversationId === effectiveConversationId
+      ? cachedSnapshot
+      : await ctx.runQuery(
+          internal.platformConversations.getConversationSnapshotInternal,
+          {
+            userId: args.userId,
+            platform: "linkedin",
+            conversationId: effectiveConversationId,
+          }
+        );
+  const cachedMessages = toCachedMessages(conversationSnapshot);
+  const quotedMessage = quoteId
+    ? cachedMessages.find((message) => message.id === quoteId)
+    : undefined;
+
+  const liveMessageAccess = await resolveLiveLinkedInMessageAccess({
+    accountId: storedAccount.accountId,
+    prospectIdentity,
+    conversationId: effectiveConversationId,
+  });
+  const eligibility = buildEligibility({
+    status: toConnectionStatus(storedAccount),
+    providerId: prospectIdentity.providerId,
+    conversationId: effectiveConversationId,
+    ...liveMessageAccess,
+  });
+  const access = evaluateLinkedInMessageAccess({
+    relationshipStatus: liveMessageAccess.relationshipStatus,
+    hasExistingConversation: Boolean(effectiveConversationId),
+  });
+  if (!eligibility.enabled) {
+    throw new LinkedInMessageAccessError(
+      eligibility.reasonLabel,
+      !access.eligible &&
+        (access.reason === "not_connected" || access.reason === "pending")
+        ? "not_connected"
+        : "unknown",
+      liveMessageAccess.sentInvitationPending === true
+    );
+  }
+
+  let result:
+    | { chat_id?: string | null; message_id?: string | null }
+    | { message_id?: string | null };
+
   if (effectiveConversationId) {
     result = await sendLinkedInChatMessage({
       chatId: effectiveConversationId,
@@ -2794,6 +2990,7 @@ async function sendLinkedInMessageForUser(
       quoteProviderId: quotedMessage?.providerMessageId,
       mediaUrls,
       voiceMessageUrl,
+      onDispatch: args.onDispatch,
     });
   } else {
     if (quoteId) {
@@ -2812,6 +3009,7 @@ async function sendLinkedInMessageForUser(
       text: trimmedText || undefined,
       mediaUrls,
       voiceMessageUrl,
+      onDispatch: args.onDispatch,
     });
     effectiveConversationId =
       "chat_id" in result ? (result.chat_id ?? undefined) : undefined;
@@ -2937,7 +3135,8 @@ async function sendLinkedInMessageForUser(
   );
 
   logLinkedInWriteTiming("send_message", startedAt, {
-    usedExistingConversation: Boolean(conversationId),
+    usedExistingConversation:
+      access.eligible && access.basis === "existing_conversation",
     resolvedConversationId: effectiveConversationId,
     hasMedia: mediaUrls.length > 0,
   });
@@ -3016,14 +3215,43 @@ async function resolveProspectLinkedInPanelContext(
       prospectIdentity.providerId
     );
     if (!chat) {
-      return {
-        ...baseContext,
-        accountId: storedAccount.accountId,
-        eligibility: buildEligibility({
-          status: connectionStatus,
-          providerId: prospectIdentity.providerId,
-        }),
-      };
+      // Match the send path: a cached conversation, or a chat the provider
+      // returned for this attendee without its optional provider id, can be
+      // replied to whatever the current relationship is.
+      const knownConversationId =
+        getUsableCachedConversationId(cachedSnapshot?.conversation, {
+          accountId: storedAccount.accountId,
+          prospectId,
+        }) ?? chats[0]?.id;
+      try {
+        const liveMessageAccess = await resolveLiveLinkedInMessageAccess({
+          accountId: storedAccount.accountId,
+          prospectIdentity,
+          conversationId: knownConversationId,
+        });
+        return {
+          ...baseContext,
+          accountId: storedAccount.accountId,
+          eligibility: buildEligibility({
+            status: connectionStatus,
+            providerId: prospectIdentity.providerId,
+            conversationId: knownConversationId,
+            ...liveMessageAccess,
+          }),
+        };
+      } catch (relationshipError) {
+        const failure = getLinkedInFailure(relationshipError);
+        return {
+          ...baseContext,
+          accountId: storedAccount.accountId,
+          eligibility: buildEligibility({
+            status: connectionStatus,
+            providerId: prospectIdentity.providerId,
+            relationshipStatus: "unknown",
+          }),
+          warning: buildLinkedInPanelFailureWarning(failure),
+        };
+      }
     }
 
     const page = await loadLinkedInConversationHistoryPage({
@@ -3104,23 +3332,7 @@ async function resolveProspectLinkedInPanelContext(
     const failure = getLinkedInFailure(error);
     return {
       ...baseContext,
-      warning:
-        failure.classification === "rate_limited" ||
-        failure.classification === "feature_not_subscribed" ||
-        failure.classification === "action_required" ||
-        failure.classification === "reauth_required"
-          ? {
-              code:
-                failure.classification === "rate_limited"
-                  ? "rate_limited"
-                  : failure.classification === "feature_not_subscribed"
-                    ? "feature_not_subscribed"
-                    : failure.classification === "action_required"
-                      ? "action_required"
-                      : "credentials_required",
-              message: failure.message,
-            }
-          : undefined,
+      warning: buildLinkedInPanelFailureWarning(failure),
     };
   }
 }
@@ -3767,11 +3979,12 @@ export const getLinkedInProfileRelationship = action({
       };
     }
 
+    // Display-only read: a failed lookup shows the relationship as not known.
     const liveProfile = await getLinkedInUserProfileWithFallback({
       accountId: storedAccount.accountId,
       identifiers,
       sections: ["*_preview"],
-    });
+    }).catch(() => null);
 
     return {
       relationshipStatusKnown: Boolean(liveProfile),
@@ -3888,7 +4101,7 @@ export const getLinkedInProfileSupplemental = action({
             accountId: storedAccount.accountId,
             identifiers,
             sections: ["*_preview"],
-          })
+          }).catch(() => null)
         : Promise.resolve(null),
     ]);
 
@@ -6074,21 +6287,42 @@ export const sendLinkedInMessageForOutreachInternal = internalAction({
       retryable: v.boolean(),
       status: v.optional(v.number()),
       type: v.optional(v.string()),
+      // False when a preflight check failed, so nothing can have been sent.
+      dispatched: v.boolean(),
+      // True when the user's own connection request is already waiting.
+      invitationPending: v.optional(v.boolean()),
     })
   ),
   handler: async (ctx, args) => {
+    let dispatched = false;
     try {
-      const result = await sendLinkedInMessageForUser(ctx, args);
+      const result = await sendLinkedInMessageForUser(ctx, {
+        ...args,
+        onDispatch: () => {
+          dispatched = true;
+        },
+      });
       return {
         success: true as const,
         conversationId: result.conversationId,
         messageId: result.messageId,
       };
     } catch (error) {
-      const failure = getLinkedInFailure(error);
+      const failure =
+        error instanceof LinkedInMessageAccessError
+          ? {
+              classification: error.classification,
+              message: error.data.message,
+              retryable: false,
+            }
+          : getLinkedInFailure(error);
       return {
         success: false as const,
         ...failure,
+        dispatched,
+        invitationPending:
+          error instanceof LinkedInMessageAccessError &&
+          error.invitationPending,
       };
     }
   },
@@ -6323,8 +6557,14 @@ export const sendLinkedInRecoveryInvitationInternal = internalAction({
     targetUserId: v.optional(v.string()),
     errorClass: v.optional(v.string()),
     errorMessage: v.optional(v.string()),
+    status: v.optional(v.number()),
+    type: v.optional(v.string()),
+    retryable: v.optional(v.boolean()),
+    // False when a local check failed, so no invitation can have been sent.
+    dispatched: v.boolean(),
   }),
   handler: async (ctx, args) => {
+    let dispatched = false;
     try {
       const prospect = await getOwnedLinkedInProspectForUser(
         ctx,
@@ -6342,6 +6582,7 @@ export const sendLinkedInRecoveryInvitationInternal = internalAction({
         ctx,
         args.userId
       );
+      dispatched = true;
       await sendLinkedInInvitation({
         accountId: account.accountId,
         providerId: identity.providerId,
@@ -6349,28 +6590,34 @@ export const sendLinkedInRecoveryInvitationInternal = internalAction({
       });
       return {
         outcome: "invitation_sent" as const,
+        dispatched,
         targetUserId: identity.providerId,
       };
     } catch (error) {
       const failure = getLinkedInFailure(error);
+      const failureDetails = {
+        errorClass: failure.classification,
+        errorMessage: failure.message,
+        ...(failure.status !== undefined ? { status: failure.status } : {}),
+        ...(failure.type !== undefined ? { type: failure.type } : {}),
+        retryable: failure.retryable,
+        dispatched,
+      };
       if (failure.classification === "already_invited_recently") {
         return {
           outcome: "invitation_pending" as const,
-          errorClass: failure.classification,
-          errorMessage: failure.message,
+          ...failureDetails,
         };
       }
       if (failure.classification === "already_connected") {
         return {
           outcome: "already_connected" as const,
-          errorClass: failure.classification,
-          errorMessage: failure.message,
+          ...failureDetails,
         };
       }
       return {
         outcome: "failed" as const,
-        errorClass: failure.classification,
-        errorMessage: failure.message,
+        ...failureDetails,
       };
     }
   },
@@ -6408,7 +6655,7 @@ export const getLinkedInProspectRelationshipInternal = internalAction({
     }
 
     const cachedSnapshot: {
-      conversation?: { conversationId?: string } | null;
+      conversation: Doc<"platformConversations">;
     } | null = await ctx.runQuery(
       internal.platformConversations.getConversationSnapshotInternal,
       {
@@ -6418,7 +6665,10 @@ export const getLinkedInProspectRelationshipInternal = internalAction({
       }
     );
     let hasExistingConversation: boolean = Boolean(
-      cachedSnapshot?.conversation?.conversationId
+      getUsableCachedConversationId(cachedSnapshot?.conversation, {
+        accountId: account.accountId,
+        prospectId: args.prospectId,
+      })
     );
     const identifiers = getLinkedInUserLookupIdentifiers(
       getProspectLinkedInIdentity(prospect)
@@ -6458,7 +6708,12 @@ export const getLinkedInProspectRelationshipInternal = internalAction({
         prospectId: String(args.prospectId),
         error: error instanceof Error ? error.message : String(error),
       });
-      return { status: "unknown" as const, hasExistingConversation };
+      // Callers fall back to "no conversation" on error, so keep a verified
+      // conversation eligible instead of losing it with the failed lookup.
+      if (hasExistingConversation) {
+        return { status: "unknown" as const, hasExistingConversation };
+      }
+      throw error;
     }
     const status = toLiveProfileConnectionStatus(liveProfile);
     if (status === "connected" || status === "pending") {

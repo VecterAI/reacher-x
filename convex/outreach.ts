@@ -120,7 +120,7 @@ import {
   hasRequiredPostedOutreachArtifact,
 } from "./lib/outreachResultCore";
 import {
-  UNCERTAIN_OUTREACH_WRITE_MESSAGE,
+  getUncertainOutreachWriteMessage,
   clearUncertainOutreachWriteOutcome,
   hasUncertainOutreachWriteOutcome,
 } from "./lib/outreachWriteRetryCore";
@@ -1833,6 +1833,27 @@ export const approvePlan = mutation({
 });
 
 /**
+ * Failed tasks whose provider write is unconfirmed. Superseded tasks never run
+ * again and are hidden from the owner, so they cannot hold up a plan.
+ */
+async function getUncertainFailedTasks(
+  ctx: MutationCtx,
+  planId: Id<"outreachPlans">
+): Promise<Doc<"outreachTasks">[]> {
+  const failedTasks = await ctx.db
+    .query("outreachTasks")
+    .withIndex("by_plan_status", (q) =>
+      q.eq("planId", planId).eq("status", "failed")
+    )
+    .collect();
+  return failedTasks.filter(
+    (task) =>
+      task.supersededAt === undefined &&
+      hasUncertainOutreachWriteOutcome(task.resultData)
+  );
+}
+
+/**
  * Resume a paused/blocked plan.
  * Resets status to approved and starts a new workflow run.
  */
@@ -1874,17 +1895,12 @@ export const resumePlan = mutation({
       );
     }
 
-    const failedTasks = await ctx.db
-      .query("outreachTasks")
-      .withIndex("by_plan_status", (q) =>
-        q.eq("planId", planId).eq("status", "failed")
-      )
-      .collect();
-    const uncertainFailedTasks = failedTasks.filter((task) =>
-      hasUncertainOutreachWriteOutcome(task.resultData)
-    );
+    const uncertainFailedTasks = await getUncertainFailedTasks(ctx, planId);
     if (uncertainFailedTasks.length > 0 && !confirmUncertainOutcome) {
-      throwAppError("CONFLICT", UNCERTAIN_OUTREACH_WRITE_MESSAGE);
+      throwAppError(
+        "CONFLICT",
+        getUncertainOutreachWriteMessage(uncertainFailedTasks[0].resultData)
+      );
     }
 
     await requirePlanAccounts(ctx, plan);
@@ -2091,6 +2107,13 @@ export const setPlanLifecycleInternal = internalMutation({
       if (waitingConnectionTask) {
         throw new Error(
           "This plan is waiting for a LinkedIn connection; ReacherX will resume it automatically"
+        );
+      }
+      const [uncertainTask] = await getUncertainFailedTasks(ctx, planId);
+      if (uncertainTask) {
+        // Only the owner can confirm this, from Resume in the plan UI.
+        throw new Error(
+          `${getUncertainOutreachWriteMessage(uncertainTask.resultData)} The user needs to check this and choose Resume on the plan.`
         );
       }
       await requirePlanAccounts(ctx, plan);

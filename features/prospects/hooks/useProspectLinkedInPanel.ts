@@ -31,6 +31,7 @@ import {
 } from "./useOutboundMessageQueue";
 import type { ComposerMediaKind } from "@/features/composer/types";
 import { runLinkedInMessageReactionOperation } from "../lib/linkedinMessageReactionOperation";
+import { shouldRefreshLinkedInPanel } from "../lib/linkedinPanelRefresh";
 
 const panelInflight = new Map<
   string,
@@ -226,6 +227,23 @@ export function useProspectLinkedInPanel(args: {
       });
     };
 
+    const commitFailure = (failure: unknown) => {
+      if (hasVisibleData || activeCacheKeyRef.current !== requestCacheKey) {
+        return;
+      }
+      dataRef.current = null;
+      startTransition(() => {
+        setData(null);
+        setError(
+          captureClientErrorMessage(
+            failure,
+            "Unable to load messages right now. Please try again.",
+            "ProspectLinkedInPanel"
+          )
+        );
+      });
+    };
+
     const existingRequest = panelInflight.get(cacheKey);
     if (existingRequest) {
       setLoading(!hasVisibleData);
@@ -234,6 +252,9 @@ export function useProspectLinkedInPanel(args: {
         const result = await existingRequest;
         commitResult(result);
         return result;
+      } catch (err) {
+        commitFailure(err);
+        return null;
       } finally {
         if (activeCacheKeyRef.current === requestCacheKey) {
           setLoading(false);
@@ -271,19 +292,7 @@ export function useProspectLinkedInPanel(args: {
         }
       }
 
-      if (!hasVisibleData && activeCacheKeyRef.current === requestCacheKey) {
-        dataRef.current = null;
-        startTransition(() => {
-          setData(null);
-          setError(
-            captureClientErrorMessage(
-              lastErr,
-              "Unable to load messages right now. Please try again.",
-              "ProspectLinkedInPanel"
-            )
-          );
-        });
-      }
+      commitFailure(lastErr);
       return null;
     } finally {
       panelInflight.delete(cacheKey);
@@ -322,10 +331,10 @@ export function useProspectLinkedInPanel(args: {
       return;
     }
 
-    const refreshWhenVisible = () => {
+    const refresh = (trigger: "interval" | "visible") => {
       if (
         document.visibilityState !== "visible" ||
-        dataRef.current?.eligibility.enabled === false
+        !shouldRefreshLinkedInPanel(dataRef.current, trigger)
       ) {
         return;
       }
@@ -334,8 +343,9 @@ export function useProspectLinkedInPanel(args: {
       void refetch();
     };
 
+    const refreshWhenVisible = () => refresh("visible");
     const intervalId = window.setInterval(
-      refreshWhenVisible,
+      () => refresh("interval"),
       LINKEDIN_PANEL_REFRESH_INTERVAL_MS
     );
     document.addEventListener("visibilitychange", refreshWhenVisible);

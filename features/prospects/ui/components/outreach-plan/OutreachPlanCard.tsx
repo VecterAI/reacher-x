@@ -15,6 +15,7 @@ import {
   shouldEnableStrategyExpansion,
 } from "./PlanStrategyContent";
 import { PlanActionMenu } from "./PlanActionMenu";
+import { PlanResumeButton, type ResumePlanOptions } from "./PlanResumeButton";
 import { TaskItem, type TaskItemMode } from "./TaskItem";
 
 const PLAN_STATUS_LABELS: Record<string, string> = {
@@ -43,6 +44,7 @@ export interface OutreachPlanCardTask {
   status: string;
   approvalReady?: boolean;
   content?: string;
+  resultData?: unknown;
   targetTweetId?: string;
   originalPost?: {
     platform: "twitter" | "linkedin";
@@ -85,7 +87,7 @@ export interface OutreachPlanCardProps {
   onDeletePlan?: () => void;
   onApprove?: () => void;
   onPause?: () => void;
-  onResume?: () => void;
+  onResume?: (options?: ResumePlanOptions) => void;
   onApproveTask?: (payload: {
     taskId: string;
     type: "comment" | "dm" | "react";
@@ -304,14 +306,11 @@ export function OutreachPlanCard({
                 </Button>
               )}
               {isResumable && onResume && missingPlatforms.length === 0 && (
-                <Button
-                  size="xs"
-                  variant="secondary"
-                  onClick={onResume}
+                <PlanResumeButton
+                  tasks={tasks}
+                  onResume={onResume}
                   disabled={actionsDisabled}
-                >
-                  Resume
-                </Button>
+                />
               )}
               <PlanActionMenu
                 onEdit={onEdit}

@@ -25,6 +25,41 @@ export function isLinkedInDmEligible(
   return status === "connected" || hasExistingConversation;
 }
 
+export type LinkedInMessageAccess =
+  | {
+      eligible: true;
+      basis: "existing_conversation" | "connected";
+    }
+  | {
+      eligible: false;
+      reason: "pending" | "not_connected" | "unknown";
+    };
+
+/**
+ * Resolve whether the connected LinkedIn account can message a prospect based
+ * on the live relationship profile. Existing conversations remain eligible
+ * because the provider permits replying to them even after the relationship
+ * changes. Non-connections are never auto-sent as paid InMails.
+ */
+export function evaluateLinkedInMessageAccess(args: {
+  relationshipStatus?: LinkedInRelationshipStatus | null;
+  hasExistingConversation?: boolean;
+}): LinkedInMessageAccess {
+  if (args.hasExistingConversation) {
+    return { eligible: true, basis: "existing_conversation" };
+  }
+  if (args.relationshipStatus === "connected") {
+    return { eligible: true, basis: "connected" };
+  }
+  if (args.relationshipStatus === "pending") {
+    return { eligible: false, reason: "pending" };
+  }
+  if (args.relationshipStatus === "not_connected") {
+    return { eligible: false, reason: "not_connected" };
+  }
+  return { eligible: false, reason: "unknown" };
+}
+
 export function isLinkedInDmPlanAllowed(
   status: LinkedInRelationshipStatus | null | undefined,
   hasExistingConversation = false

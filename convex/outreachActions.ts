@@ -39,7 +39,7 @@ import {
   hasPostBody,
 } from "../shared/lib/twitter/xPostTextLimit";
 import { logger } from "../shared/lib/logger";
-import { getLinkedInFailure } from "./lib/unipileClient";
+import { getLinkedInFailure, UnipileError } from "./lib/unipileClient";
 import { getMediaCapabilityErrorMessage } from "./lib/mediaCapabilityCore";
 import { isOutreachExecutionLeaseCurrent } from "./lib/outreachExecutionCore";
 import { resolveOutreachWriteFailure } from "./lib/outreachWriteRetryCore";
@@ -380,13 +380,14 @@ export const executeCommentTask = internalAction({
           }
         );
         if (!result.success) {
-          throw {
-            body: {
-              status: result.status,
-              type: result.type,
-              detail: result.message,
-            },
-          };
+          throw new UnipileError({
+            message: result.message,
+            status: result.status,
+            type: result.type,
+            detail: result.message,
+            retryable: result.retryable,
+            classification: result.classification,
+          });
         }
 
         await ctx.runMutation(internal.outreach.updateTaskResult, {
@@ -929,6 +930,7 @@ export const executeDmTask = internalAction({
       : (task.approvalContext?.platform ?? "twitter");
 
     let providerCallStarted = false;
+    let invitationPending = false;
     try {
       const mediaValidation = await ctx.runQuery(
         internal.outreach.validateTaskMediaForExecution,
@@ -955,13 +957,16 @@ export const executeDmTask = internalAction({
           }
         );
         if (!result.success) {
-          throw {
-            body: {
-              status: result.status,
-              type: result.type,
-              detail: result.message,
-            },
-          };
+          providerCallStarted = result.dispatched;
+          invitationPending = result.invitationPending ?? false;
+          throw new UnipileError({
+            message: result.message,
+            status: result.status,
+            type: result.type,
+            detail: result.message,
+            retryable: result.retryable,
+            classification: result.classification,
+          });
         }
         conversationId = result?.conversationId;
         messageId =
@@ -1019,7 +1024,7 @@ export const executeDmTask = internalAction({
         attemptId,
       };
     } catch (error) {
-      const structured = resolveOutreachWriteFailure(
+      let structured = resolveOutreachWriteFailure(
         parseTwitterError(error, { platform }),
         providerCallStarted
       );
@@ -1033,6 +1038,7 @@ export const executeDmTask = internalAction({
             taskId: args.taskId,
             planId: args.planId,
             errorMessage: structured.message,
+            invitationPending,
           }
         );
         if (recovery.started) {
@@ -1046,6 +1052,24 @@ export const executeDmTask = internalAction({
             attemptId,
             recoveryStarted: true,
           };
+        }
+        if (recovery.failure?.dispatched) {
+          // The invitation is an external write too, so an ambiguous failure
+          // must stay unconfirmed instead of looking safe to resume. When no
+          // invitation was attempted, the original reason still stands.
+          structured = resolveOutreachWriteFailure(
+            {
+              classification: normalizeLinkedInFailureClass(
+                recovery.failure.errorClass
+              ),
+              message: recovery.failure.errorMessage,
+              retryable: recovery.failure.retryable ?? false,
+              code: recovery.failure.status,
+              details: recovery.failure.type,
+            },
+            true,
+            "connection_request"
+          );
         }
       }
 
