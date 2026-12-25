@@ -38,6 +38,12 @@ export const BLOG_CATEGORIES = [
     description:
       "Compare ReacherX with other tools for finding and reaching people.",
   },
+  {
+    slug: "benchmarks",
+    label: "Benchmarks",
+    description:
+      "Open, repeatable tests of the tools people use to find and reach people.",
+  },
 ] as const;
 export type BlogCategory = (typeof BLOG_CATEGORIES)[number]["slug"];
 export const BLOG_PAGE_SIZE = 9;
@@ -72,6 +78,7 @@ export const blogMetadataSchema = z
       "perspectives",
       "use-cases",
       "comparisons",
+      "benchmarks",
     ]),
     date: dateSchema,
     updated: dateSchema.optional(),

@@ -1,0 +1,126 @@
+---
+title: "Benchmarking 6 contact enrichment APIs for verified emails and phones"
+description: "We tested Renidly, Apollo, Crustdata, Sixtyfour, Clay, and Context.dev on 120 LinkedIn and X profiles with independent email and phone verification."
+category: benchmarks
+date: "2026-12-10"
+updated: "2026-12-10"
+related: ["how-reacherx-enrichment-works", "how-reacherx-discovery-works"]
+tags:
+  [
+    "benchmarks",
+    "contact-enrichment",
+    "email-finder",
+    "phone-finder",
+    "waterfall",
+  ]
+---
+
+Most contact enrichment APIs look strong in marketing demos and fall apart on real lists. In December 2026, we tested six providers (Renidly, Apollo, Crustdata, Sixtyfour, Clay, and Context.dev) on 120 real people from LinkedIn and X, verifying every returned email and phone number through independent checks.
+
+No single provider crossed 30% on strictly verified work emails or 26% on live mobile phone numbers. Renidly had the highest email hit rate (30%) and precision (66%), Apollo offered the lowest cash cost for both email ($0.07 per verified hit) and mobile phones ($0.43 per hit at 26% coverage), and Sixtyfour found the most total contacts across all 120 people (29 emails and 27 mobile numbers). Chaining three providers in a waterfall pushed total coverage to 36% for email and 30% for mobile phones.
+
+We want to thank Renidly and Context.dev for providing benchmark credits for this test. Receiving credits did not affect the sample, the verification pipeline, or how we scored the results.
+
+## Which provider finds the most work emails?
+
+Switch between Email and Phone in the chart below, or use the All sources dropdown to filter by LinkedIn B2B, founders and creators, or X profiles.
+
+<ContactHitRateChart />
+
+On strictly verified work emails (excluding catch-all mail servers that accept any address), **Renidly led eligible lookups at 30% (27/90)** and also delivered the highest precision at **66%**. **Apollo was a close second at 28% (25/90)** with the lowest cash cost at **$0.07 per verified email**, returning answers in under a second (0.7s median) with zero errors.
+
+**Sixtyfour found the most total verified emails overall (29/120, or 24%)** because it can look up every profile, even when a LinkedIn URL or company domain is missing. **Crustdata hit 25% (15/60)** on LinkedIn profiles at 0.8s median latency, though its $1.84 per verified hit and 39% precision made it the most expensive email option in this test. **Clay hit 22% (8/37)** on the subset of people who had a company domain, with a 74.8s median on X profiles with a website. **Context.dev hit 11% (13/120)** overall, but was the only provider that found verified work emails for handle-only X accounts.
+
+| Provider    | Eligible | Verified emails | With catch-all | Precision | Cost per verified hit |
+| ----------- | -------: | --------------: | -------------: | --------: | --------------------: |
+| Renidly     |       90 |     30% (27/90) |            43% |       66% |          13.7 credits |
+| Apollo      |       90 |     28% (25/90) |            46% |       53% |                 $0.07 |
+| Crustdata   |       60 |     25% (15/60) |            43% |       39% |                 $1.84 |
+| Sixtyfour   |      120 |    24% (29/120) |            44% |       50% |                 $0.30 |
+| Clay        |       37 |      22% (8/37) |            43% |       47% |           2.3 credits |
+| Context.dev |      120 |    11% (13/120) |            12% |       46% |          92.3 credits |
+
+If your team sends to catch-all domains, headline rates jump by 13 to 21 percentage points across almost every vendor (for example, Apollo rises from 28% to 46% and Sixtyfour from 24% to 44%). Those addresses are riskier to email because the receiving mail server cannot confirm whether the specific inbox exists, which is why we keep strict verification as the primary metric.
+
+## Which provider finds the most mobile phone numbers?
+
+Mobile phone numbers are harder to find and more expensive to reveal than work emails. Four of the six providers could be tested on phones. Clay's managed mobile phone routine required a paid plan, and Crustdata's phone fields were gated behind a sales call.
+
+**Apollo led on eligible mobile phone rate at 26% (23/90)** and offered the best value at **$0.43 per verified mobile number** (32% if you also count active landlines and VoIP numbers). Its trade-off is tail latency. Phone reveals poll asynchronously and had a 12s median, but the slowest 5% of LinkedIn lookups took more than six minutes and 7% errored out.
+
+**Sixtyfour found the most total live mobile numbers across the full 120-person set at 27/120 (23%)**, leading on LinkedIn business roles (40%) and X profiles with a website (20%). Each verified mobile cost **$1.67**, nearly four times Apollo's rate, and median latency ranged from 11s to 48s. **Renidly** was the fastest phone API by a wide margin (0.3s to 0.4s median, zero errors), though coverage stopped at **7% (4/60)**. **Context.dev** reached **3% live mobile (4/120)** and **7% any live line**, again being the only provider to return working numbers for handle-only X profiles.
+
+| Provider    | Eligible |  Live mobile | Any live line | Precision | Cost per verified mobile |
+| ----------- | -------: | -----------: | ------------: | --------: | -----------------------: |
+| Apollo      |       90 |  26% (23/90) |           32% |       53% |                    $0.43 |
+| Sixtyfour   |      120 | 23% (27/120) |           23% |       54% |                    $1.67 |
+| Renidly     |       60 |    7% (4/60) |            7% |       56% |             24.0 credits |
+| Context.dev |      120 |   3% (4/120) |            7% |       24% |            300.0 credits |
+
+## Why does the source of the profile matter so much?
+
+Where you find someone affects your hit rate more than which vendor you pick. Traditional B2B lists with a LinkedIn URL and a corporate employer are the easiest case for every database. Founders, creators, independent builders, and social-first profiles are much harder.
+
+- **LinkedIn business roles** produced the highest hit rates. Renidly led emails at **47% (14/30)**, while Apollo and Sixtyfour tied at **33% (10/30)**. On mobile phones, Sixtyfour reached **40% (12/30)** and Apollo hit **37% (11/30)**.
+- **LinkedIn founders, creators, and candidates** shifted the lead to agentic and multi-source tools. Sixtyfour reached **43% (13/30)** on emails, and Clay also hit **43% (3/7)** on the seven profiles that had a company domain. Apollo and Sixtyfour tied at **30% (9/30)** on mobile phones.
+- **X profiles with a website** cut hit rates roughly in half. Apollo and Sixtyfour tied at **20% (6/30)** for email, and Sixtyfour led phones at **20% (6/30)** versus Apollo at **10% (3/30)**.
+- **X profiles with a handle only** broke every static database. Renidly, Apollo, Crustdata, and Clay all require a LinkedIn URL or a company domain, so they could not run at all. Sixtyfour returned zero verified contacts in this group. **Context.dev** was the only provider to get verified hits here, finding **10% (3/30) work emails** and **3% live mobile (13% any live line)** from public web pages.
+
+That split explains why vendor marketing numbers rarely match real mixed lists. On corporate LinkedIn with catch-all domains included, Sixtyfour reached 77% and both Renidly and Apollo reached 60%, which is closer to what vendors usually advertise. Once you exclude catch-all guesses and mix in founders, creators, and X accounts, strict overall rates drop to 24% to 30%. You can compare each source slice directly using the dropdown in the chart above.
+
+## Is a multi-provider waterfall worth building?
+
+Because every provider saw the exact same 120 people, we replayed every one-step, two-step, and three-step sequence offline to see what happens when you only call the next provider after earlier steps fail to return a verified contact.
+
+<ContactWaterfallChart />
+
+Putting a cheaper or faster provider ahead of Sixtyfour raised total coverage and cut cash spend compared to running Sixtyfour alone.
+
+- **Best email waterfall** starts with Renidly, falls back to Context.dev, and finishes with Sixtyfour. That three-step chain reached **36% verified email coverage (43/120)** at **$0.11 cash per verified hit** (plus 369 Renidly credits and 930 Context.dev credits across the 120 people), up from 24% and $0.30 with Sixtyfour alone.
+- **Best phone waterfall** starts with Context.dev, falls back to Apollo, and finishes with Sixtyfour. That reached **30% live mobile coverage (36/120)** at **$0.99 cash per verified hit** (plus Context.dev credits), up from 23% and $1.67 with Sixtyfour alone. If you want a cash-only chain without credit accounts, **Apollo then Sixtyfour** reached **28% (33/120)** at **$1.12 per hit**.
+
+| Contact type | Steps | Chain                               | Coverage | Verified hits | Cash per hit |
+| ------------ | ----: | ----------------------------------- | -------: | ------------: | -----------: |
+| Email        |     1 | Sixtyfour                           |      24% |        29/120 |        $0.30 |
+| Email        |     2 | Context.dev -> Sixtyfour            |      31% |        37/120 |        $0.21 |
+| Email        |     3 | Renidly -> Context.dev -> Sixtyfour |      36% |        43/120 |        $0.11 |
+| Phone        |     1 | Sixtyfour                           |      23% |        27/120 |        $1.67 |
+| Phone        |     2 | Apollo -> Sixtyfour                 |      28% |        33/120 |        $1.12 |
+| Phone        |     3 | Context.dev -> Apollo -> Sixtyfour  |      30% |        36/120 |        $0.99 |
+
+If you want to keep your stack to one vendor, the choice comes down to your source list and budget. **Apollo** is the strongest all-around single provider on cost for LinkedIn and domain-based lists ($0.07 per email, $0.43 per mobile). **Renidly** is the top pick when work email accuracy on LinkedIn business profiles is the priority (47% hit rate, 66% overall precision). **Sixtyfour** gives you the broadest single-vendor reach across mixed profiles if you can absorb higher latency and cost.
+
+## How we tested and verified every contact
+
+The full benchmark harness, provider adapters, scoring rules, and aggregate report are open source in the [ReacherX benchmarks repository](https://github.com/VecterAI/benchmarks/tree/main/contact-enrichment). Every number in this article comes from the December 1 to 7, 2026 run on 120 real people, split evenly into four groups of 30 (LinkedIn business roles, LinkedIn founders and creators, X profiles with a website, and handle-only X profiles).
+
+Four of the 120 people had known, pre-confirmed contacts that were withheld from provider inputs so we could spot wrong-person matches after verification. Across all verified hits on those four people, one phone number from Sixtyfour belonged to the wrong person, while the other five providers had zero wrong-person matches.
+
+We ignored provider confidence flags and ran every lookup one person at a time with no batching. Up to the first two distinct contacts returned per lookup were deduplicated and passed through independent verifiers.
+
+1. **Email verification** started with local syntax, disposable-domain, DNS MX, and role-address checks (filtering generic inboxes like `info@` or `support@`), followed by MillionVerifier. Catch-all domains were tracked separately so strict rates reflect confirmed individual mailboxes only.
+2. **Phone verification** normalized numbers to E.164 using `libphonenumber-js`, dropped malformed, toll-free, premium, and shared-cost numbers, and then checked live carrier status through TrestleIQ and HLR Lookup. Strict phone rates count live mobile lines only.
+
+A few limits apply to these results. Sample size is 30 people per group (120 total), so small differences between neighboring providers fall inside the 95% confidence interval. Apollo, Crustdata, and Sixtyfour were called through Treg.to, which sets their per-call cash rates and adds relay latency, while Renidly, Context.dev (in `fast` mode), and Clay ran on direct API keys. Finally, Clay and Crustdata were not tested on phones because of plan and sales-call gates, and our Sixtyfour adapter sent name, company, domain, and LinkedIn URL without an X handle field.
+
+## Frequently asked questions
+
+### Which contact enrichment API has the highest email accuracy?
+
+In our December 2026 benchmark of 120 real people, Renidly achieved both the highest strictly verified work email hit rate at 30% (27/90 eligible lookups) and the highest precision at 66%. On corporate LinkedIn profiles specifically, Renidly reached 47% (14/30).
+
+### Which enrichment API is cheapest per verified contact?
+
+Apollo had the lowest cash cost per verified contact in the benchmark at $0.07 per strictly verified work email and $0.43 per live mobile phone number, with 0.7s median email latency and zero email errors.
+
+### Can enrichment APIs find emails from an X handle alone?
+
+Most traditional enrichment APIs cannot. Renidly, Apollo, Crustdata, and Clay all require a LinkedIn URL or a company domain. Among the six providers we tested, Context.dev was the only one to return strictly verified work emails (10%, or 3/30) and live phone numbers (3% mobile, 13% any live line) for handle-only X accounts.
+
+### How much does a waterfall improve enrichment coverage?
+
+Chaining three providers lifted total coverage across all 120 people from 24% to 36% for strictly verified work emails (Renidly -> Context.dev -> Sixtyfour) and from 23% to 30% for live mobile phone numbers (Context.dev -> Apollo -> Sixtyfour), while cutting cash cost per verified contact compared to running Sixtyfour alone.
+
+### Where can I inspect or rerun this benchmark?
+
+The complete TypeScript harness, provider adapters, dry-run mode, tests, and aggregate report are open source in [VecterAI/benchmarks on GitHub](https://github.com/VecterAI/benchmarks). Personal data from the 120 test profiles is kept private and never committed.

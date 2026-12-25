@@ -1,8 +1,12 @@
 import { BlogAppDemo } from "@/features/blog/ui/components/app-demo/BlogAppDemo";
 import { BlogVideo } from "@/features/blog/ui/components/BlogVideo";
 import { BlogGif } from "@/features/blog/ui/components/BlogGif";
+import { ContactHitRateChart } from "@/features/blog/ui/components/contact-benchmark/ContactHitRateChart";
+import { ContactWaterfallChart } from "@/features/blog/ui/components/contact-benchmark/ContactWaterfallChart";
 import type { MDXComponents } from "mdx/types";
 import type { ComponentProps } from "react";
+import { cn } from "@/shared/lib/utils";
+import { markdownTableClasses } from "@/shared/ui/lib/markdownTableClasses";
 import {
   BlogPre,
   BlogImage,
@@ -43,18 +47,33 @@ const components: MDXComponents = {
   BlogVideo,
   BlogGif,
   BlogCallout,
-  td: ({ style, ...props }) => (
+  ContactHitRateChart,
+  ContactWaterfallChart,
+  td: ({ style, className, ...props }) => (
     <td
       {...props}
       style={style}
-      className={
-        style?.textAlign === "right"
-          ? "blog-table-number font-mono tabular-nums"
-          : undefined
-      }
+      className={cn(
+        markdownTableClasses.td,
+        style?.textAlign === "right" &&
+          "blog-table-number font-mono tabular-nums",
+        className
+      )}
     />
   ),
-  th: (props) => <th scope="col" {...props} />,
+  th: ({ className, ...props }) => (
+    <th
+      scope="col"
+      className={cn(markdownTableClasses.th, className)}
+      {...props}
+    />
+  ),
+  thead: ({ className, ...props }) => (
+    <thead className={cn(markdownTableClasses.thead, className)} {...props} />
+  ),
+  tr: ({ className, ...props }) => (
+    <tr className={cn(markdownTableClasses.tr, className)} {...props} />
+  ),
   table: BlogTable,
 };
 export function useMDXComponents(): MDXComponents {

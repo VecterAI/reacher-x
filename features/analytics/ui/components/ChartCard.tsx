@@ -25,6 +25,7 @@ export interface ChartCardProps {
   title: string;
   config: ChartConfig;
   children: ChartChildren;
+  action?: React.ReactNode;
   className?: string;
   chartHeight?: string;
   chartMaxWidth?: string;
@@ -39,6 +40,7 @@ export const ChartCard = React.memo(function ChartCard({
   title,
   config,
   children,
+  action,
   className,
   chartHeight = "h-[250px]",
   chartMaxWidth,
@@ -46,8 +48,19 @@ export const ChartCard = React.memo(function ChartCard({
 }: ChartCardProps) {
   return (
     <Card className={cn("shadow-none", className)}>
-      <CardHeader className="p-4 pb-4">
+      <CardHeader
+        className={cn(
+          "p-4 pb-4",
+          action &&
+            "flex flex-col gap-3 space-y-0 sm:flex-row sm:items-center sm:justify-between"
+        )}
+      >
         <CardTitle className="text-lg font-medium">{title}</CardTitle>
+        {action && (
+          <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end">
+            {action}
+          </div>
+        )}
       </CardHeader>
       <CardContent className="p-4 pt-0">
         <ChartContainer
