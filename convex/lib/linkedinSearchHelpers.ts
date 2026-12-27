@@ -18,6 +18,7 @@ export const LINKEDIN_PROSPECT_SAVE_BATCH_SIZE =
 export type LinkedInPeopleSearchAttempt = {
   searchMode: "title" | "keyword";
   geoUrn?: string;
+  location?: string;
   profileLanguage?: string;
 };
 
@@ -61,21 +62,53 @@ export function extractLinkedInGeoId(data: unknown): string | undefined {
   return undefined;
 }
 
+/**
+ * Builds ordered LinkedIn people-search attempts. Soft (preferred) filters are
+ * tried first and then relaxed on retry; required location and profileLanguage
+ * filters stay active on every attempt so fallback retries never pull
+ * guaranteed-reject pools.
+ */
 export function buildLinkedInPeopleSearchAttempts(args: {
   searchModes: readonly ("title" | "keyword")[];
   geoUrn?: string;
+  location?: string;
   profileLanguage?: string;
+  requireLocation?: boolean;
+  requireProfileLanguage?: boolean;
 }): LinkedInPeopleSearchAttempt[] {
-  const filtered = Boolean(args.geoUrn || args.profileLanguage);
+  const geoUrn = args.geoUrn?.trim() || undefined;
+  const location = args.location?.trim() || undefined;
+  const profileLanguage = args.profileLanguage?.trim() || undefined;
+
+  const primaryFilters: Omit<LinkedInPeopleSearchAttempt, "searchMode"> = {
+    ...(geoUrn ? { geoUrn } : {}),
+    ...(location ? { location } : {}),
+    ...(profileLanguage ? { profileLanguage } : {}),
+  };
+  const fallbackFilters: Omit<LinkedInPeopleSearchAttempt, "searchMode"> = {
+    ...(args.requireLocation && geoUrn ? { geoUrn } : {}),
+    ...(args.requireLocation && location ? { location } : {}),
+    ...(args.requireProfileLanguage && profileLanguage
+      ? { profileLanguage }
+      : {}),
+  };
+
+  const hasRelaxableFilter =
+    primaryFilters.geoUrn !== fallbackFilters.geoUrn ||
+    primaryFilters.location !== fallbackFilters.location ||
+    primaryFilters.profileLanguage !== fallbackFilters.profileLanguage;
+
   return [
-    ...(filtered
+    ...args.searchModes.map((searchMode) => ({
+      searchMode,
+      ...primaryFilters,
+    })),
+    ...(hasRelaxableFilter
       ? args.searchModes.map((searchMode) => ({
           searchMode,
-          geoUrn: args.geoUrn,
-          profileLanguage: args.profileLanguage,
+          ...fallbackFilters,
         }))
       : []),
-    ...args.searchModes.map((searchMode) => ({ searchMode })),
   ];
 }
 

@@ -48,6 +48,86 @@ describe("LinkedIn provider filters", () => {
     ).toEqual([{ searchMode: "keyword" }]);
   });
 
+  test("never strips required profileLanguage or required location on fallback retries", () => {
+    expect(
+      buildLinkedInPeopleSearchAttempts({
+        searchModes: ["title", "keyword"],
+        profileLanguage: "ru",
+        requireProfileLanguage: true,
+      })
+    ).toEqual([
+      { searchMode: "title", profileLanguage: "ru" },
+      { searchMode: "keyword", profileLanguage: "ru" },
+    ]);
+
+    expect(
+      buildLinkedInPeopleSearchAttempts({
+        searchModes: ["title", "keyword"],
+        geoUrn: "102257491",
+        location: "London",
+        profileLanguage: "ru",
+        requireLocation: true,
+        requireProfileLanguage: true,
+      })
+    ).toEqual([
+      {
+        searchMode: "title",
+        geoUrn: "102257491",
+        location: "London",
+        profileLanguage: "ru",
+      },
+      {
+        searchMode: "keyword",
+        geoUrn: "102257491",
+        location: "London",
+        profileLanguage: "ru",
+      },
+    ]);
+
+    // When geoUrn lookup fails, raw required location is still retained.
+    expect(
+      buildLinkedInPeopleSearchAttempts({
+        searchModes: ["keyword"],
+        location: "London",
+        requireLocation: true,
+      })
+    ).toEqual([{ searchMode: "keyword", location: "London" }]);
+  });
+
+  test("relaxes only preferred filters while preserving required filters on retry", () => {
+    expect(
+      buildLinkedInPeopleSearchAttempts({
+        searchModes: ["title", "keyword"],
+        geoUrn: "106967730",
+        location: "Berlin",
+        profileLanguage: "ru",
+        requireLocation: false,
+        requireProfileLanguage: true,
+      })
+    ).toEqual([
+      {
+        searchMode: "title",
+        geoUrn: "106967730",
+        location: "Berlin",
+        profileLanguage: "ru",
+      },
+      {
+        searchMode: "keyword",
+        geoUrn: "106967730",
+        location: "Berlin",
+        profileLanguage: "ru",
+      },
+      {
+        searchMode: "title",
+        profileLanguage: "ru",
+      },
+      {
+        searchMode: "keyword",
+        profileLanguage: "ru",
+      },
+    ]);
+  });
+
   test("only forwards a single documented LinkedIn post author title", () => {
     expect(
       normalizeLinkedInPostAuthorJobTitle("  Chief Financial Officer  ")

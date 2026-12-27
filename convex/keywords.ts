@@ -45,7 +45,10 @@ import {
   type QueryPriority,
 } from "./lib/queryPrioritizationCore";
 import { isBenchmarkLearningOff } from "./lib/benchmarkLearningControl";
-import { getStricterDiscoveryStage } from "./lib/targetingSpecCore";
+import {
+  getStricterDiscoveryStage,
+  shouldUseLinkedInPostsDiscovery,
+} from "./lib/targetingSpecCore";
 import {
   resolveTwitterProspectingSearchMode,
   type TwitterProspectingSearchMode,
@@ -155,6 +158,13 @@ async function getPrioritizedSocialQueries(
 > {
   const workspace = await ctx.db.get(args.workspaceId);
   if (!workspace) return [];
+  if (
+    args.platform === "linkedin" &&
+    args.surface === "posts" &&
+    !shouldUseLinkedInPostsDiscovery(workspace.targetingSpec)
+  ) {
+    return [];
+  }
   // Benchmark control group: no ranking by past results and no cold-query
   // pause, so every query rotates by oldest use.
   const learningOff = isBenchmarkLearningOff(String(args.workspaceId));

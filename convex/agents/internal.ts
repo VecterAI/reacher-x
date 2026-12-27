@@ -34,7 +34,9 @@ import {
 } from "../lib/twitterProspectingSearchCore";
 import {
   getStricterDiscoveryStage,
+  resolveDiscoverySearchFiltersForStage,
   shouldUseLinkedInPeopleDiscovery,
+  shouldUseLinkedInPostsDiscovery,
   type DiscoveryStage,
   type WorkspaceTargetingSpec,
 } from "../lib/targetingSpecCore";
@@ -293,8 +295,10 @@ function copyQueryItems(items: GeneratedSocialQuery[]) {
 
 function buildKeywordFallbackSocialQueries(args: {
   keywords: string[];
+  roleTitles?: string[];
   includeTwitter: boolean;
-  includeLinkedIn: boolean;
+  includeLinkedInPosts: boolean;
+  includeLinkedInPeople: boolean;
 }): SocialQueriesObject {
   const rawItems = args.keywords.map((keyword) => ({
     query: keyword,
@@ -310,9 +314,30 @@ function buildKeywordFallbackSocialQueries(args: {
     0,
     MAX_SOCIAL_QUERY_ITEMS_PER_GROUP
   );
-  const peopleQueries = linkedinQueries.filter((item) =>
+  const matchedPeopleQueries = linkedinQueries.filter((item) =>
     isLikelyPeopleQuery(item.query)
   );
+  const roleFallbackQueries = dedupeQueryItems(
+    (args.roleTitles ?? []).map((role) => ({
+      query: role,
+      sourceKeyword: role,
+      stage: "balanced" as const,
+      criterionIds: [],
+    })),
+    "linkedin"
+  ).slice(0, MAX_SOCIAL_QUERY_ITEMS_PER_GROUP);
+  const peopleQueries = !args.includeLinkedInPosts
+    ? dedupeQueryItems(
+        [...roleFallbackQueries, ...matchedPeopleQueries],
+        "linkedin"
+      ).slice(0, MAX_SOCIAL_QUERY_ITEMS_PER_GROUP)
+    : matchedPeopleQueries;
+  const resolvedPeopleQueries =
+    peopleQueries.length > 0
+      ? peopleQueries
+      : !args.includeLinkedInPosts
+        ? linkedinQueries
+        : [];
 
   return {
     twitterQueries: args.includeTwitter
@@ -321,11 +346,11 @@ function buildKeywordFallbackSocialQueries(args: {
           searchMode: "raw" as const,
         }))
       : [],
-    linkedinPostQueries: args.includeLinkedIn
+    linkedinPostQueries: args.includeLinkedInPosts
       ? copyQueryItems(linkedinQueries)
       : [],
-    linkedinPeopleQueries: args.includeLinkedIn
-      ? copyQueryItems(peopleQueries)
+    linkedinPeopleQueries: args.includeLinkedInPeople
+      ? copyQueryItems(resolvedPeopleQueries)
       : [],
     reasoning:
       "AI query conversion was unavailable, so discovery is using keyword-based fallback queries.",
@@ -335,7 +360,7 @@ function buildKeywordFallbackSocialQueries(args: {
 function buildSocialQueryActionResult(args: {
   object: SocialQueriesObject;
   includeTwitter: boolean;
-  includeLinkedIn: boolean;
+  includeLinkedInPosts: boolean;
   includeLinkedInPeople: boolean;
   targetingSpec?: WorkspaceTargetingSpec;
 }): {
@@ -358,12 +383,18 @@ function buildSocialQueryActionResult(args: {
     Array.from(new Set(criterionIds ?? []))
       .filter((criterionId) => validCriterionIds.has(criterionId))
       .slice(0, 6);
+  const requiredTwitterFilters = resolveDiscoverySearchFiltersForStage(
+    args.targetingSpec,
+    "balanced"
+  ).twitter;
   const twitterInputs = args.object.twitterQueries.map((item) => ({
     ...item,
     query: applyTwitterProviderSearchFilters({
       query: item.query,
       stage: item.stage,
       filters: args.targetingSpec?.searchFilters?.twitter,
+      requiredFilters: requiredTwitterFilters,
+      searchMode: item.searchMode,
       maxLength: MAX_TWITTER_QUERY_CHARS,
     }),
   }));
@@ -373,7 +404,7 @@ function buildSocialQueryActionResult(args: {
         MAX_SOCIAL_QUERY_ITEMS_PER_GROUP
       )
     : [];
-  const linkedinPostQueries = args.includeLinkedIn
+  const linkedinPostQueries = args.includeLinkedInPosts
     ? dedupeQueryItems(args.object.linkedinPostQueries, "linkedin").slice(
         0,
         MAX_SOCIAL_QUERY_ITEMS_PER_GROUP
@@ -844,13 +875,13 @@ Each query should:
 - Avoid duplicates across all groups
 - Stay specific to this workspace's qualification lens
 - Include stage as strict, balanced, or broad
-- Keep lang:, near:, and within: out of generated query text: the provider adapter owns these structured filters and applies them only in strict discovery. Balanced and broad queries omit these filters; final qualification still evaluates every original criterion.
+- Keep lang:, near:, and within: out of generated query text: the provider adapter owns these structured filters. Filters backed by required or exclusion criteria remain active across strict, balanced, and broad discovery; only preferred filters are relaxed in balanced and broad discovery.
 - Include criterionIds for the targeting criteria it is intended to discover
 
 Generate a tiered mix in every requested group:
 - strict queries directly express the core requested workflow, role, or entity; a single distinctive phrase is enough
-- balanced queries preserve the target identity and core intent while dropping one filter-like detail
-- broad but accurate queries preserve the relationship goal or qualifying signal without contradicting a requirement
+- balanced queries preserve the target identity and core intent while widening via role/keyword synonyms or dropping one preferred detail
+- broad but accurate queries expand recall with broader role/specialty synonyms or topical terms (for example, "Cloud Security Engineer" -> "DevSecOps", "Cloud Security") without contradicting a required constraint or exclusion
 
 For each requested post-search platform, include the conventional category/activity name from the user context as a short query (for example, "screen recording" or "payroll software"), plus a standalone named alternative when supplied (the product name alone; do not add "using", "workflow", or "alternative"). These are retrieval anchors, not mandatory qualification criteria. Avoid abstract combinations such as "demo maintenance workflow" or "product-led video": people rarely describe their work that way.
 
@@ -905,6 +936,8 @@ export const convertToSocialQueriesAction = internalAction({
 
     const includeTwitter = args.platforms.includes("twitter");
     const includeLinkedIn = args.platforms.includes("linkedin");
+    const includeLinkedInPosts =
+      includeLinkedIn && shouldUseLinkedInPostsDiscovery(args.targetingSpec);
     const includeLinkedInPeople =
       includeLinkedIn && shouldUseLinkedInPeopleDiscovery(args.targetingSpec);
     const platformContext =
@@ -941,7 +974,11 @@ When Twitter is requested:
 - otherwise set searchMode="raw"; use a short keyword combination or OR alternatives. Quote only established multiword entities when necessary; avoid stacking several mandatory clauses.
 
 When LinkedIn is requested:
-- generate linkedinPostQueries as short professional/topic phrases
+- ${
+      includeLinkedInPosts
+        ? "generate linkedinPostQueries as short professional/topic phrases"
+        : "return an empty linkedinPostQueries array because this targeting specification requires a non-English profileLanguage that LinkedIn post search cannot filter"
+    }
 - ${
       includeLinkedInPeople
         ? "generate linkedinPeopleQueries as short role/title phrases"
@@ -977,22 +1014,42 @@ If a platform is not requested, return an empty array for that group.`;
               .map((item) => item.query),
             entities
           )) &&
-        (!includeLinkedIn ||
+        (!includeLinkedInPosts ||
           hasDiscoveryEntityCoverage(
             value.linkedinPostQueries
               .slice(0, MAX_SOCIAL_QUERY_ITEMS_PER_GROUP)
               .map((item) => item.query),
             entities
           ));
-      if (!hasEntityCoverage(generation.object)) {
-        // One bounded repair: named alternatives should not disappear from the plan.
+      const hasPeopleCoverage = (value: SocialQueriesObject) =>
+        !includeLinkedInPeople ||
+        includeLinkedInPosts ||
+        dedupeQueryItems(value.linkedinPeopleQueries, "linkedin").length > 0;
+      const missingEntityCoverage = !hasEntityCoverage(generation.object);
+      const missingPeopleCoverage = !hasPeopleCoverage(generation.object);
+      if (missingEntityCoverage || missingPeopleCoverage) {
+        const repairInstructions: string[] = [];
+        if (missingEntityCoverage) {
+          repairInstructions.push(
+            `Include in EACH requested post-search group at least one short standalone query for a relevant named alternative product/tool from this supplied list: ${JSON.stringify(entities)}. Do not combine it with invented buying intent or a job title.`
+          );
+        }
+        if (missingPeopleCoverage) {
+          repairInstructions.push(
+            "LinkedIn post discovery is disabled for this workspace, so linkedinPeopleQueries must include at least one short role, title, or specialty query."
+          );
+        }
+        // One bounded repair: keep named context and active surfaces covered.
         generation = await generate(
-          `\n\nCoverage repair: the previous plan omitted named context on at least one requested platform. Include in EACH requested post-search group at least one short standalone query for a relevant named alternative product/tool from this supplied list: ${JSON.stringify(entities)}. Do not combine it with invented buying intent or a job title. Return the complete grouped plan.`
+          `\n\nCoverage repair: ${repairInstructions.join(" ")} Return the complete grouped plan.`
         );
       }
-      if (!hasEntityCoverage(generation.object)) {
+      if (
+        !hasEntityCoverage(generation.object) ||
+        !hasPeopleCoverage(generation.object)
+      ) {
         throw new Error(
-          "Query plan omitted named retrieval context after repair"
+          "Query plan omitted required discovery coverage after repair"
         );
       }
       const { object, model, usage } = generation;
@@ -1017,7 +1074,7 @@ If a platform is not requested, return an empty array for that group.`;
       return buildSocialQueryActionResult({
         object,
         includeTwitter,
-        includeLinkedIn,
+        includeLinkedInPosts,
         includeLinkedInPeople,
         targetingSpec: args.targetingSpec,
       });
@@ -1042,11 +1099,13 @@ If a platform is not requested, return an empty array for that group.`;
             ...(args.targetingSpec?.searchHints.entities ?? []),
             ...args.keywords,
           ],
+          roleTitles: args.targetingSpec?.searchHints.roleTitles,
           includeTwitter,
-          includeLinkedIn,
+          includeLinkedInPosts,
+          includeLinkedInPeople,
         }),
         includeTwitter,
-        includeLinkedIn,
+        includeLinkedInPosts,
         includeLinkedInPeople,
         targetingSpec: args.targetingSpec,
       });

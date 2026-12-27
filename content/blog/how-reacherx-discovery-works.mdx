@@ -3,7 +3,7 @@ title: "How ReacherX discovers people"
 description: "How an audience description becomes searches on X/Twitter and LinkedIn, and how the system learns which searches to run again."
 category: engineering
 date: "2026-07-08"
-updated: "2026-12-22"
+updated: "2026-12-27"
 related: ["how-reacherx-qualification-works", "how-reacherx-memory-works"]
 tags: ["engineering", "discovery", "contributors"]
 ---
@@ -33,6 +33,8 @@ Here is what that line means. If the audience requires evidence of an activity, 
 ## Search the platforms and preserve the reason
 
 The workflow can search X/Twitter and LinkedIn in parallel. The X/Twitter path separates exact and raw query modes and uses checkpoints to avoid re-fetching old results. LinkedIn has separate post and people searches.
+
+Provider filters follow the targeting contract, not just the discovery stage. Filters backed by `required` or `exclusion` criteria (`profileLanguage`, `location`, `excludeLocations`) remain active across strict, balanced, and broad discovery and on people-search fallback retries, while `preferred` filters relax as queries widen. When a workspace requires a non-English `profileLanguage` and people search can satisfy its requirements, discovery skips LinkedIn post search (which has no language filter) so unfiltered posts do not spend qualification budget.
 
 Read `searchTwitterInternal` and `searchLinkedInInternal` next. They turn provider responses into saved prospects and discovery context, including where the person came from and a snippet worth keeping. This is also the point where a saved result connects to qualification.
 

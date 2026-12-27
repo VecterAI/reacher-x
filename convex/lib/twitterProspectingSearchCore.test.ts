@@ -120,6 +120,64 @@ describe("Twitter prospecting provider queries", () => {
     }
   );
 
+  test.each(["balanced", "broad"] as const)(
+    "%s preserves required filters while dropping preferred and embedded operators",
+    (stage) => {
+      expect(
+        applyTwitterProviderSearchFilters({
+          query: '("devops" OR "sre") near:"Berlin" within:10km',
+          stage,
+          filters: { language: "ru", location: "Berlin" },
+          requiredFilters: { language: "ru" },
+        })
+      ).toBe('("devops" OR "sre") lang:ru');
+
+      expect(
+        applyTwitterProviderSearchFilters({
+          query: "cloud security",
+          stage,
+          filters: { language: "ru", location: "London" },
+          requiredFilters: { language: "ru", location: "London" },
+        })
+      ).toBe('cloud security lang:ru near:"London"');
+    }
+  );
+
+  test("preserves exact phrase quoting when appending required operators", () => {
+    expect(
+      applyTwitterProviderSearchFilters({
+        query: "screen recording",
+        stage: "balanced",
+        requiredFilters: { language: "ru" },
+        searchMode: "exact",
+      })
+    ).toBe('"screen recording" lang:ru');
+  });
+
+  test("rejects oversized queries instead of silently dropping required filters", () => {
+    const oversizedGroup = `("${"a".repeat(100)}" OR "${"b".repeat(105)}")`;
+    expect(
+      applyTwitterProviderSearchFilters({
+        query: oversizedGroup,
+        stage: "balanced",
+        requiredFilters: { language: "ru" },
+        maxLength: 220,
+      })
+    ).toBe("");
+
+    // In strict mode, drop a soft filter before rejecting if the required filter fits alone.
+    const fitsWithRequiredOnly = `("${"a".repeat(100)}" OR "${"b".repeat(100)}")`;
+    expect(
+      applyTwitterProviderSearchFilters({
+        query: fitsWithRequiredOnly,
+        stage: "strict",
+        filters: { language: "ru", location: "San Francisco Bay Area" },
+        requiredFilters: { language: "ru" },
+        maxLength: 220,
+      })
+    ).toBe(`${fitsWithRequiredOnly} lang:ru`);
+  });
+
   test("never cuts a quoted phrase or Boolean group to append filters", () => {
     const query =
       '("first complete phrase" OR "second complete phrase") ("third complete phrase" OR "fourth complete phrase")';

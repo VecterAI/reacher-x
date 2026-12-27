@@ -68,11 +68,13 @@ import { getProviderForPlatform } from "../lib/backgroundWorkGuards";
 import { getSystemRuntimeConfig } from "../lib/runtimeConfigHelpers";
 import { benchmarkQueryLimitState } from "../lib/benchmarkMatchLimit";
 import {
+  applyTwitterProviderSearchFilters,
   attributeNewTwitterProspectsToQueries,
   getTwitterProspectingPageLimit,
   limitTwitterProspectingPostsForPersistence,
   mergeTwitterProspectingSearchResults,
   partitionTwitterProspectingQueries,
+  resolveTwitterProspectingSearchMode,
   stripTwitterExactPhraseQuotes,
   type TwitterQueryStat,
   type TwitterProspectingQueryPlan,
@@ -97,7 +99,13 @@ import {
   type QueryMetadataRecord,
 } from "../lib/queryPrioritizationCore";
 import { resolveQualificationChecksPerCycle } from "../lib/qualificationCycleBudget";
-import { getAllowedDiscoveryStages } from "../lib/targetingSpecCore";
+import {
+  getAllowedDiscoveryStages,
+  getRequiredDiscoverySearchFilterFlags,
+  resolveDiscoverySearchFiltersForStage,
+  shouldUseLinkedInPostsDiscovery,
+  type DiscoveryStage,
+} from "../lib/targetingSpecCore";
 
 type LinkedInQueueItem = {
   id: Id<"keywords">;
@@ -1283,21 +1291,61 @@ export const searchTwitterInternal = internalAction({
     );
     const getCheckpoint = (query: string) =>
       checkpointsByQuery.get(query.trim().toLowerCase());
+    const requiredTwitterFilters = resolveDiscoverySearchFiltersForStage(
+      workspace.targetingSpec,
+      "balanced"
+    ).twitter;
+    const hasRequiredTwitterFilters = Boolean(
+      requiredTwitterFilters.language || requiredTwitterFilters.location
+    );
+    const originalQueryByExecutedQuery = new Map<string, string>();
+    const compileTwitterPlan = (
+      rawQuery: string,
+      requestedMode: TwitterProspectingSearchMode,
+      includeCheckpoint: boolean
+    ): TwitterProspectingQueryPlan | null => {
+      const normalizedBase =
+        requestedMode === "exact"
+          ? stripTwitterExactPhraseQuotes(rawQuery)
+          : rawQuery;
+      const executedQuery = hasRequiredTwitterFilters
+        ? applyTwitterProviderSearchFilters({
+            query: normalizedBase,
+            stage: "strict",
+            filters: requiredTwitterFilters,
+            requiredFilters: requiredTwitterFilters,
+            searchMode: requestedMode,
+          })
+        : normalizedBase;
+      if (!executedQuery) return null;
+      const effectiveMode = resolveTwitterProspectingSearchMode({
+        query: executedQuery,
+        requestedMode,
+      });
+      if (!originalQueryByExecutedQuery.has(executedQuery)) {
+        originalQueryByExecutedQuery.set(executedQuery, normalizedBase);
+      }
+      return {
+        query: executedQuery,
+        searchMode: effectiveMode,
+        ...(includeCheckpoint
+          ? { sinceId: getCheckpoint(normalizedBase) }
+          : {}),
+      };
+    };
     const primaryPlans: TwitterProspectingQueryPlan[] = [
-      ...args.exactQueries.map((query) => ({
-        query: stripTwitterExactPhraseQuotes(query),
-        searchMode: "exact" as const,
-        sinceId: getCheckpoint(stripTwitterExactPhraseQuotes(query)),
-      })),
-      ...args.rawQueries.map((query) => ({
-        query,
-        searchMode: "raw" as const,
-        sinceId: getCheckpoint(query),
-      })),
-    ];
+      ...args.exactQueries.map((query) =>
+        compileTwitterPlan(query, "exact", true)
+      ),
+      ...args.rawQueries.map((query) => compileTwitterPlan(query, "raw", true)),
+    ].filter((plan): plan is TwitterProspectingQueryPlan => plan !== null);
     const graphSeedPlans: TwitterProspectingQueryPlan[] = (
       args.graphSeedQueries ?? []
-    ).map((query) => ({ query, searchMode: "raw" }));
+    )
+      .map((query) => compileTwitterPlan(query, "raw", false))
+      .filter((plan): plan is TwitterProspectingQueryPlan => plan !== null);
+    const mapExecutedQuery = (query: string) =>
+      originalQueryByExecutedQuery.get(query) ?? query;
     const runProviderSearch = async (
       queries: TwitterProspectingQueryPlan[]
     ): Promise<TwitterSearchResult> => {
@@ -1326,10 +1374,18 @@ export const searchTwitterInternal = internalAction({
       );
       const result: TwitterSearchResult = {
         ...createEmptyTwitterSearchResult(),
-        queryStats: providerResult.queryStats,
+        queryStats: providerResult.queryStats.map((stat) => ({
+          ...stat,
+          query: mapExecutedQuery(stat.query),
+        })),
         posts: providerResult.posts,
-        matchedQueriesByPostId: providerResult.matchedQueriesByPostId,
-        exactFallbackQueries: providerResult.exactFallbackQueries,
+        matchedQueriesByPostId: Object.fromEntries(
+          Object.entries(providerResult.matchedQueriesByPostId).map(
+            ([postId, matched]) => [postId, matched.map(mapExecutedQuery)]
+          )
+        ),
+        exactFallbackQueries:
+          providerResult.exactFallbackQueries.map(mapExecutedQuery),
       };
 
       if (!providerResult.success) {
@@ -1569,22 +1625,28 @@ export const searchLinkedInInternal = internalAction({
       throw new Error("Workspace not found");
     }
 
-    const filters =
-      args.applyProviderFilters === false
-        ? undefined
-        : workspace.targetingSpec?.searchFilters;
-    // Explicit location exclusions are hard constraints and stay active even
-    // when soft provider filters are relaxed.
-    const requiredExcludeLocations =
-      workspace.targetingSpec?.searchFilters?.linkedinPeople.excludeLocations;
+    const filterStage: DiscoveryStage =
+      args.applyProviderFilters === false ? "balanced" : "strict";
+    const filters = resolveDiscoverySearchFiltersForStage(
+      workspace.targetingSpec,
+      filterStage
+    );
+    const requiredFilters = getRequiredDiscoverySearchFilterFlags(
+      workspace.targetingSpec
+    );
+    const postQueriesToRun = shouldUseLinkedInPostsDiscovery(
+      workspace.targetingSpec
+    )
+      ? args.postQueries
+      : [];
 
     const [postSettlement, peopleSettlement] = await Promise.allSettled([
-      args.postQueries.length > 0
+      postQueriesToRun.length > 0
         ? ctx.runAction(api.integrations.linkedin.searchPosts.searchBatch, {
-            queries: args.postQueries,
+            queries: postQueriesToRun,
             sortBy: "relevance",
-            authorJobTitle: filters?.linkedinPosts.authorJobTitle,
-            datePosted: filters?.linkedinPosts.datePosted,
+            authorJobTitle: filters.linkedinPosts.authorJobTitle,
+            datePosted: filters.linkedinPosts.datePosted,
             maxQueriesPerBatch: 10,
           })
         : Promise.resolve(null),
@@ -1592,9 +1654,12 @@ export const searchLinkedInInternal = internalAction({
         ? ctx.runAction(api.integrations.linkedin.searchPeople.searchBatch, {
             queries: args.peopleQueries,
             count: LINKEDIN_PEOPLE_DEFAULT_COUNT,
-            location: filters?.linkedinPeople.location,
-            excludeLocations: requiredExcludeLocations,
-            profileLanguage: filters?.linkedinPeople.profileLanguage,
+            location: filters.linkedinPeople.location,
+            excludeLocations: filters.linkedinPeople.excludeLocations,
+            profileLanguage: filters.linkedinPeople.profileLanguage,
+            requireLocation: requiredFilters.linkedinPeopleLocation,
+            requireProfileLanguage:
+              requiredFilters.linkedinPeopleProfileLanguage,
             maxQueriesPerBatch: 10,
           })
         : Promise.resolve(null),
@@ -1826,7 +1891,7 @@ export const searchLinkedInInternal = internalAction({
     }
 
     const postSearchSucceeded =
-      args.postQueries.length === 0 ||
+      postQueriesToRun.length === 0 ||
       (postSettlement.status === "fulfilled" && postResult?.success === true);
     const peopleSearchSucceeded =
       args.peopleQueries.length === 0 ||
@@ -1841,7 +1906,7 @@ export const searchLinkedInInternal = internalAction({
     const postQueryStats = normalizeLinkedInPostQueryStats(
       (
         postResult?.queryStats ??
-        args.postQueries.map((query) => ({
+        postQueriesToRun.map((query) => ({
           query,
           postsFound: 0,
           success: false,
