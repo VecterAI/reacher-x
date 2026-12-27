@@ -3,7 +3,7 @@ title: "How ReacherX decides whether someone fits"
 description: "How qualification checks real evidence against your criteria, scores what it finds, and refuses to guess when the evidence is missing."
 category: engineering
 date: "2026-07-09"
-updated: "2026-11-13"
+updated: "2026-12-27"
 related: ["how-reacherx-enrichment-works", "how-reacherx-discovery-works"]
 tags: ["engineering", "qualification", "contributors"]
 ---
@@ -24,14 +24,16 @@ The shape of a criterion changes what counts as proof. "Has discussed this probl
 
 The model interprets evidence. [convex/lib/qualificationScoringCore.ts](https://github.com/VecterAI/reacher-x/blob/main/convex/lib/qualificationScoringCore.ts) reconciles its verdicts and computes the score in plain TypeScript.
 
-The score has four parts.
+The score has four parts, with weights matched to whether the workspace requires dated activity or timing:
 
-| Component       | Maximum |
-| --------------- | ------- |
-| Profile fit     | 30      |
-| Signal quality  | 30      |
-| Intent strength | 25      |
-| Recency         | 15      |
+| Component       | Activity / timing specs | Profile-eligible specs |
+| --------------- | ----------------------- | ---------------------- |
+| Profile fit     | 30                      | 30                     |
+| Signal quality  | 30                      | 40                     |
+| Intent strength | 25                      | 20                     |
+| Recency         | 15                      | 10                     |
+
+When a workspace has no required activity or timing criteria (such as recruiting or passive buyer discovery), recency works as a 10-point ranking bonus instead of a 15-point penalty, and signal quality weights proof confidence more heavily. Detailed work history, projects, or certifications qualify without social posts, recent posts still rank higher, and thin headline-only profiles stay below threshold.
 
 The total is a ranking built from the workspace's criteria and the evidence behind them. It is not a probability that someone will buy or reply, and treating it like one is a mistake.
 
