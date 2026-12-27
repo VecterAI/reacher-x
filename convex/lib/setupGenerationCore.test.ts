@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { WORKSPACE_USE_CASE_KEYS } from "../../shared/lib/workspaceUseCases";
 import {
   buildInitialSetupGenerationUserPrompt,
   buildSetupProfileRevisionUserPrompt,
@@ -108,5 +109,60 @@ describe("setup generation boundaries", () => {
     expect(system.toLowerCase()).toContain(
       "do not write, summarize, improve, replace"
     );
+  });
+
+  it("adds open_to_new_role guidance for recruiting setup and revision prompts only", () => {
+    for (const system of [
+      buildProfileGenerationPrompt("recruiting"),
+      buildProfileRevisionPrompt("recruiting"),
+    ]) {
+      const recruitingSection = system.split(
+        "- Recruiting job-seeking intent (`open_to_new_role`):"
+      )[1];
+      expect(recruitingSection).toBeDefined();
+
+      const bullets = recruitingSection
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line.startsWith("- "));
+      const requiredBullet = bullets.find((bullet) =>
+        bullet.includes("plainly requires candidates")
+      );
+      const hedgedBullet = bullets.find((bullet) =>
+        bullet.includes("preferably actively looking")
+      );
+      const defaultBullet = bullets.find((bullet) =>
+        bullet.includes("does not mention job-seeking or availability")
+      );
+
+      expect(requiredBullet).toContain(
+        "include criterion id `open_to_new_role` with `kind=required`, `category=intent`, `evidence=either`"
+      );
+      expect(hedgedBullet).toContain(
+        "keep `open_to_new_role` as `kind=preferred`, `category=intent`, `evidence=either`"
+      );
+      expect(defaultBullet).toContain(
+        "still include `open_to_new_role` with `kind=preferred`, `category=intent`, `evidence=either`"
+      );
+      expect(defaultBullet).not.toContain("`kind=required`");
+      expect(defaultBullet).toContain(
+        "without disqualifying strong passive candidates"
+      );
+      expect(defaultBullet).toContain(
+        "never drop a user-stated requirement or exclusion"
+      );
+    }
+
+    const nonRecruitingUseCases = WORKSPACE_USE_CASE_KEYS.filter(
+      (key) => key !== "recruiting"
+    );
+    for (const useCaseKey of nonRecruitingUseCases) {
+      expect(buildProfileGenerationPrompt(useCaseKey)).not.toContain(
+        "open_to_new_role"
+      );
+      expect(buildProfileRevisionPrompt(useCaseKey)).not.toContain(
+        "open_to_new_role"
+      );
+    }
   });
 });

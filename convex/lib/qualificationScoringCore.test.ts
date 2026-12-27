@@ -1268,3 +1268,158 @@ describe("targeting qualification scoring", () => {
     expect(supported.hardFailureCriterionIds).toEqual([]);
   });
 });
+
+describe("recruiting open_to_new_role scoring", () => {
+  function buildRecruitingSpec(
+    openToNewRoleKind: "preferred" | "required"
+  ): WorkspaceTargetingSpec {
+    return {
+      version: 1,
+      summary: "Russian-speaking Cloud Security Engineers outside Russia.",
+      criteria: [
+        {
+          id: "cloud_security_role",
+          label: "Cloud Security Engineer role",
+          description: "Works as a Cloud Security Engineer.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "either",
+          weight: 5,
+          terms: ["Cloud Security Engineer"],
+        },
+        {
+          id: "hands_on_cloud_security",
+          label: "Hands-on cloud security",
+          description: "Concrete AWS/GCP/Azure security engineering work.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "either",
+          weight: 5,
+          terms: ["AWS", "GCP", "Azure"],
+        },
+        {
+          id: "russian_speaking",
+          label: "Speaks Russian",
+          description: "Russian language fluency.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 4,
+          terms: ["Russian"],
+        },
+        {
+          id: "open_to_new_role",
+          label: "Open to a new role",
+          description: "Shows signals of being open to work or job-seeking.",
+          kind: openToNewRoleKind,
+          category: "intent",
+          evidence: "either",
+          weight: 3,
+          terms: ["#OpenToWork", "open to work", "actively looking"],
+        },
+      ],
+      searchHints: {
+        entities: [],
+        activityPhrases: [],
+        roleTitles: ["Cloud Security Engineer"],
+        locations: [],
+        industries: [],
+        companyNames: [],
+        languageCodes: ["ru"],
+        exclusionTerms: [],
+      },
+    };
+  }
+
+  test("keeps passive full-fit candidates qualified and ranks active seekers higher when preferred", () => {
+    const recruitingSpec = buildRecruitingSpec("preferred");
+    const passive = calculateTargetingQualificationScore({
+      spec: recruitingSpec,
+      results: [
+        result("cloud_security_role", "matched", {
+          confidence: 0.95,
+          sourceIds: ["profile:1"],
+        }),
+        result("hands_on_cloud_security", "matched", {
+          confidence: 0.92,
+          sourceIds: ["profile:1"],
+        }),
+        result("russian_speaking", "matched", {
+          confidence: 0.99,
+          sourceIds: ["profile:1"],
+        }),
+        result("open_to_new_role", "unknown", {
+          confidence: 0,
+          sourceIds: [],
+        }),
+      ],
+      supportedSourceCount: 1,
+      newestEvidenceAgeDays: undefined,
+      isLikelyBot: false,
+      threshold: 70,
+    });
+
+    const active = calculateTargetingQualificationScore({
+      spec: recruitingSpec,
+      results: [
+        result("cloud_security_role", "matched", {
+          confidence: 0.95,
+          sourceIds: ["profile:1"],
+        }),
+        result("hands_on_cloud_security", "matched", {
+          confidence: 0.92,
+          sourceIds: ["profile:1"],
+        }),
+        result("russian_speaking", "matched", {
+          confidence: 0.99,
+          sourceIds: ["profile:1"],
+        }),
+        result("open_to_new_role", "matched", {
+          confidence: 0.95,
+          sourceIds: ["profile:1"],
+        }),
+      ],
+      supportedSourceCount: 1,
+      newestEvidenceAgeDays: undefined,
+      isLikelyBot: false,
+      threshold: 70,
+    });
+
+    expect(passive.qualified).toBe(true);
+    expect(passive.hardFailureCriterionIds).toEqual([]);
+    expect(active.qualified).toBe(true);
+    expect(active.breakdown.total).toBeGreaterThan(passive.breakdown.total);
+  });
+
+  test("disqualifies passive candidates when open_to_new_role is required", () => {
+    const recruitingSpec = buildRecruitingSpec("required");
+    const passive = calculateTargetingQualificationScore({
+      spec: recruitingSpec,
+      results: [
+        result("cloud_security_role", "matched", {
+          confidence: 0.95,
+          sourceIds: ["profile:1"],
+        }),
+        result("hands_on_cloud_security", "matched", {
+          confidence: 0.92,
+          sourceIds: ["profile:1"],
+        }),
+        result("russian_speaking", "matched", {
+          confidence: 0.99,
+          sourceIds: ["profile:1"],
+        }),
+        result("open_to_new_role", "unknown", {
+          confidence: 0,
+          sourceIds: [],
+        }),
+      ],
+      supportedSourceCount: 1,
+      newestEvidenceAgeDays: undefined,
+      isLikelyBot: false,
+      threshold: 70,
+    });
+
+    expect(passive.qualified).toBe(false);
+    expect(passive.hardFailureCriterionIds).toContain("open_to_new_role");
+  });
+});

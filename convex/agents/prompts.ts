@@ -399,7 +399,7 @@ ${buildProfileGenerationRules({
   useCase,
 })}
 
-${buildTargetingSpecRules()}`;
+${buildTargetingSpecRules(useCase)}`;
 }
 
 /**
@@ -433,10 +433,21 @@ ${buildProfileGenerationRules({
   useCase,
 })}
 
-${buildTargetingSpecRules()}`;
+${buildTargetingSpecRules(useCase)}`;
 }
 
-function buildTargetingSpecRules(): string {
+function buildRecruitingTargetingSpecRules(): string {
+  return `
+- Recruiting job-seeking intent (\`open_to_new_role\`):
+  - If the user's original input or revision feedback plainly requires candidates who are open to work, actively looking, job-seeking, or immediately available (unhedged requirement, such as "must be open to work" or "actively looking for a new role"), include criterion id \`open_to_new_role\` with \`kind=required\`, \`category=intent\`, \`evidence=either\` (use \`evidence=activity\` only if they explicitly require public job-seeking posts), high weight (4-5), and copy their exact wording into \`sourceQuote\`.
+  - If the user asks for job-seeking readiness with hedged wording (such as "ideally open to work", "preferably actively looking", or "bonus if immediately available"), keep \`open_to_new_role\` as \`kind=preferred\`, \`category=intent\`, \`evidence=either\`, copy their exact wording into \`sourceQuote\`, and set \`weight\` (3-5) to match the emphasis.
+  - If the user does not mention job-seeking or availability (and does not explicitly exclude active job-seekers or ask for passive-only candidates), still include \`open_to_new_role\` with \`kind=preferred\`, \`category=intent\`, \`evidence=either\`, \`weight=2\` or \`3\`, and short literal aliases in \`terms\` (such as \`#OpenToWork\`, \`open to work\`, \`open to new opportunities\`, \`actively looking\`, plus matching language variants when relevant). Copy the user's hiring or role passage into \`sourceQuote\` without inventing unstated wording, and explain in \`importanceReason\` that job-seeking readiness is a default recruiting ranking preference so active seekers surface higher without disqualifying strong passive candidates. Keep the total within the 12-criterion cap: never drop a user-stated requirement or exclusion to make room for this default preference (omit the default preference if all 12 slots are already needed).
+  - Never turn hedged or default job-seeking preferences into \`kind=required\`, and do not exclude passive candidates or force every discovery query to require job-seeking phrases when \`open_to_new_role\` is only \`preferred\`.`;
+}
+
+function buildTargetingSpecRules(useCase: WorkspaceUseCaseDefinition): string {
+  const recruitingRules =
+    useCase.key === "recruiting" ? buildRecruitingTargetingSpecRules() : "";
   return `## Targeting Specification Rules
 The targetingSpec is the durable contract between what the user asked for, provider searches, and final qualification.
 
@@ -451,7 +462,7 @@ The targetingSpec is the durable contract between what the user asked for, provi
 - Counterfactual check: for hedged or inferred traits, if the attribute were missing, could the person still serve the stated goal? If yes and the user has not required or refused it, classify it as preferred. A strong preference can have weight=5 without becoming required.
 - For example, "Find software engineers based in London with at least 5 years of experience" makes software engineering, London location, and 5+ years of experience required. "Find software engineers, ideally in London, bonus if they speak French" keeps software engineering required and marks London and French as preferred. "They must be U.S.-based; exclude onsite-only openings" makes U.S. location required and onsite-only an exclusion. These are interpretation examples, not application-wide rules.
 - The same distinction applies to every audience: "find customers using Product A, preferably frustrated" requires actual product use, not frustration. Do not add employee, agency, or promoter exclusions unless this user asks for them.
-- Do not duplicate the relationship goal as another mandatory criterion. For "people who can use my tool, potential customers", a practical relevant use is sufficient. Do not additionally require adoption likelihood, purchase intent, public tool-shopping, dissatisfaction, or a request for alternatives unless the user explicitly asks for that behavior. Prefer evidence=either when professional responsibilities or real activity can establish the relevant use.
+- Do not duplicate the relationship goal as another mandatory criterion. For "people who can use my tool, potential customers", a practical relevant use is sufficient. Do not additionally require adoption likelihood, purchase intent, public tool-shopping, dissatisfaction, or a request for alternatives unless the user explicitly asks for that behavior. Prefer evidence=either when professional responsibilities or real activity can establish the relevant use.${recruitingRules}
 - category=profile_fit covers identity, role, organization, geography, and audience fit.
 - category=intent covers product usage, pain, need, dissatisfaction, buying, switching, hiring, or another requested behavior.
 - category=timing covers recency or active-now requirements.
