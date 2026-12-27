@@ -49,7 +49,7 @@ Query quality is learned. `convex/lib/queryPrioritizationCore.ts` sorts queries 
 
 The evaluator works with structured criteria. Each criterion is required, preferred, or an exclusion, and each verdict must point at sources.
 
-Scoring happens in plain TypeScript in `convex/lib/qualificationScoringCore.ts`. Four components build the score: profile fit 30, signal quality 30, intent strength 25, recency 15. The score ranks people. It is not a probability of a reply.
+Scoring happens in plain TypeScript in `convex/lib/qualificationScoringCore.ts`. Four components build the score: activity or timing workspaces use profile fit 30, signal quality 30, intent strength 25, and recency 15; profile-eligible workspaces (no required activity or timing criteria) shift weight to profile fit 30, signal quality 40, intent strength 20, and recency 10 so strong passive profiles qualify on concrete proof while recent posts still rank higher and thin profiles stay below threshold. The score ranks people. It is not a probability of a reply.
 
 Two rules protect the result. A score only counts when it clears the threshold with no hard failure present. And a criterion that demands activity evidence is downgraded to `unknown` when the model claims a match without a source. Confident answers with no evidence do not count.
 

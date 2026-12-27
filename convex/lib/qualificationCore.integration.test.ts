@@ -297,5 +297,169 @@ describe("direct strong qualification and profile evidence", () => {
     expect(prompt).toContain(
       "Do not treat omitting that language from a languages list as counterevidence"
     );
+    expect(prompt).toContain("bare headline or job title");
+  });
+
+  test("passive LinkedIn recruiting candidates qualify with concrete profile proof while thin low-confidence profiles still fail", async () => {
+    const id = "profile:linkedin:ACoRecruit1";
+    const recruitingSpec: WorkspaceTargetingSpec = {
+      ...spec,
+      summary:
+        "Russian-speaking Cloud Security Engineers outside Russia and Ukraine",
+      criteria: [
+        {
+          id: "role",
+          label: "Cloud Security Engineer",
+          description: "Works as a Cloud Security Engineer.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["Cloud Security Engineer"],
+        },
+        {
+          id: "hands_on",
+          label: "Hands-on cloud security",
+          description: "Hands-on AWS/GCP/Azure security work.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "either",
+          weight: 5,
+          terms: ["AWS"],
+        },
+        {
+          id: "russian",
+          label: "Russian speaking",
+          description: "Speaks Russian.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["Russian"],
+        },
+        {
+          id: "open_to_new_role",
+          label: "Open to a new role",
+          description: "Shows recent intent to switch jobs.",
+          kind: "preferred",
+          category: "intent",
+          evidence: "activity",
+          weight: 3,
+          terms: ["open to work"],
+        },
+        {
+          id: "k8s",
+          label: "Kubernetes",
+          description: "Experience with Kubernetes security.",
+          kind: "preferred",
+          category: "profile_fit",
+          evidence: "either",
+          weight: 3,
+          terms: ["Kubernetes"],
+        },
+        {
+          id: "ru_ua_exclusion",
+          label: "Located in Russia or Ukraine",
+          description: "Located in Russia or Ukraine.",
+          kind: "exclusion",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["Russia", "Ukraine"],
+        },
+      ],
+    };
+
+    const runPassive = async (confidence: number, profileText: string) => {
+      const base = response().object as Record<string, unknown>;
+      vi.mocked(robustGenerateObject).mockResolvedValueOnce({
+        object: {
+          ...base,
+          criterionResults: [
+            {
+              criterionId: "role",
+              verdict: "matched",
+              confidence,
+              rationale: "Cloud Security Engineer in Berlin.",
+              candidateIds: [id],
+            },
+            {
+              criterionId: "hands_on",
+              verdict: "matched",
+              confidence,
+              rationale: "Hands-on AWS IAM and CSPM engineering.",
+              candidateIds: [id],
+            },
+            {
+              criterionId: "russian",
+              verdict: "matched",
+              confidence,
+              rationale: "profileLanguage is ru.",
+              candidateIds: [],
+            },
+            {
+              criterionId: "open_to_new_role",
+              verdict: "unknown",
+              confidence: 0,
+              rationale: "No dated posts.",
+              candidateIds: [],
+            },
+            {
+              criterionId: "k8s",
+              verdict: "unknown",
+              confidence: 0,
+              rationale: "Not listed on profile.",
+              candidateIds: [],
+            },
+            {
+              criterionId: "ru_ua_exclusion",
+              verdict: "not_matched",
+              confidence: 0.95,
+              rationale: "Based in Berlin, Germany.",
+              candidateIds: [id],
+            },
+          ],
+          evidenceDecisions: [
+            {
+              candidateId: id,
+              supportsQualification: true,
+              supportingQuote: profileText,
+            },
+          ],
+          reasoning: "Passive LinkedIn engineer evaluated from profile data.",
+        },
+      } as Awaited<ReturnType<typeof robustGenerateObject>>);
+
+      return await qualifyProspectCore({
+        ...params,
+        routing: undefined,
+        platform: "linkedin",
+        evidencePosts: [],
+        profileData: {
+          urn: "ACoRecruit1",
+          profileLanguage: "ru",
+          geoLocationName: "Berlin, Germany",
+        },
+        profileEvidence: {
+          authorId: "ACoRecruit1",
+          url: "https://www.linkedin.com/in/cloud-sec-eng",
+          text: profileText,
+        },
+        targetingSpec: recruitingSpec,
+      });
+    };
+
+    const strong = await runPassive(
+      0.9,
+      "Senior Cloud Security Engineer securing AWS IAM, GuardDuty, and Terraform pipelines."
+    );
+    expect(strong.qualified).toBe(true);
+    expect(strong.scoreBreakdown.recency).toBe(0);
+    expect(strong.score).toBeGreaterThanOrEqual(70);
+
+    const thin = await runPassive(0.5, "Cloud Security Engineer");
+    expect(thin.qualified).toBe(false);
+    expect(thin.scoreBreakdown.recency).toBe(0);
+    expect(thin.score).toBeLessThan(70);
   });
 });

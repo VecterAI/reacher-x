@@ -413,7 +413,7 @@ Set supportsQualification=true only when that source's own persisted text suppor
 When true, supportingQuote must be an exact verbatim substring of Persisted text.
 When false, supportingQuote must be an empty string.
 
-Profile candidates describe responsibilities, not dated activity. They may support evidence=profile/either criteria, never activity-only criteria. Do not infer recency, intent, or responsibilities from a generic job title alone.
+Profile candidates describe responsibilities, not dated activity. They may support evidence=profile/either criteria, never activity-only criteria. Do not infer recency, intent, or responsibilities from a generic job title alone. For substantive role, skill, or workflow criteria on a profile without posts, treat a bare headline or job title with no concrete work history, projects, portfolios, or certifications as partial or low-confidence; reserve high-confidence matched verdicts for concrete experience details.
 
 First complete goalAssessment: separate factual audience matches from usefulness for the user's intended contact. Explicit refusal of the offered service can contradict that goal even if the author matches every audience attribute. Evaluate the whole text, including stylized Unicode and non-English text. Record the exact conflicting quote and candidate ID. Missing proof that someone wants the service is merely unknown, NOT a contradiction. Missing preferred geography or format is NOT a goal contradiction. Do not invent universal exclusions for professions, employers, or satisfied product users.
 

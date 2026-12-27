@@ -374,4 +374,589 @@ describe("targeting qualification scoring", () => {
       expect(evaluated.hardFailureCriterionIds).toContain("role");
     }
   );
+
+  test("qualifies passive recruiting profiles when required gates and exclusions pass despite unknown preferences", () => {
+    const recruitingSpec: WorkspaceTargetingSpec = {
+      ...spec,
+      summary:
+        "Russian-speaking Cloud Security Engineers outside Russia and Ukraine",
+      criteria: [
+        {
+          id: "cloud_security_engineer_role",
+          label: "Cloud Security Engineer role",
+          description: "Works as a hands-on Cloud Security Engineer.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["Cloud Security Engineer"],
+        },
+        {
+          id: "hands_on_cloud_security",
+          label: "Hands-on cloud security",
+          description:
+            "Concrete AWS/GCP/Azure cloud security engineering work.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "either",
+          weight: 5,
+          terms: ["AWS", "cloud security"],
+        },
+        {
+          id: "russian_speaking",
+          label: "Russian speaking",
+          description: "Speaks Russian.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["Russian"],
+        },
+        {
+          id: "kubernetes_iac",
+          label: "Kubernetes and IaC",
+          description: "Bonus experience with Kubernetes and Terraform.",
+          kind: "preferred",
+          category: "profile_fit",
+          evidence: "either",
+          weight: 3,
+          terms: ["Kubernetes", "Terraform"],
+        },
+        {
+          id: "fintech_background",
+          label: "Fintech background",
+          description: "Bonus experience in fintech or crypto.",
+          kind: "preferred",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 3,
+          terms: ["fintech"],
+        },
+        {
+          id: "open_to_new_role",
+          label: "Open to a new role",
+          description:
+            "Recent signal indicating openness to new opportunities.",
+          kind: "preferred",
+          category: "intent",
+          evidence: "activity",
+          weight: 3,
+          terms: ["open to work"],
+        },
+        {
+          id: "located_in_russia_or_ukraine",
+          label: "Located in Russia or Ukraine",
+          description: "Candidate is currently located in Russia or Ukraine.",
+          kind: "exclusion",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["Russia", "Ukraine"],
+        },
+      ],
+    };
+
+    const passiveStrong = calculateTargetingQualificationScore({
+      spec: recruitingSpec,
+      results: [
+        result("cloud_security_engineer_role", "matched", {
+          confidence: 0.92,
+          sourceIds: ["profile:1"],
+        }),
+        result("hands_on_cloud_security", "matched", {
+          confidence: 0.9,
+          sourceIds: ["profile:1"],
+        }),
+        result("russian_speaking", "matched", {
+          confidence: 0.95,
+          sourceIds: [],
+        }),
+        result("kubernetes_iac", "partial", {
+          confidence: 0.8,
+          sourceIds: ["profile:1"],
+        }),
+        result("fintech_background", "unknown"),
+        result("open_to_new_role", "unknown"),
+        result("located_in_russia_or_ukraine", "not_matched", {
+          confidence: 0.95,
+          sourceIds: ["profile:1"],
+        }),
+      ],
+      supportedSourceCount: 1,
+      newestEvidenceAgeDays: undefined,
+      isLikelyBot: false,
+      threshold: 70,
+    });
+
+    expect(passiveStrong.qualified).toBe(true);
+    expect(passiveStrong.hardFailureCriterionIds).toEqual([]);
+    expect(passiveStrong.breakdown.recency).toBe(0);
+    expect(passiveStrong.breakdown.total).toBeGreaterThanOrEqual(70);
+
+    // Even when every optional preference is unknown, a high-confidence match
+    // on all required criteria still qualifies without fabricating recency.
+    const allPreferredUnknown = calculateTargetingQualificationScore({
+      spec: recruitingSpec,
+      results: [
+        result("cloud_security_engineer_role", "matched", {
+          confidence: 0.88,
+          sourceIds: ["profile:1"],
+        }),
+        result("hands_on_cloud_security", "matched", {
+          confidence: 0.85,
+          sourceIds: ["profile:1"],
+        }),
+        result("russian_speaking", "matched", {
+          confidence: 0.95,
+          sourceIds: ["profile:1"],
+        }),
+        result("kubernetes_iac", "unknown"),
+        result("fintech_background", "unknown"),
+        result("open_to_new_role", "unknown"),
+        result("located_in_russia_or_ukraine", "not_matched", {
+          confidence: 0.95,
+          sourceIds: ["profile:1"],
+        }),
+      ],
+      supportedSourceCount: 1,
+      newestEvidenceAgeDays: undefined,
+      isLikelyBot: false,
+      threshold: 70,
+    });
+
+    expect(allPreferredUnknown.qualified).toBe(true);
+    expect(allPreferredUnknown.breakdown.recency).toBe(0);
+    expect(allPreferredUnknown.breakdown.total).toBeLessThan(
+      passiveStrong.breakdown.total
+    );
+
+    // A matched exclusion still hard-fails passive candidates.
+    const excluded = calculateTargetingQualificationScore({
+      spec: recruitingSpec,
+      results: [
+        result("cloud_security_engineer_role", "matched", {
+          confidence: 0.95,
+          sourceIds: ["profile:1"],
+        }),
+        result("hands_on_cloud_security", "matched", {
+          confidence: 0.95,
+          sourceIds: ["profile:1"],
+        }),
+        result("russian_speaking", "matched", {
+          confidence: 0.95,
+          sourceIds: ["profile:1"],
+        }),
+        result("kubernetes_iac", "matched", {
+          confidence: 0.9,
+          sourceIds: ["profile:1"],
+        }),
+        result("fintech_background", "matched", {
+          confidence: 0.9,
+          sourceIds: ["profile:1"],
+        }),
+        result("open_to_new_role", "unknown"),
+        result("located_in_russia_or_ukraine", "matched", {
+          confidence: 0.9,
+          sourceIds: ["profile:1"],
+        }),
+      ],
+      supportedSourceCount: 1,
+      newestEvidenceAgeDays: undefined,
+      isLikelyBot: false,
+      threshold: 70,
+    });
+    expect(excluded.qualified).toBe(false);
+    expect(excluded.hardFailureCriterionIds).toContain(
+      "located_in_russia_or_ukraine"
+    );
+  });
+
+  test("still disqualifies thin low-confidence passive profiles even when preferred traits match", () => {
+    const profileSpec: WorkspaceTargetingSpec = {
+      ...spec,
+      summary: "Senior Cloud Security Engineers",
+      criteria: [
+        {
+          id: "hands_on_role",
+          label: "Hands-on Cloud Security Engineer",
+          description: "Concrete cloud security engineering experience.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "either",
+          weight: 5,
+          terms: ["cloud security"],
+        },
+        {
+          id: "location",
+          label: "Europe based",
+          description: "Based in Europe.",
+          kind: "preferred",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 3,
+          terms: ["Germany"],
+        },
+        {
+          id: "language",
+          label: "English speaking",
+          description: "Speaks English.",
+          kind: "preferred",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 3,
+          terms: ["English"],
+        },
+      ],
+    };
+
+    const thinHeadlineOnly = calculateTargetingQualificationScore({
+      spec: profileSpec,
+      results: [
+        result("hands_on_role", "matched", {
+          confidence: 0.5,
+          sourceIds: ["profile:thin"],
+        }),
+        result("location", "matched", {
+          confidence: 0.95,
+          sourceIds: ["profile:thin"],
+        }),
+        result("language", "matched", {
+          confidence: 0.95,
+          sourceIds: ["profile:thin"],
+        }),
+      ],
+      supportedSourceCount: 1,
+      newestEvidenceAgeDays: undefined,
+      isLikelyBot: false,
+      threshold: 70,
+    });
+
+    expect(thinHeadlineOnly.qualified).toBe(false);
+    expect(thinHeadlineOnly.breakdown.total).toBeLessThan(70);
+  });
+
+  test("keeps recency and multi-source evidence strictly monotonic in profile-eligible workspaces", () => {
+    const buyerSpec: WorkspaceTargetingSpec = {
+      ...spec,
+      summary: "Course creators who record software tutorials",
+      criteria: [
+        {
+          id: "practical_use",
+          label: "Creates software tutorials",
+          description: "Creates technical walkthroughs or courses.",
+          kind: "required",
+          category: "intent",
+          evidence: "either",
+          weight: 5,
+          terms: ["tutorials"],
+        },
+        {
+          id: "frustrated",
+          label: "Frustrated with current tool",
+          description: "Expressed frustration with current recording tools.",
+          kind: "preferred",
+          category: "intent",
+          evidence: "activity",
+          weight: 3,
+          terms: ["frustrated"],
+        },
+        {
+          id: "decision_maker",
+          label: "Solo creator or founder",
+          description: "Can choose their own tools.",
+          kind: "preferred",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 3,
+          terms: ["founder"],
+        },
+      ],
+    };
+
+    const sameVerdicts = [
+      result("practical_use", "matched", {
+        confidence: 0.9,
+        sourceIds: ["source-1"],
+      }),
+      result("frustrated", "unknown"),
+      result("decision_maker", "matched", {
+        confidence: 0.9,
+        sourceIds: ["source-1"],
+      }),
+    ];
+
+    const passive = calculateTargetingQualificationScore({
+      spec: buyerSpec,
+      results: sameVerdicts,
+      supportedSourceCount: 1,
+      newestEvidenceAgeDays: undefined,
+      isLikelyBot: false,
+      threshold: 70,
+    });
+    const stalePost = calculateTargetingQualificationScore({
+      spec: buyerSpec,
+      results: sameVerdicts,
+      supportedSourceCount: 1,
+      newestEvidenceAgeDays: 730,
+      isLikelyBot: false,
+      threshold: 70,
+    });
+    const recentPost = calculateTargetingQualificationScore({
+      spec: buyerSpec,
+      results: sameVerdicts,
+      supportedSourceCount: 2,
+      newestEvidenceAgeDays: 3,
+      isLikelyBot: false,
+      threshold: 70,
+    });
+
+    expect(passive.qualified).toBe(true);
+    expect(passive.breakdown.recency).toBe(0);
+    expect(stalePost.breakdown.total).toBeGreaterThanOrEqual(
+      passive.breakdown.total
+    );
+    expect(recentPost.breakdown.total).toBeGreaterThan(
+      stalePost.breakdown.total
+    );
+    expect(recentPost.breakdown.recency).toBe(10);
+  });
+
+  test("preserves full recency and multi-source weighting for activity and timing workspaces", () => {
+    const timingSpec: WorkspaceTargetingSpec = {
+      ...spec,
+      summary: "Teams actively hiring security engineers right now",
+      criteria: [
+        {
+          id: "security_team",
+          label: "Security hiring manager",
+          description: "Leads a cloud security engineering team.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "either",
+          weight: 5,
+          terms: ["security"],
+        },
+        {
+          id: "hiring_now",
+          label: "Actively hiring now",
+          description: "Posted recently about an open security role.",
+          kind: "preferred",
+          category: "timing",
+          evidence: "activity",
+          weight: 4,
+          terms: ["hiring"],
+        },
+      ],
+    };
+
+    const stale = calculateTargetingQualificationScore({
+      spec: timingSpec,
+      results: [
+        result("security_team", "matched", {
+          confidence: 0.9,
+          sourceIds: ["post-old"],
+        }),
+        result("hiring_now", "unknown"),
+      ],
+      supportedSourceCount: 1,
+      newestEvidenceAgeDays: 730,
+      isLikelyBot: false,
+      threshold: 70,
+    });
+    const freshMultiSource = calculateTargetingQualificationScore({
+      spec: timingSpec,
+      results: [
+        result("security_team", "matched", {
+          confidence: 0.9,
+          sourceIds: ["post-1"],
+        }),
+        result("hiring_now", "matched", {
+          confidence: 0.9,
+          sourceIds: ["post-2"],
+        }),
+      ],
+      supportedSourceCount: 3,
+      newestEvidenceAgeDays: 2,
+      isLikelyBot: false,
+      threshold: 70,
+    });
+
+    expect(stale.breakdown.recency).toBeLessThanOrEqual(2);
+    expect(freshMultiSource.breakdown.recency).toBe(15);
+    expect(freshMultiSource.breakdown.signalQuality).toBeGreaterThan(
+      stale.breakdown.signalQuality
+    );
+    expect(freshMultiSource.breakdown.total).toBeGreaterThan(
+      stale.breakdown.total
+    );
+  });
+
+  test("citing a verified source on a not_matched profile preference does not change the score", () => {
+    const mixedSpec: WorkspaceTargetingSpec = {
+      ...spec,
+      summary: "Founders who can use our tool",
+      criteria: [
+        {
+          id: "core_use",
+          label: "Practical use",
+          description: "Has a practical workflow for the tool.",
+          kind: "required",
+          category: "intent",
+          evidence: "either",
+          weight: 5,
+          terms: ["workflow"],
+        },
+        {
+          id: "pref_a",
+          label: "Preference A",
+          description: "Optional profile trait A.",
+          kind: "preferred",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["A"],
+        },
+        {
+          id: "pref_b",
+          label: "Preference B",
+          description: "Optional profile trait B.",
+          kind: "preferred",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["B"],
+        },
+        {
+          id: "pref_c",
+          label: "Preference C",
+          description: "Optional profile trait C.",
+          kind: "preferred",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["C"],
+        },
+      ],
+    };
+
+    const withoutCitation = calculateTargetingQualificationScore({
+      spec: mixedSpec,
+      results: [
+        result("core_use", "matched", {
+          confidence: 0.85,
+          sourceIds: ["source-1"],
+        }),
+        result("pref_a", "not_matched", { confidence: 0.9, sourceIds: [] }),
+        result("pref_b", "not_matched", { confidence: 0.9, sourceIds: [] }),
+        result("pref_c", "not_matched", { confidence: 0.9, sourceIds: [] }),
+      ],
+      supportedSourceCount: 1,
+      newestEvidenceAgeDays: undefined,
+      isLikelyBot: false,
+      threshold: 70,
+    });
+    const withCitation = calculateTargetingQualificationScore({
+      spec: mixedSpec,
+      results: [
+        result("core_use", "matched", {
+          confidence: 0.85,
+          sourceIds: ["source-1"],
+        }),
+        result("pref_a", "not_matched", {
+          confidence: 0.9,
+          sourceIds: ["source-1"],
+        }),
+        result("pref_b", "not_matched", { confidence: 0.9, sourceIds: [] }),
+        result("pref_c", "not_matched", { confidence: 0.9, sourceIds: [] }),
+      ],
+      supportedSourceCount: 1,
+      newestEvidenceAgeDays: undefined,
+      isLikelyBot: false,
+      threshold: 70,
+    });
+
+    expect(withCitation).toEqual(withoutCitation);
+  });
+
+  test("gaining weak partial support on an optional preference never reduces a strong required foundation", () => {
+    const prefSpec: WorkspaceTargetingSpec = {
+      ...spec,
+      summary: "Cloud Security Engineers",
+      criteria: [
+        {
+          id: "role",
+          label: "Cloud Security Engineer",
+          description: "Works as a Cloud Security Engineer.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["Cloud Security Engineer"],
+        },
+        {
+          id: "skill",
+          label: "Bonus skill",
+          description: "Optional bonus skill.",
+          kind: "preferred",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["Terraform"],
+        },
+        {
+          id: "signal",
+          label: "Open to new role",
+          description: "Optional recent activity signal.",
+          kind: "preferred",
+          category: "intent",
+          evidence: "activity",
+          weight: 5,
+          terms: ["open to work"],
+        },
+      ],
+    };
+
+    const unknownSkill = calculateTargetingQualificationScore({
+      spec: prefSpec,
+      results: [
+        result("role", "matched", {
+          confidence: 0.9,
+          sourceIds: ["profile:1"],
+        }),
+        result("skill", "unknown"),
+        result("signal", "unknown"),
+      ],
+      supportedSourceCount: 1,
+      newestEvidenceAgeDays: undefined,
+      isLikelyBot: false,
+      threshold: 70,
+    });
+    const weakPartialSkill = calculateTargetingQualificationScore({
+      spec: prefSpec,
+      results: [
+        result("role", "matched", {
+          confidence: 0.9,
+          sourceIds: ["profile:1"],
+        }),
+        result("skill", "partial", {
+          confidence: 0.3,
+          sourceIds: ["profile:1"],
+        }),
+        result("signal", "unknown"),
+      ],
+      supportedSourceCount: 1,
+      newestEvidenceAgeDays: undefined,
+      isLikelyBot: false,
+      threshold: 70,
+    });
+
+    expect(unknownSkill.qualified).toBe(true);
+    expect(weakPartialSkill.qualified).toBe(true);
+    expect(weakPartialSkill.breakdown.signalQuality).toBeGreaterThanOrEqual(
+      unknownSkill.breakdown.signalQuality
+    );
+    expect(weakPartialSkill.breakdown.total).toBeGreaterThanOrEqual(
+      unknownSkill.breakdown.total
+    );
+  });
 });
