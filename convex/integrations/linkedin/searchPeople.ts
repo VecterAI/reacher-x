@@ -485,6 +485,11 @@ export const searchBatch = action({
       runIdPromise: Promise<RunId>;
     }> = [];
 
+    const useRawLocationForAttempts =
+      Boolean(geoUrn) ||
+      isTregLinkedInProvider() ||
+      Boolean(args.requireLocation);
+
     for (let index = 0; index < queriesToExecute.length; index += 1) {
       const query = queriesToExecute[index];
       const attempts = buildLinkedInPeopleSearchAttempts({
@@ -492,7 +497,7 @@ export const searchBatch = action({
           ? ["title", "keyword"]
           : ["keyword"],
         geoUrn,
-        location: args.location,
+        location: useRawLocationForAttempts ? args.location : undefined,
         profileLanguage: args.profileLanguage,
         requireLocation: args.requireLocation,
         requireProfileLanguage: args.requireProfileLanguage,

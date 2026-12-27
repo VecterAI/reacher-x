@@ -574,6 +574,71 @@ describe("workspace targeting specification", () => {
     expect(
       getRequiredDiscoverySearchFilterFlags(companyHqSpec).twitterLocation
     ).toBe(false);
+
+    // Market/nationality references must not turn a preferred language into a required gate.
+    const chineseMarketSpec: WorkspaceTargetingSpec = {
+      ...exampleSpec(),
+      criteria: [
+        {
+          id: "china_market_experience",
+          label: "Chinese market experience",
+          description: "Has experience scaling products in the Chinese market.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["Chinese market"],
+        },
+        {
+          id: "mandarin_preferred",
+          label: "Mandarin preferred",
+          description: "Bonus if they speak Mandarin.",
+          kind: "preferred",
+          category: "profile_fit",
+          evidence: "either",
+          weight: 3,
+          terms: ["Mandarin"],
+        },
+      ],
+      searchFilters: {
+        twitter: { language: "zh" },
+        linkedinPeople: { profileLanguage: "zh" },
+        linkedinPosts: {},
+      },
+    };
+    expect(getRequiredDiscoverySearchFilterFlags(chineseMarketSpec)).toEqual({
+      twitterLanguage: false,
+      twitterLocation: false,
+      linkedinPeopleLocation: false,
+      linkedinPeopleProfileLanguage: false,
+      linkedinPeopleExcludeLocations: false,
+    });
+    expect(shouldUseLinkedInPostsDiscovery(chineseMarketSpec)).toBe(true);
+
+    // Explicit usage phrasing like "Posts in French." still marks French as required.
+    const frenchPostsSpec: WorkspaceTargetingSpec = {
+      ...exampleSpec(),
+      criteria: [
+        {
+          id: "french_posts",
+          label: "Posts in French",
+          description: "Regularly posts in French.",
+          kind: "required",
+          category: "intent",
+          evidence: "activity",
+          weight: 5,
+          terms: ["French"],
+        },
+      ],
+      searchFilters: {
+        twitter: { language: "fr" },
+        linkedinPeople: { profileLanguage: "fr" },
+        linkedinPosts: {},
+      },
+    };
+    expect(
+      getRequiredDiscoverySearchFilterFlags(frenchPostsSpec).twitterLanguage
+    ).toBe(true);
   });
 
   test("backfills a single required languageCode hint when searchFilters omit language", () => {

@@ -184,17 +184,62 @@ function omitManagedTwitterFilters(query: string): string {
   );
 }
 
+function buildTwitterFilterOperators(
+  query: string,
+  filters: TwitterProviderSearchFilters | undefined
+): string[] {
+  if (!filters) return [];
+  const operators: string[] = [];
+  const language = filters.language?.trim().toLowerCase();
+  if (
+    language &&
+    /^[a-z]{2,3}(?:-[a-z0-9]{2,8})?$/i.test(language) &&
+    !/(^|\s)lang:/i.test(query)
+  ) {
+    operators.push(`lang:${language}`);
+  }
+
+  const location = filters.location
+    ? escapeTwitterOperatorValue(filters.location)
+    : "";
+  if (location && !/(^|\s)near:/i.test(query)) {
+    operators.push(`near:"${location}"`);
+  }
+
+  return operators;
+}
+
+function appendTwitterOperatorsWithLimit(
+  baseQuery: string,
+  operators: readonly string[],
+  maxLength: number
+): string | null {
+  if (operators.length === 0) return baseQuery;
+  const suffix = ` ${operators.join(" ")}`;
+  const effectiveMax = Math.max(suffix.length + 1, maxLength);
+  if (baseQuery.length + suffix.length <= effectiveMax) {
+    return `${baseQuery}${suffix}`;
+  }
+  const availableQueryLength = effectiveMax - suffix.length;
+  const safeQuery = getTwitterSyntaxSafePrefix(baseQuery, availableQueryLength);
+  return safeQuery ? `${safeQuery}${suffix}` : null;
+}
+
 /**
  * Compiles SocialAPI-supported filters into discovery queries. Strict
  * discovery applies all configured filters; balanced and broad discovery strip
  * any embedded managed operators first, then re-apply only filters backed by
  * required criteria so preferences can relax without dropping hard gates.
+ *
+ * When required filters cannot fit within `maxLength`, returns `""` so callers
+ * reject the oversized query instead of running it unfiltered.
  */
 export function applyTwitterProviderSearchFilters(args: {
   query: string;
   stage: "strict" | "balanced" | "broad";
   filters?: TwitterProviderSearchFilters;
   requiredFilters?: TwitterProviderSearchFilters;
+  searchMode?: TwitterProspectingSearchMode;
   maxLength?: number;
 }): string {
   const normalized = normalizeQuery(
@@ -207,33 +252,45 @@ export function applyTwitterProviderSearchFilters(args: {
   if (!query) return query;
 
   const activeFilters = isStrict ? args.filters : args.requiredFilters;
-  if (!activeFilters) return query;
-
-  const operators: string[] = [];
-  const language = activeFilters.language?.trim().toLowerCase();
-  if (
-    language &&
-    /^[a-z]{2,3}(?:-[a-z0-9]{2,8})?$/i.test(language) &&
-    !/(^|\s)lang:/i.test(query)
-  ) {
-    operators.push(`lang:${language}`);
-  }
-
-  const location = activeFilters.location
-    ? escapeTwitterOperatorValue(activeFilters.location)
-    : "";
-  if (location && !/(^|\s)near:/i.test(query)) {
-    operators.push(`near:"${location}"`);
-  }
-
+  const operators = buildTwitterFilterOperators(query, activeFilters);
+  const requiredOperators = buildTwitterFilterOperators(
+    query,
+    args.requiredFilters
+  );
   if (operators.length === 0) return query;
-  const suffix = ` ${operators.join(" ")}`;
-  const maxLength = Math.max(suffix.length + 1, args.maxLength ?? 220);
-  if (query.length + suffix.length <= maxLength) return `${query}${suffix}`;
 
-  const availableQueryLength = maxLength - suffix.length;
-  const safeQuery = getTwitterSyntaxSafePrefix(query, availableQueryLength);
-  return safeQuery ? `${safeQuery}${suffix}` : query;
+  const shouldPreserveExactPhrase =
+    args.searchMode === "exact" &&
+    !hasSearchOperatorSyntax(query) &&
+    !(query.startsWith('"') && query.endsWith('"'));
+  const baseQuery = shouldPreserveExactPhrase
+    ? `"${stripTwitterExactPhraseQuotes(query)}"`
+    : query;
+  const maxLength = args.maxLength ?? 220;
+
+  const compiled = appendTwitterOperatorsWithLimit(
+    baseQuery,
+    operators,
+    maxLength
+  );
+  if (compiled) return compiled;
+
+  // If soft + required filters did not fit together in strict mode, try keeping
+  // only the required filters before rejecting the query.
+  if (
+    isStrict &&
+    requiredOperators.length > 0 &&
+    requiredOperators.length < operators.length
+  ) {
+    const requiredOnly = appendTwitterOperatorsWithLimit(
+      baseQuery,
+      requiredOperators,
+      maxLength
+    );
+    if (requiredOnly) return requiredOnly;
+  }
+
+  return requiredOperators.length > 0 ? "" : query;
 }
 
 function normalizeTwitterPostId(value: string | undefined) {

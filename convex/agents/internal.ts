@@ -326,13 +326,17 @@ function buildKeywordFallbackSocialQueries(args: {
     })),
     "linkedin"
   ).slice(0, MAX_SOCIAL_QUERY_ITEMS_PER_GROUP);
-  const peopleQueries =
-    matchedPeopleQueries.length > 0
-      ? matchedPeopleQueries
+  const peopleQueries = !args.includeLinkedInPosts
+    ? dedupeQueryItems(
+        [...roleFallbackQueries, ...matchedPeopleQueries],
+        "linkedin"
+      ).slice(0, MAX_SOCIAL_QUERY_ITEMS_PER_GROUP)
+    : matchedPeopleQueries;
+  const resolvedPeopleQueries =
+    peopleQueries.length > 0
+      ? peopleQueries
       : !args.includeLinkedInPosts
-        ? roleFallbackQueries.length > 0
-          ? roleFallbackQueries
-          : linkedinQueries
+        ? linkedinQueries
         : [];
 
   return {
@@ -346,7 +350,7 @@ function buildKeywordFallbackSocialQueries(args: {
       ? copyQueryItems(linkedinQueries)
       : [],
     linkedinPeopleQueries: args.includeLinkedInPeople
-      ? copyQueryItems(peopleQueries)
+      ? copyQueryItems(resolvedPeopleQueries)
       : [],
     reasoning:
       "AI query conversion was unavailable, so discovery is using keyword-based fallback queries.",
@@ -390,6 +394,7 @@ function buildSocialQueryActionResult(args: {
       stage: item.stage,
       filters: args.targetingSpec?.searchFilters?.twitter,
       requiredFilters: requiredTwitterFilters,
+      searchMode: item.searchMode,
       maxLength: MAX_TWITTER_QUERY_CHARS,
     }),
   }));
@@ -1016,15 +1021,35 @@ If a platform is not requested, return an empty array for that group.`;
               .map((item) => item.query),
             entities
           ));
-      if (!hasEntityCoverage(generation.object)) {
-        // One bounded repair: named alternatives should not disappear from the plan.
+      const hasPeopleCoverage = (value: SocialQueriesObject) =>
+        !includeLinkedInPeople ||
+        includeLinkedInPosts ||
+        dedupeQueryItems(value.linkedinPeopleQueries, "linkedin").length > 0;
+      const missingEntityCoverage = !hasEntityCoverage(generation.object);
+      const missingPeopleCoverage = !hasPeopleCoverage(generation.object);
+      if (missingEntityCoverage || missingPeopleCoverage) {
+        const repairInstructions: string[] = [];
+        if (missingEntityCoverage) {
+          repairInstructions.push(
+            `Include in EACH requested post-search group at least one short standalone query for a relevant named alternative product/tool from this supplied list: ${JSON.stringify(entities)}. Do not combine it with invented buying intent or a job title.`
+          );
+        }
+        if (missingPeopleCoverage) {
+          repairInstructions.push(
+            "LinkedIn post discovery is disabled for this workspace, so linkedinPeopleQueries must include at least one short role, title, or specialty query."
+          );
+        }
+        // One bounded repair: keep named context and active surfaces covered.
         generation = await generate(
-          `\n\nCoverage repair: the previous plan omitted named context on at least one requested platform. Include in EACH requested post-search group at least one short standalone query for a relevant named alternative product/tool from this supplied list: ${JSON.stringify(entities)}. Do not combine it with invented buying intent or a job title. Return the complete grouped plan.`
+          `\n\nCoverage repair: ${repairInstructions.join(" ")} Return the complete grouped plan.`
         );
       }
-      if (!hasEntityCoverage(generation.object)) {
+      if (
+        !hasEntityCoverage(generation.object) ||
+        !hasPeopleCoverage(generation.object)
+      ) {
         throw new Error(
-          "Query plan omitted named retrieval context after repair"
+          "Query plan omitted required discovery coverage after repair"
         );
       }
       const { object, model, usage } = generation;

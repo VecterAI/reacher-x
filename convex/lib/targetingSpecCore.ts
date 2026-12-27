@@ -100,7 +100,7 @@ function getCriterionSearchFields(criterion: TargetingCriterion): string[] {
 }
 
 const LANGUAGE_CONTEXT_PATTERN =
-  /\b(language|languages|lang|speak\w*|fluent|native|bilingual|multilingual|profileLanguage)\b/i;
+  /\b(language|languages|lang|speak\w*|spoken|fluent|fluency|native|bilingual|multilingual|proficien\w*|communicat\w*|profileLanguage)\b/i;
 
 const NON_CANDIDATE_LOCATION_PATTERN =
   /\b(headquarter\w*|hq|clients?\s+in|customers?\s+in|selling\s+(?:to|into|in)|market\s+in|(?:company|employer|startup|organization|org|business)\s+(?:is\s+)?(?:based|located|headquartered|in))\b/i;
@@ -154,6 +154,20 @@ function getLanguageCandidateNames(languageCode: string): string[] {
   return Array.from(names).filter((name) => name.length >= 3);
 }
 
+function hasLanguageUsagePhrase(field: string, languageName: string): boolean {
+  const normalizedField = normalizeText(field);
+  const normalizedName = normalizeText(languageName);
+  if (!normalizedField || !normalizedName) return false;
+  if (normalizedField.toLowerCase() === normalizedName.toLowerCase()) {
+    return true;
+  }
+  const usagePattern = new RegExp(
+    `(^|[^\\p{L}\\p{N}])(?:(?:writes?|writing|posts?|posting|written|communicates?|operating)\\s+)?in\\s+${escapeRegExp(normalizedName)}(?=$|[.,;!?)\\]]|\\s+(?:and|or|only)\\b)`,
+    "iu"
+  );
+  return usagePattern.test(normalizedField);
+}
+
 function isLanguageBackedByRequiredCriterion(
   languageCode: string | undefined,
   criteria: readonly TargetingCriterion[]
@@ -170,11 +184,14 @@ function isLanguageBackedByRequiredCriterion(
   return criteria.some((criterion) => {
     if (criterion.kind !== "required") return false;
     const fields = getCriterionSearchFields(criterion);
-    const hasLanguageContext = [
+    const contextFields = [
       criterion.id.replace(/_/g, " "),
       criterion.label,
       criterion.description,
-    ].some((field) => LANGUAGE_CONTEXT_PATTERN.test(field));
+    ];
+    const hasLanguageContext = contextFields.some((field) =>
+      LANGUAGE_CONTEXT_PATTERN.test(field)
+    );
     const exactTermMatch =
       hasLanguageContext &&
       criterion.terms.some((term) => {
@@ -185,9 +202,12 @@ function isLanguageBackedByRequiredCriterion(
 
     if (fields.some((field) => codeOperatorPattern.test(field))) return true;
 
-    return candidateNames.some((name) =>
-      fields.some((field) => matchesWholeToken(field, name))
-    );
+    return candidateNames.some((name) => {
+      if (hasLanguageContext) {
+        return fields.some((field) => matchesWholeToken(field, name));
+      }
+      return contextFields.some((field) => hasLanguageUsagePhrase(field, name));
+    });
   });
 }
 
