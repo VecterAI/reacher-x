@@ -97,7 +97,12 @@ import {
   type QueryMetadataRecord,
 } from "../lib/queryPrioritizationCore";
 import { resolveQualificationChecksPerCycle } from "../lib/qualificationCycleBudget";
-import { getAllowedDiscoveryStages } from "../lib/targetingSpecCore";
+import {
+  getAllowedDiscoveryStages,
+  getRequiredDiscoverySearchFilterFlags,
+  resolveDiscoverySearchFiltersForStage,
+  type DiscoveryStage,
+} from "../lib/targetingSpecCore";
 
 type LinkedInQueueItem = {
   id: Id<"keywords">;
@@ -1569,22 +1574,23 @@ export const searchLinkedInInternal = internalAction({
       throw new Error("Workspace not found");
     }
 
-    const filters =
-      args.applyProviderFilters === false
-        ? undefined
-        : workspace.targetingSpec?.searchFilters;
-    // Explicit location exclusions are hard constraints and stay active even
-    // when soft provider filters are relaxed.
-    const requiredExcludeLocations =
-      workspace.targetingSpec?.searchFilters?.linkedinPeople.excludeLocations;
+    const filterStage: DiscoveryStage =
+      args.applyProviderFilters === false ? "balanced" : "strict";
+    const filters = resolveDiscoverySearchFiltersForStage(
+      workspace.targetingSpec,
+      filterStage
+    );
+    const requiredFilters = getRequiredDiscoverySearchFilterFlags(
+      workspace.targetingSpec
+    );
 
     const [postSettlement, peopleSettlement] = await Promise.allSettled([
       args.postQueries.length > 0
         ? ctx.runAction(api.integrations.linkedin.searchPosts.searchBatch, {
             queries: args.postQueries,
             sortBy: "relevance",
-            authorJobTitle: filters?.linkedinPosts.authorJobTitle,
-            datePosted: filters?.linkedinPosts.datePosted,
+            authorJobTitle: filters.linkedinPosts.authorJobTitle,
+            datePosted: filters.linkedinPosts.datePosted,
             maxQueriesPerBatch: 10,
           })
         : Promise.resolve(null),
@@ -1592,9 +1598,12 @@ export const searchLinkedInInternal = internalAction({
         ? ctx.runAction(api.integrations.linkedin.searchPeople.searchBatch, {
             queries: args.peopleQueries,
             count: LINKEDIN_PEOPLE_DEFAULT_COUNT,
-            location: filters?.linkedinPeople.location,
-            excludeLocations: requiredExcludeLocations,
-            profileLanguage: filters?.linkedinPeople.profileLanguage,
+            location: filters.linkedinPeople.location,
+            excludeLocations: filters.linkedinPeople.excludeLocations,
+            profileLanguage: filters.linkedinPeople.profileLanguage,
+            requireLocation: requiredFilters.linkedinPeopleLocation,
+            requireProfileLanguage:
+              requiredFilters.linkedinPeopleProfileLanguage,
             maxQueriesPerBatch: 10,
           })
         : Promise.resolve(null),

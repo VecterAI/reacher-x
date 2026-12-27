@@ -120,6 +120,29 @@ describe("Twitter prospecting provider queries", () => {
     }
   );
 
+  test.each(["balanced", "broad"] as const)(
+    "%s preserves required filters while dropping preferred and embedded operators",
+    (stage) => {
+      expect(
+        applyTwitterProviderSearchFilters({
+          query: '("devops" OR "sre") near:"Berlin" within:10km',
+          stage,
+          filters: { language: "ru", location: "Berlin" },
+          requiredFilters: { language: "ru" },
+        })
+      ).toBe('("devops" OR "sre") lang:ru');
+
+      expect(
+        applyTwitterProviderSearchFilters({
+          query: "cloud security",
+          stage,
+          filters: { language: "ru", location: "London" },
+          requiredFilters: { language: "ru", location: "London" },
+        })
+      ).toBe('cloud security lang:ru near:"London"');
+    }
+  );
+
   test("never cuts a quoted phrase or Boolean group to append filters", () => {
     const query =
       '("first complete phrase" OR "second complete phrase") ("third complete phrase" OR "fourth complete phrase")';

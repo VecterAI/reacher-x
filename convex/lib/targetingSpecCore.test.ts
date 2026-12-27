@@ -2,9 +2,12 @@ import { describe, expect, test } from "vitest";
 import {
   buildLegacyWorkspaceTargetingSpec,
   getAllowedDiscoveryStages,
+  getRequiredDiscoverySearchFilterFlags,
   getStricterDiscoveryStage,
   normalizeWorkspaceTargetingSpec,
+  resolveDiscoverySearchFiltersForStage,
   shouldUseLinkedInPeopleDiscovery,
+  shouldUseLinkedInPostsDiscovery,
   type WorkspaceTargetingSpec,
 } from "./targetingSpecCore";
 
@@ -257,5 +260,427 @@ describe("workspace targeting specification", () => {
       linkedinPeople: {},
       linkedinPosts: {},
     });
+  });
+
+  test("preserves required and exclusion filters across balanced and broad stages while relaxing preferred filters", () => {
+    const recruitingSpec: WorkspaceTargetingSpec = {
+      ...exampleSpec(),
+      criteria: [
+        {
+          id: "senior_devops",
+          label: "Senior DevOps Engineer",
+          description: "Experienced Senior DevOps Engineer.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["Senior DevOps Engineer", "DevOps"],
+        },
+        {
+          id: "russian_speaking",
+          label: "Speaks Russian",
+          description: "The candidate must be Russian-speaking.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "either",
+          weight: 5,
+          terms: ["Russian"],
+        },
+        {
+          id: "berlin_preferred",
+          label: "Ideally in Berlin",
+          description: "Bonus if located in Berlin.",
+          kind: "preferred",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 3,
+          terms: ["Berlin"],
+        },
+        {
+          id: "excluded_countries",
+          label: "Located in Russia or Belarus",
+          description: "The candidate is located in Russia or Belarus.",
+          kind: "exclusion",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["Russia", "Belarus"],
+        },
+      ],
+      searchFilters: {
+        twitter: { language: "ru", location: "Berlin" },
+        linkedinPeople: {
+          location: "Berlin",
+          excludeLocations: ["Russia", "Belarus"],
+          profileLanguage: "ru",
+        },
+        linkedinPosts: {
+          authorJobTitle: "Senior DevOps Engineer",
+          datePosted: "past-month",
+        },
+      },
+    };
+
+    expect(getRequiredDiscoverySearchFilterFlags(recruitingSpec)).toEqual({
+      twitterLanguage: true,
+      twitterLocation: false,
+      linkedinPeopleLocation: false,
+      linkedinPeopleProfileLanguage: true,
+      linkedinPeopleExcludeLocations: true,
+    });
+
+    expect(
+      resolveDiscoverySearchFiltersForStage(recruitingSpec, "strict")
+    ).toEqual({
+      twitter: { language: "ru", location: "Berlin" },
+      linkedinPeople: {
+        location: "Berlin",
+        excludeLocations: ["Russia", "Belarus"],
+        profileLanguage: "ru",
+      },
+      linkedinPosts: {
+        authorJobTitle: "Senior DevOps Engineer",
+        datePosted: "past-month",
+      },
+    });
+
+    for (const stage of ["balanced", "broad"] as const) {
+      expect(
+        resolveDiscoverySearchFiltersForStage(recruitingSpec, stage)
+      ).toEqual({
+        twitter: { language: "ru", location: undefined },
+        linkedinPeople: {
+          location: undefined,
+          excludeLocations: ["Russia", "Belarus"],
+          profileLanguage: "ru",
+        },
+        linkedinPosts: {
+          authorJobTitle: undefined,
+          datePosted: undefined,
+        },
+      });
+    }
+  });
+
+  test("matches required location aliases and language exonyms without pronoun false positives", () => {
+    const usLocationSpec: WorkspaceTargetingSpec = {
+      ...exampleSpec(),
+      criteria: [
+        {
+          id: "us_based",
+          label: "U.S.-based founders",
+          description: "Must be based in the US.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["US"],
+        },
+        {
+          id: "mandarin_speaking",
+          label: "Mandarin speaker",
+          description: "Must speak Mandarin.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "either",
+          weight: 5,
+          terms: ["Mandarin"],
+        },
+      ],
+      searchFilters: {
+        twitter: { language: "zh", location: "United States" },
+        linkedinPeople: { location: "United States", profileLanguage: "zh" },
+        linkedinPosts: {},
+      },
+    };
+
+    expect(
+      resolveDiscoverySearchFiltersForStage(usLocationSpec, "balanced")
+    ).toEqual({
+      twitter: { language: "zh", location: "United States" },
+      linkedinPeople: { location: "United States", profileLanguage: "zh" },
+      linkedinPosts: { authorJobTitle: undefined, datePosted: undefined },
+    });
+
+    const pronounSpec: WorkspaceTargetingSpec = {
+      ...exampleSpec(),
+      criteria: [
+        {
+          id: "partner_fit",
+          label: "Works with us",
+          description: "Founder who can work with us directly.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["founder"],
+        },
+      ],
+      searchFilters: {
+        twitter: { location: "United States" },
+        linkedinPeople: { location: "United States" },
+        linkedinPosts: {},
+      },
+    };
+
+    expect(
+      getRequiredDiscoverySearchFilterFlags(pronounSpec).linkedinPeopleLocation
+    ).toBe(false);
+
+    const compoundLocationSpec: WorkspaceTargetingSpec = {
+      ...exampleSpec(),
+      criteria: [
+        {
+          id: "uk_required",
+          label: "Based in the UK",
+          description: "Must be in United Kingdom.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["United Kingdom"],
+        },
+        {
+          id: "london_preferred",
+          label: "Ideally in London",
+          description: "Preferably based in London.",
+          kind: "preferred",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 3,
+          terms: ["London"],
+        },
+      ],
+      searchFilters: {
+        twitter: {},
+        linkedinPeople: { location: "London, United Kingdom" },
+        linkedinPosts: {},
+      },
+    };
+    expect(
+      getRequiredDiscoverySearchFilterFlags(compoundLocationSpec)
+        .linkedinPeopleLocation
+    ).toBe(false);
+
+    // Role acronyms like "IT" must not turn a preferred Italian language filter into a required gate.
+    const itAcronymSpec: WorkspaceTargetingSpec = {
+      ...exampleSpec(),
+      criteria: [
+        {
+          id: "it_manager",
+          label: "IT Manager",
+          description: "Works in IT leadership.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["IT", "IT Manager"],
+        },
+        {
+          id: "italian_preferred",
+          label: "Speaks Italian",
+          description: "Preferably speaks Italian.",
+          kind: "preferred",
+          category: "profile_fit",
+          evidence: "either",
+          weight: 2,
+          terms: ["Italian", "it"],
+        },
+      ],
+      searchFilters: {
+        twitter: { language: "it" },
+        linkedinPeople: { profileLanguage: "it" },
+        linkedinPosts: {},
+      },
+    };
+    expect(getRequiredDiscoverySearchFilterFlags(itAcronymSpec)).toEqual({
+      twitterLanguage: false,
+      twitterLocation: false,
+      linkedinPeopleLocation: false,
+      linkedinPeopleProfileLanguage: false,
+      linkedinPeopleExcludeLocations: false,
+    });
+    expect(shouldUseLinkedInPostsDiscovery(itAcronymSpec)).toBe(true);
+
+    // Mixed sourceQuote text on a required role criterion must not promote a preferred language or location.
+    const mixedSourceQuoteSpec: WorkspaceTargetingSpec = {
+      ...exampleSpec(),
+      criteria: [
+        {
+          id: "devops_role",
+          label: "DevOps Engineer",
+          description: "Experienced DevOps Engineer.",
+          sourceQuote:
+            "Must be a DevOps engineer; Russian and London are preferred.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["DevOps Engineer"],
+        },
+      ],
+      searchFilters: {
+        twitter: { language: "ru", location: "London" },
+        linkedinPeople: { location: "London", profileLanguage: "ru" },
+        linkedinPosts: {},
+      },
+    };
+    expect(getRequiredDiscoverySearchFilterFlags(mixedSourceQuoteSpec)).toEqual(
+      {
+        twitterLanguage: false,
+        twitterLocation: false,
+        linkedinPeopleLocation: false,
+        linkedinPeopleProfileLanguage: false,
+        linkedinPeopleExcludeLocations: false,
+      }
+    );
+
+    // Company HQ location is not a candidate-residency requirement.
+    const companyHqSpec: WorkspaceTargetingSpec = {
+      ...exampleSpec(),
+      criteria: [
+        {
+          id: "us_company_hq",
+          label: "Works for a US-headquartered company",
+          description:
+            "Works for a company headquartered in the United States.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["United States"],
+        },
+        {
+          id: "us_candidate_preferred",
+          label: "Ideally in the United States",
+          description: "Preferably located in the United States.",
+          kind: "preferred",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 3,
+          terms: ["United States"],
+        },
+      ],
+      searchFilters: {
+        twitter: { location: "United States" },
+        linkedinPeople: { location: "United States" },
+        linkedinPosts: {},
+      },
+    };
+    expect(
+      getRequiredDiscoverySearchFilterFlags(companyHqSpec)
+        .linkedinPeopleLocation
+    ).toBe(false);
+    expect(
+      getRequiredDiscoverySearchFilterFlags(companyHqSpec).twitterLocation
+    ).toBe(false);
+  });
+
+  test("backfills a single required languageCode hint when searchFilters omit language", () => {
+    const spec: WorkspaceTargetingSpec = {
+      ...exampleSpec(),
+      criteria: [
+        {
+          id: "russian_speaking",
+          label: "Speaks Russian",
+          description: "Must speak Russian.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "either",
+          weight: 5,
+          terms: ["Russian"],
+        },
+      ],
+      searchHints: {
+        ...exampleSpec().searchHints,
+        locations: [],
+        roleTitles: [],
+        languageCodes: ["ru"],
+      },
+      searchFilters: {
+        twitter: {},
+        linkedinPeople: {},
+        linkedinPosts: {},
+      },
+    };
+
+    const normalized = normalizeWorkspaceTargetingSpec(spec);
+    expect(normalized.searchFilters?.twitter.language).toBe("ru");
+    expect(normalized.searchFilters?.linkedinPeople.profileLanguage).toBe("ru");
+  });
+
+  test("skips LinkedIn post discovery only when a non-English profileLanguage is required and people discovery is available", () => {
+    const requiredRussianProfile: WorkspaceTargetingSpec = {
+      ...exampleSpec(),
+      criteria: [
+        {
+          id: "russian_speaking",
+          label: "Speaks Russian",
+          description: "Must be Russian-speaking.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "either",
+          weight: 5,
+          terms: ["Russian"],
+        },
+      ],
+      searchFilters: {
+        twitter: { language: "ru" },
+        linkedinPeople: { profileLanguage: "ru" },
+        linkedinPosts: {},
+      },
+    };
+    expect(shouldUseLinkedInPostsDiscovery(requiredRussianProfile)).toBe(false);
+
+    // Preferred language keeps posts enabled.
+    const preferredRussianProfile: WorkspaceTargetingSpec = {
+      ...requiredRussianProfile,
+      criteria: requiredRussianProfile.criteria.map((c) => ({
+        ...c,
+        kind: "preferred" as const,
+      })),
+    };
+    expect(shouldUseLinkedInPostsDiscovery(preferredRussianProfile)).toBe(true);
+
+    // Required English keeps posts enabled.
+    const requiredEnglishProfile: WorkspaceTargetingSpec = {
+      ...requiredRussianProfile,
+      criteria: [
+        {
+          ...requiredRussianProfile.criteria[0],
+          id: "english_speaking",
+          label: "Speaks English",
+          description: "Must speak English.",
+          terms: ["English"],
+        },
+      ],
+      searchFilters: {
+        twitter: { language: "en" },
+        linkedinPeople: { profileLanguage: "en" },
+        linkedinPosts: {},
+      },
+    };
+    expect(shouldUseLinkedInPostsDiscovery(requiredEnglishProfile)).toBe(true);
+
+    // Required activity-only criterion disables people discovery, so posts stay enabled.
+    const requiredRussianWithActivity: WorkspaceTargetingSpec = {
+      ...requiredRussianProfile,
+      criteria: [
+        ...requiredRussianProfile.criteria,
+        {
+          id: "recent_post_intent",
+          label: "Posted about migrating",
+          description: "Recently posted about migrating.",
+          kind: "required",
+          category: "intent",
+          evidence: "activity",
+          weight: 5,
+          terms: ["migrating"],
+        },
+      ],
+    };
+    expect(shouldUseLinkedInPostsDiscovery(requiredRussianWithActivity)).toBe(
+      true
+    );
   });
 });

@@ -23,13 +23,16 @@ const handler = (
   }
 )._handler;
 
-async function execute(applyProviderFilters?: boolean) {
+async function execute(
+  applyProviderFilters?: boolean,
+  targetingSpecOverride?: Record<string, unknown>
+) {
   const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
   const ctx = {
     runQuery: vi.fn(async () => ({
       userId: "test-user",
       name: "QA",
-      targetingSpec: {
+      targetingSpec: targetingSpecOverride ?? {
         searchFilters: {
           linkedinPosts: {
             authorJobTitle: "Founder",
@@ -75,7 +78,7 @@ async function execute(applyProviderFilters?: boolean) {
   return { calls, result };
 }
 describe("LinkedIn discovery stages at the provider boundary", () => {
-  test("strict searches receive supported filters; balanced and broad do not", async () => {
+  test("strict searches receive supported filters; balanced and broad relax preferred filters", async () => {
     const { calls, result } = await execute();
     expect(result.success).toBe(true);
     expect(result.postQueryStats).toHaveLength(3);
@@ -87,6 +90,8 @@ describe("LinkedIn discovery stages at the provider boundary", () => {
       if (call.name.includes("searchPeople")) {
         expect(call.args.location).toBe(strict ? "United States" : undefined);
         expect(call.args.profileLanguage).toBe(strict ? "en" : undefined);
+        expect(call.args.requireLocation).toBe(false);
+        expect(call.args.requireProfileLanguage).toBe(false);
       } else {
         expect(call.args.authorJobTitle).toBe(strict ? "Founder" : undefined);
         expect(call.args.datePosted).toBe(strict ? "past-month" : undefined);
@@ -105,5 +110,102 @@ describe("LinkedIn discovery stages at the provider boundary", () => {
         "datePosted",
       ])
         expect(call.args[key]).toBeUndefined();
+  });
+  test("preserves required profileLanguage, required location, and excludeLocations in balanced/broad while relaxing preferred filters", async () => {
+    const { calls, result } = await execute(undefined, {
+      criteria: [
+        {
+          id: "russian_speaking",
+          label: "Speaks Russian",
+          description: "Must be Russian-speaking.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "either",
+          weight: 5,
+          terms: ["Russian"],
+        },
+        {
+          id: "berlin_preferred",
+          label: "Ideally in Berlin",
+          description: "Preferably located in Berlin.",
+          kind: "preferred",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 3,
+          terms: ["Berlin"],
+        },
+        {
+          id: "excluded_locations",
+          label: "Located in Russia or Belarus",
+          description: "Located in Russia or Belarus.",
+          kind: "exclusion",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["Russia", "Belarus"],
+        },
+      ],
+      searchFilters: {
+        twitter: { language: "ru", location: "Berlin" },
+        linkedinPosts: {
+          authorJobTitle: "Senior DevOps Engineer",
+          datePosted: "past-month",
+        },
+        linkedinPeople: {
+          location: "Berlin",
+          excludeLocations: ["Russia", "Belarus"],
+          profileLanguage: "ru",
+        },
+      },
+    });
+    expect(result.success).toBe(true);
+    expect(calls).toHaveLength(4);
+    for (const call of calls) {
+      const queries = call.args.queries as string[];
+      const strict = queries[0].startsWith("strict");
+      if (call.name.includes("searchPeople")) {
+        expect(call.args.profileLanguage).toBe("ru");
+        expect(call.args.excludeLocations).toEqual(["Russia", "Belarus"]);
+        expect(call.args.location).toBe(strict ? "Berlin" : undefined);
+        expect(call.args.requireProfileLanguage).toBe(true);
+        expect(call.args.requireLocation).toBe(false);
+      } else {
+        expect(call.args.authorJobTitle).toBe(
+          strict ? "Senior DevOps Engineer" : undefined
+        );
+        expect(call.args.datePosted).toBe(strict ? "past-month" : undefined);
+      }
+    }
+  });
+  test("preserves required location in balanced/broad discovery with requireLocation enabled", async () => {
+    const { calls, result } = await execute(undefined, {
+      criteria: [
+        {
+          id: "london_required",
+          label: "Based in London",
+          description: "Candidate must be based in London.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["London"],
+        },
+      ],
+      searchFilters: {
+        twitter: { location: "London" },
+        linkedinPosts: {},
+        linkedinPeople: { location: "London" },
+      },
+    });
+    expect(result.success).toBe(true);
+    const peopleCalls = calls.filter((call) =>
+      call.name.includes("searchPeople")
+    );
+    expect(peopleCalls).toHaveLength(2);
+    for (const call of peopleCalls) {
+      expect(call.args.location).toBe("London");
+      expect(call.args.requireLocation).toBe(true);
+      expect(call.args.requireProfileLanguage).toBe(false);
+    }
   });
 });

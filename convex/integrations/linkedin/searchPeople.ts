@@ -204,6 +204,7 @@ async function collectPaginatedPeopleResults(
     location?: string;
     excludeLocations?: string[];
     profileLanguage?: string;
+    requireLocation?: boolean;
     count: number;
     initialResult: InternalSearchPeopleResult;
   }
@@ -238,6 +239,7 @@ async function collectPaginatedPeopleResults(
           location: args.location,
           excludeLocations: args.excludeLocations,
           profileLanguage: args.profileLanguage,
+          requireLocation: args.requireLocation,
           start: nextStart,
           cursor: lastResult.nextCursor ?? undefined,
           count: args.count,
@@ -306,9 +308,17 @@ export const searchInternal = internalAction({
     location: v.optional(v.string()),
     excludeLocations: v.optional(v.array(v.string())),
     profileLanguage: v.optional(v.string()),
+    requireLocation: v.optional(v.boolean()),
   },
   handler: async (ctx, args): Promise<InternalSearchPeopleResult> => {
     try {
+      const canFallbackToLinkdApi =
+        hasConfiguredLinkdApiKey() &&
+        !(
+          args.requireLocation &&
+          args.location?.trim() &&
+          !args.geoUrn?.trim()
+        );
       const hasFilteredCriteria = Boolean(
         args.profileLanguage?.trim() ||
         (args.excludeLocations ?? []).some((loc) => loc.trim().length > 0)
@@ -329,7 +339,7 @@ export const searchInternal = internalAction({
           if (
             page.people.length > 0 ||
             !hasFilteredCriteria ||
-            !hasConfiguredLinkdApiKey()
+            !canFallbackToLinkdApi
           ) {
             return {
               success: true,
@@ -348,7 +358,7 @@ export const searchInternal = internalAction({
           if (
             isProviderCircuitOpenError(tregError) ||
             !hasFilteredCriteria ||
-            !hasConfiguredLinkdApiKey()
+            !canFallbackToLinkdApi
           ) {
             throw tregError;
           }
@@ -357,6 +367,22 @@ export const searchInternal = internalAction({
             tregError instanceof Error ? tregError.message : String(tregError)
           );
         }
+      }
+
+      if (
+        args.requireLocation &&
+        args.location?.trim() &&
+        !args.geoUrn?.trim()
+      ) {
+        return {
+          success: false,
+          people: [],
+          total: 0,
+          start: args.start ?? 0,
+          hasMore: false,
+          searchMode: args.searchMode,
+          error: "Required LinkedIn location could not be resolved to a geoUrn",
+        };
       }
 
       const data = await requestLinkdApiData<ApiResponse["data"]>(ctx, {
@@ -421,6 +447,8 @@ export const searchBatch = action({
     location: v.optional(v.string()),
     excludeLocations: v.optional(v.array(v.string())),
     profileLanguage: v.optional(v.string()),
+    requireLocation: v.optional(v.boolean()),
+    requireProfileLanguage: v.optional(v.boolean()),
   },
   handler: async (ctx, args): Promise<LinkedInPeopleBatchSearchResult> => {
     const startTime = getCurrentUTCTimestamp();
@@ -464,7 +492,10 @@ export const searchBatch = action({
           ? ["title", "keyword"]
           : ["keyword"],
         geoUrn,
+        location: args.location,
         profileLanguage: args.profileLanguage,
+        requireLocation: args.requireLocation,
+        requireProfileLanguage: args.requireProfileLanguage,
       });
       const runIdPromise = new Promise<RunId>((resolve, reject) => {
         void (async () => {
@@ -476,9 +507,10 @@ export const searchBatch = action({
                 query,
                 searchMode: attempts[0].searchMode,
                 geoUrn: attempts[0].geoUrn,
-                location: attempts[0].geoUrn ? args.location : undefined,
+                location: attempts[0].location,
                 excludeLocations: args.excludeLocations,
                 profileLanguage: attempts[0].profileLanguage,
+                requireLocation: args.requireLocation,
                 count: requestedCount,
               }
             );
@@ -560,9 +592,10 @@ export const searchBatch = action({
               query,
               searchMode,
               geoUrn: attempt.geoUrn,
-              location: attempt.geoUrn ? args.location : undefined,
+              location: attempt.location,
               excludeLocations: args.excludeLocations,
               profileLanguage: attempt.profileLanguage,
+              requireLocation: args.requireLocation,
               count: requestedCount,
               initialResult,
             });
@@ -625,9 +658,10 @@ export const searchBatch = action({
               query,
               searchMode: nextAttempt.searchMode,
               geoUrn: nextAttempt.geoUrn,
-              location: nextAttempt.geoUrn ? args.location : undefined,
+              location: nextAttempt.location,
               excludeLocations: args.excludeLocations,
               profileLanguage: nextAttempt.profileLanguage,
+              requireLocation: args.requireLocation,
               count: requestedCount,
             }
           );

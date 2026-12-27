@@ -185,23 +185,32 @@ function omitManagedTwitterFilters(query: string): string {
 }
 
 /**
- * Compiles only SocialAPI-supported filters into strict discovery queries.
- * Filter values come from the workspace targeting specification; broader
- * stages intentionally omit them so discovery can relax safely.
+ * Compiles SocialAPI-supported filters into discovery queries. Strict
+ * discovery applies all configured filters; balanced and broad discovery strip
+ * any embedded managed operators first, then re-apply only filters backed by
+ * required criteria so preferences can relax without dropping hard gates.
  */
 export function applyTwitterProviderSearchFilters(args: {
   query: string;
   stage: "strict" | "balanced" | "broad";
   filters?: TwitterProviderSearchFilters;
+  requiredFilters?: TwitterProviderSearchFilters;
   maxLength?: number;
 }): string {
-  const query = normalizeQuery(normalizeTwitterBooleanOperators(args.query));
+  const normalized = normalizeQuery(
+    normalizeTwitterBooleanOperators(args.query)
+  );
+  if (!normalized) return normalized;
+
+  const isStrict = args.stage === "strict";
+  const query = isStrict ? normalized : omitManagedTwitterFilters(normalized);
   if (!query) return query;
-  if (args.stage !== "strict") return omitManagedTwitterFilters(query);
-  if (!args.filters) return query;
+
+  const activeFilters = isStrict ? args.filters : args.requiredFilters;
+  if (!activeFilters) return query;
 
   const operators: string[] = [];
-  const language = args.filters.language?.trim().toLowerCase();
+  const language = activeFilters.language?.trim().toLowerCase();
   if (
     language &&
     /^[a-z]{2,3}(?:-[a-z0-9]{2,8})?$/i.test(language) &&
@@ -210,8 +219,8 @@ export function applyTwitterProviderSearchFilters(args: {
     operators.push(`lang:${language}`);
   }
 
-  const location = args.filters.location
-    ? escapeTwitterOperatorValue(args.filters.location)
+  const location = activeFilters.location
+    ? escapeTwitterOperatorValue(activeFilters.location)
     : "";
   if (location && !/(^|\s)near:/i.test(query)) {
     operators.push(`near:"${location}"`);
