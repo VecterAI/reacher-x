@@ -370,7 +370,11 @@ describe("direct strong qualification and profile evidence", () => {
       ],
     };
 
-    const runPassive = async (confidence: number, profileText: string) => {
+    const runPassive = async (
+      roleConfidence: number,
+      profileText: string,
+      languageConfidence = roleConfidence
+    ) => {
       const base = response().object as Record<string, unknown>;
       vi.mocked(robustGenerateObject).mockResolvedValueOnce({
         object: {
@@ -379,21 +383,21 @@ describe("direct strong qualification and profile evidence", () => {
             {
               criterionId: "role",
               verdict: "matched",
-              confidence,
+              confidence: roleConfidence,
               rationale: "Cloud Security Engineer in Berlin.",
               candidateIds: [id],
             },
             {
               criterionId: "hands_on",
               verdict: "matched",
-              confidence,
+              confidence: roleConfidence,
               rationale: "Hands-on AWS IAM and CSPM engineering.",
               candidateIds: [id],
             },
             {
               criterionId: "russian",
               verdict: "matched",
-              confidence,
+              confidence: languageConfidence,
               rationale: "profileLanguage is ru.",
               candidateIds: [],
             },
@@ -461,5 +465,100 @@ describe("direct strong qualification and profile evidence", () => {
     expect(thin.qualified).toBe(false);
     expect(thin.scoreBreakdown.recency).toBe(0);
     expect(thin.score).toBeLessThan(70);
+
+    const thinMixedConfidence = await runPassive(
+      0.5,
+      "Cloud Security Engineer",
+      0.95
+    );
+    expect(thinMixedConfidence.qualified).toBe(false);
+    expect(thinMixedConfidence.scoreBreakdown.recency).toBe(0);
+    expect(thinMixedConfidence.score).toBeLessThan(70);
+  });
+
+  test("downgrades a required profile criterion whose cited evidence fails verification instead of falling back to implicit support", async () => {
+    const id = "profile:linkedin:ACoProfileReject";
+    const profileSpec: WorkspaceTargetingSpec = {
+      ...spec,
+      summary: "Cloud Security Engineers",
+      criteria: [
+        {
+          id: "role",
+          label: "Cloud Security Engineer",
+          description: "Works as a Cloud Security Engineer.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["Cloud Security Engineer"],
+        },
+        {
+          id: "russian",
+          label: "Russian speaking",
+          description: "Speaks Russian.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["Russian"],
+        },
+      ],
+    };
+
+    const base = response().object as Record<string, unknown>;
+    vi.mocked(robustGenerateObject).mockResolvedValueOnce({
+      object: {
+        ...base,
+        criterionResults: [
+          {
+            criterionId: "role",
+            verdict: "matched",
+            confidence: 0.95,
+            rationale: "Claimed from an unverified source.",
+            candidateIds: ["invalid-source"],
+          },
+          {
+            criterionId: "russian",
+            verdict: "matched",
+            confidence: 0.95,
+            rationale: "profileLanguage is ru.",
+            candidateIds: [id],
+          },
+        ],
+        evidenceDecisions: [
+          {
+            candidateId: id,
+            supportsQualification: true,
+            supportingQuote: "Speaks Russian and works in Berlin.",
+          },
+        ],
+        reasoning: "Evaluated with one invalid citation.",
+      },
+    } as Awaited<ReturnType<typeof robustGenerateObject>>);
+
+    const result = await qualifyProspectCore({
+      ...params,
+      routing: undefined,
+      platform: "linkedin",
+      evidencePosts: [],
+      profileData: { urn: "ACoProfileReject", profileLanguage: "ru" },
+      profileEvidence: {
+        authorId: "ACoProfileReject",
+        url: "https://www.linkedin.com/in/profile-reject",
+        text: "Speaks Russian and works in Berlin.",
+      },
+      targetingSpec: profileSpec,
+    });
+
+    expect(result.criterionResults[0]).toMatchObject({
+      criterionId: "role",
+      verdict: "unknown",
+      confidence: 0,
+      sourceIds: [],
+    });
+    expect(result.criterionResults[0]?.rationale).toContain(
+      "Cited evidence failed verification."
+    );
+    expect(result.qualified).toBe(false);
   });
 });

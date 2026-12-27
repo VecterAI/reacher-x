@@ -213,10 +213,10 @@ function getEvidenceQuality(args: {
   }
 
   // A single detailed LinkedIn profile is valid proof when activity is not
-  // required. Anchor quality on required-proof confidence so weaker optional
-  // preferences can only add credit (never drag down the required foundation),
-  // while capping preferred confidence at the required level so trivial
-  // preferences cannot rescue a thin headline-only required match.
+  // required. Anchor quality on the weakest required criterion's proof so
+  // strong language/location matches cannot mask a thin bare-headline role
+  // match, and compute optional preference credit separately so unknown
+  // preferences never drag down the required foundation.
   const requiredCriteria = args.criteria.filter(
     (criterion) => criterion.kind === "required"
   );
@@ -228,30 +228,47 @@ function getEvidenceQuality(args: {
     resultsById: args.resultsById,
     allowImplicitProfileSupport: true,
   });
-  const requiredConfidence =
-    requiredStats.supportedWeight > 0
-      ? requiredStats.confidenceWeight / requiredStats.supportedWeight
-      : 0;
+  const minRequiredConfidence =
+    requiredCriteria.length > 0
+      ? Math.min(
+          ...requiredCriteria.map((criterion) => {
+            const result = args.resultsById.get(criterion.id);
+            const verdictValue = getVerdictValue(result?.verdict ?? "unknown");
+            const hasProof =
+              result !== undefined &&
+              (result.sourceIds.length > 0 || criterion.evidence === "profile");
+            return result && verdictValue > 0 && hasProof
+              ? clampUnit(result.confidence)
+              : 0;
+          })
+        )
+      : overallConfidence;
   const baseConfidence =
-    requiredStats.totalWeight > 0 ? requiredConfidence : overallConfidence;
+    requiredStats.totalWeight > 0 ? minRequiredConfidence : overallConfidence;
   const preferredStats = getSupportedEvidenceStats({
     criteria: preferredCriteria,
     resultsById: args.resultsById,
     allowImplicitProfileSupport: true,
     confidenceCap:
-      requiredStats.totalWeight > 0 ? requiredConfidence : undefined,
+      requiredStats.totalWeight > 0 ? minRequiredConfidence : undefined,
   });
-  const cappedOverallConfidenceCoverage =
-    (requiredStats.confidenceWeight + preferredStats.confidenceWeight) /
-    overall.totalWeight;
-  const requiredConfidenceCoverage =
+  const overallConfidenceCoverage =
+    overall.totalWeight > 0
+      ? overall.confidenceWeight / overall.totalWeight
+      : 0;
+  const strictRequiredCoverage =
     requiredStats.totalWeight > 0
-      ? requiredStats.confidenceWeight / requiredStats.totalWeight
-      : cappedOverallConfidenceCoverage;
+      ? minRequiredConfidence *
+        (requiredStats.supportedWeight / requiredStats.totalWeight)
+      : overallConfidenceCoverage;
+  const preferredConfidenceCoverage =
+    preferredStats.totalWeight > 0
+      ? preferredStats.confidenceWeight / preferredStats.totalWeight
+      : strictRequiredCoverage;
   const anchoredConfidenceCoverage =
     requiredStats.totalWeight > 0
-      ? requiredConfidenceCoverage * 0.5 + cappedOverallConfidenceCoverage * 0.5
-      : cappedOverallConfidenceCoverage;
+      ? strictRequiredCoverage * 0.8 + preferredConfidenceCoverage * 0.2
+      : overallConfidenceCoverage;
   const multiSourceBonus = Math.min(
     1,
     Math.max(0, args.supportedSourceCount - 1) / 2
@@ -293,9 +310,12 @@ export function reconcileQualificationCriterionResults(args: {
       };
     }
 
+    const requiresVerifiedSource =
+      criterion.evidence === "activity" ||
+      (criterion.kind === "required" && criterion.evidence !== "profile");
     if (
       criterion.kind !== "exclusion" &&
-      criterion.evidence === "activity" &&
+      requiresVerifiedSource &&
       (result.verdict === "matched" || result.verdict === "partial") &&
       result.sourceIds.length === 0
     ) {
@@ -303,7 +323,10 @@ export function reconcileQualificationCriterionResults(args: {
         ...result,
         verdict: "unknown" as const,
         confidence: 0,
-        rationale: `${result.rationale} No verified activity source supports this criterion.`,
+        rationale:
+          criterion.evidence === "activity"
+            ? `${result.rationale} No verified activity source supports this criterion.`
+            : `${result.rationale} No verified source supports this required criterion.`,
         sourceIds: [],
       };
     }

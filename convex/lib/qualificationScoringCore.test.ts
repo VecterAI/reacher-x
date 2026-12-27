@@ -959,4 +959,312 @@ describe("targeting qualification scoring", () => {
       unknownSkill.breakdown.total
     );
   });
+
+  test("high-confidence required language match cannot offset a low-confidence required role match", () => {
+    const mixedSpec: WorkspaceTargetingSpec = {
+      ...spec,
+      summary: "Russian-speaking Cloud Security Engineers",
+      criteria: [
+        {
+          id: "role",
+          label: "Cloud Security Engineer",
+          description: "Works as a hands-on Cloud Security Engineer.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "either",
+          weight: 5,
+          terms: ["Cloud Security Engineer"],
+        },
+        {
+          id: "language",
+          label: "Russian speaking",
+          description: "Speaks Russian.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["Russian"],
+        },
+        {
+          id: "activity_signal",
+          label: "Open to new role",
+          description: "Recent signal indicating openness to a new role.",
+          kind: "preferred",
+          category: "intent",
+          evidence: "activity",
+          weight: 3,
+          terms: ["open to work"],
+        },
+      ],
+    };
+
+    const thinWithStrongLanguage = calculateTargetingQualificationScore({
+      spec: mixedSpec,
+      results: [
+        result("role", "matched", {
+          confidence: 0.5,
+          sourceIds: ["profile:1"],
+        }),
+        result("language", "matched", {
+          confidence: 0.95,
+          sourceIds: [],
+        }),
+        result("activity_signal", "unknown"),
+      ],
+      supportedSourceCount: 1,
+      newestEvidenceAgeDays: undefined,
+      isLikelyBot: false,
+      threshold: 70,
+    });
+
+    expect(thinWithStrongLanguage.qualified).toBe(false);
+    expect(thinWithStrongLanguage.breakdown.total).toBeLessThan(70);
+
+    const withPreferredMatchesSpec: WorkspaceTargetingSpec = {
+      ...mixedSpec,
+      criteria: [
+        ...mixedSpec.criteria.filter((c) => c.id !== "activity_signal"),
+        {
+          id: "location",
+          label: "Europe based",
+          description: "Located in Europe.",
+          kind: "preferred",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 3,
+          terms: ["Germany"],
+        },
+        {
+          id: "english",
+          label: "English speaking",
+          description: "Speaks English.",
+          kind: "preferred",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 3,
+          terms: ["English"],
+        },
+      ],
+    };
+
+    const thinWithStrongPreferences = calculateTargetingQualificationScore({
+      spec: withPreferredMatchesSpec,
+      results: [
+        result("role", "matched", {
+          confidence: 0.5,
+          sourceIds: ["profile:1"],
+        }),
+        result("language", "matched", {
+          confidence: 0.95,
+          sourceIds: [],
+        }),
+        result("location", "matched", {
+          confidence: 0.95,
+          sourceIds: ["profile:1"],
+        }),
+        result("english", "matched", {
+          confidence: 0.95,
+          sourceIds: ["profile:1"],
+        }),
+      ],
+      supportedSourceCount: 1,
+      newestEvidenceAgeDays: undefined,
+      isLikelyBot: false,
+      threshold: 70,
+    });
+
+    expect(thinWithStrongPreferences.qualified).toBe(false);
+    expect(thinWithStrongPreferences.breakdown.total).toBeLessThan(70);
+  });
+
+  test("many unknown preferred criteria do not drop a strong required match below threshold and matched preferences still lift the score", () => {
+    const manyPrefSpec: WorkspaceTargetingSpec = {
+      ...spec,
+      summary: "Cloud Security Engineers with optional bonuses",
+      criteria: [
+        {
+          id: "role",
+          label: "Cloud Security Engineer",
+          description: "Hands-on Cloud Security Engineer.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["Cloud Security Engineer"],
+        },
+        {
+          id: "pref_1",
+          label: "Bonus 1",
+          description: "Optional bonus 1.",
+          kind: "preferred",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["bonus1"],
+        },
+        {
+          id: "pref_2",
+          label: "Bonus 2",
+          description: "Optional bonus 2.",
+          kind: "preferred",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["bonus2"],
+        },
+        {
+          id: "pref_3",
+          label: "Bonus 3",
+          description: "Optional bonus 3.",
+          kind: "preferred",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["bonus3"],
+        },
+        {
+          id: "pref_4",
+          label: "Bonus 4",
+          description: "Optional bonus 4.",
+          kind: "preferred",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["bonus4"],
+        },
+      ],
+    };
+
+    const allUnknown = calculateTargetingQualificationScore({
+      spec: manyPrefSpec,
+      results: [
+        result("role", "matched", {
+          confidence: 0.9,
+          sourceIds: ["profile:1"],
+        }),
+        result("pref_1", "unknown"),
+        result("pref_2", "unknown"),
+        result("pref_3", "unknown"),
+        result("pref_4", "unknown"),
+      ],
+      supportedSourceCount: 1,
+      newestEvidenceAgeDays: undefined,
+      isLikelyBot: false,
+      threshold: 70,
+    });
+
+    const oneMatched = calculateTargetingQualificationScore({
+      spec: manyPrefSpec,
+      results: [
+        result("role", "matched", {
+          confidence: 0.9,
+          sourceIds: ["profile:1"],
+        }),
+        result("pref_1", "matched", {
+          confidence: 0.9,
+          sourceIds: ["profile:1"],
+        }),
+        result("pref_2", "unknown"),
+        result("pref_3", "unknown"),
+        result("pref_4", "unknown"),
+      ],
+      supportedSourceCount: 1,
+      newestEvidenceAgeDays: undefined,
+      isLikelyBot: false,
+      threshold: 70,
+    });
+
+    expect(allUnknown.qualified).toBe(true);
+    expect(allUnknown.breakdown.total).toBeGreaterThanOrEqual(70);
+    expect(oneMatched.qualified).toBe(true);
+    expect(oneMatched.breakdown.signalQuality).toBeGreaterThan(
+      allUnknown.breakdown.signalQuality
+    );
+    expect(oneMatched.breakdown.total).toBeGreaterThan(
+      allUnknown.breakdown.total
+    );
+  });
+
+  test("downgrades an unsupported required either criterion to unknown while allowing verified sources to pass", () => {
+    const eitherSpec: WorkspaceTargetingSpec = {
+      ...spec,
+      summary: "Cloud Security Engineers",
+      criteria: [
+        {
+          id: "hands_on",
+          label: "Hands-on cloud security",
+          description: "Hands-on cloud security experience.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "either",
+          weight: 5,
+          terms: ["AWS"],
+        },
+        {
+          id: "language",
+          label: "Russian speaking",
+          description: "Speaks Russian.",
+          kind: "required",
+          category: "profile_fit",
+          evidence: "profile",
+          weight: 5,
+          terms: ["Russian"],
+        },
+      ],
+    };
+
+    const reconciled = reconcileQualificationCriterionResults({
+      spec: eitherSpec,
+      results: [
+        result("hands_on", "matched", { confidence: 0.95, sourceIds: [] }),
+        result("language", "matched", {
+          confidence: 0.95,
+          sourceIds: ["profile:1"],
+        }),
+      ],
+    });
+    expect(reconciled[0]).toMatchObject({
+      criterionId: "hands_on",
+      verdict: "unknown",
+      confidence: 0,
+      sourceIds: [],
+    });
+
+    const unsupported = calculateTargetingQualificationScore({
+      spec: eitherSpec,
+      results: [
+        result("hands_on", "matched", { confidence: 0.95, sourceIds: [] }),
+        result("language", "matched", {
+          confidence: 0.95,
+          sourceIds: ["profile:1"],
+        }),
+      ],
+      supportedSourceCount: 1,
+      newestEvidenceAgeDays: undefined,
+      isLikelyBot: false,
+      threshold: 70,
+    });
+    expect(unsupported.qualified).toBe(false);
+    expect(unsupported.hardFailureCriterionIds).toContain("hands_on");
+
+    const supported = calculateTargetingQualificationScore({
+      spec: eitherSpec,
+      results: [
+        result("hands_on", "matched", {
+          confidence: 0.95,
+          sourceIds: ["profile:1"],
+        }),
+        result("language", "matched", {
+          confidence: 0.95,
+          sourceIds: ["profile:1"],
+        }),
+      ],
+      supportedSourceCount: 1,
+      newestEvidenceAgeDays: undefined,
+      isLikelyBot: false,
+      threshold: 70,
+    });
+    expect(supported.qualified).toBe(true);
+    expect(supported.hardFailureCriterionIds).toEqual([]);
+  });
 });

@@ -497,19 +497,16 @@ Evaluate this prospect against the ICP.`;
     );
     const criterionResults = reconcileQualificationCriterionResults({
       spec: targetingSpec,
-      results: object.criterionResults.map((result) => ({
-        criterionId: result.criterionId,
-        verdict: result.verdict,
-        confidence: result.confidence,
-        rationale: result.rationale,
-        sourceIds: Array.from(
+      results: object.criterionResults.map((result) => {
+        const criterion = targetingSpec.criteria.find(
+          (c) => c.id === result.criterionId
+        );
+        const verifiedIds = Array.from(
           new Set(
             result.candidateIds
               .filter(
                 (candidateId) =>
-                  targetingSpec.criteria.find(
-                    (c) => c.id === result.criterionId
-                  )?.evidence !== "activity" ||
+                  criterion?.evidence !== "activity" ||
                   candidates.find((c) => c.candidateId === candidateId)
                     ?.evidenceKind !== "profile"
               )
@@ -519,8 +516,33 @@ Evaluate this prospect against the ICP.`;
                   sourceId !== undefined && verifiedSourceIds.has(sourceId)
               )
           )
-        ),
-      })),
+        );
+        // Preserve the distinction between an intentional empty citation on a
+        // profile-only criterion (such as profileLanguage) and a claim whose
+        // cited evidence failed verification.
+        if (
+          criterion &&
+          criterion.kind !== "exclusion" &&
+          (result.verdict === "matched" || result.verdict === "partial") &&
+          result.candidateIds.length > 0 &&
+          verifiedIds.length === 0
+        ) {
+          return {
+            criterionId: result.criterionId,
+            verdict: "unknown" as const,
+            confidence: 0,
+            rationale: `${result.rationale} Cited evidence failed verification.`,
+            sourceIds: [],
+          };
+        }
+        return {
+          criterionId: result.criterionId,
+          verdict: result.verdict,
+          confidence: result.confidence,
+          rationale: result.rationale,
+          sourceIds: verifiedIds,
+        };
+      }),
     });
     const targetingScore = calculateTargetingQualificationScore({
       spec: targetingSpec,
