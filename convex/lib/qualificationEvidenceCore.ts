@@ -260,8 +260,15 @@ export function prepareQualificationCandidates(args: {
   profileData: Record<string, unknown>;
   discoveryQueries: string[];
   externalArticles?: QualificationExternalArticle[];
+  additionalAuthorIds?: readonly string[];
 }): QualificationCandidate[] {
   const profileAuthorIds = getProfileAuthorIds(args.profileData);
+  for (const id of args.additionalAuthorIds ?? []) {
+    const trimmed = id.trim();
+    if (trimmed.length > 0) {
+      profileAuthorIds.add(trimmed);
+    }
+  }
   if (profileAuthorIds.size === 0) {
     return [];
   }

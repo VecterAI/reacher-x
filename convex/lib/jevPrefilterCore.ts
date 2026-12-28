@@ -3,10 +3,84 @@
 // verdicts; soft judgment stays with the qualification model.
 
 import type { JevAnswer } from "./jevClient";
+import { hasUsableQualificationProfileData } from "./linkedinEvidenceReuseCore";
 import type {
   TargetingCriterion,
   WorkspaceTargetingSpec,
 } from "./targetingSpecCore";
+import { getNestedRecord, isRecord } from "./typeGuards";
+
+const JEV_IDENTITY_KEYS = ["id_str", "id", "urn", "profileID"] as const;
+
+function isNonEmptyRealId(value: unknown): boolean {
+  if (
+    typeof value !== "string" &&
+    !(typeof value === "number" && Number.isFinite(value))
+  ) {
+    return false;
+  }
+  const trimmed = String(value).trim();
+  return trimmed.length > 0 && trimmed !== "0";
+}
+
+function getJevFallbackProfile(data: unknown): Record<string, unknown> {
+  const prospectData = isRecord(data) ? data : {};
+  return (
+    getNestedRecord(prospectData, "user") ??
+    getNestedRecord(prospectData, "author") ??
+    prospectData
+  );
+}
+
+/**
+ * Extract valid non-placeholder identity strings from the fallback profile
+ * (`data.user ?? data.author ?? data`) so author matching keeps working when
+ * `qualificationProfileData` uses a different ID format (e.g. `ACo...` vs
+ * `urn:li:fsd_profile:ACo...`).
+ */
+export function getJevFallbackAuthorIds(data: unknown): string[] {
+  const fallbackProfile = getJevFallbackProfile(data);
+  const seen = new Set<string>();
+  for (const key of JEV_IDENTITY_KEYS) {
+    const value = fallbackProfile[key];
+    if (isNonEmptyRealId(value)) {
+      seen.add(String(value).trim());
+    }
+  }
+  return [...seen];
+}
+
+/**
+ * Resolve the prospect profile record passed to Jev pre-filter and replay eval.
+ * Prefers richer `qualificationProfileData` when usable while preserving valid
+ * identity fields from `data`, because LinkdAPI `qualificationProfileData` can
+ * carry `id: "0"` or omit `profileID`, which breaks
+ * `prepareQualificationCandidates` author matching.
+ */
+export function resolveJevProspectProfileData(args: {
+  data: unknown;
+  qualificationProfileData?: unknown;
+}): Record<string, unknown> {
+  const fallbackProfile = getJevFallbackProfile(args.data);
+
+  if (!hasUsableQualificationProfileData(args.qualificationProfileData)) {
+    return fallbackProfile;
+  }
+
+  const merged: Record<string, unknown> = {
+    ...fallbackProfile,
+    ...args.qualificationProfileData,
+  };
+  for (const key of JEV_IDENTITY_KEYS) {
+    if (
+      !isNonEmptyRealId(args.qualificationProfileData[key]) &&
+      isNonEmptyRealId(fallbackProfile[key])
+    ) {
+      merged[key] = fallbackProfile[key];
+    }
+  }
+  return merged;
+}
 
 export const JEV_PREFILTER_HARD_FAIL_CONFIDENCE = 0.9;
 export const JEV_PREFILTER_BOT_CONFIDENCE = 0.9;

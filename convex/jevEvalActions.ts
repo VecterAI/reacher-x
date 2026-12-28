@@ -26,13 +26,16 @@ import {
   type StoredQualificationSnapshot,
 } from "./lib/jevEvalCore";
 import {
+  getJevFallbackAuthorIds,
+  resolveJevProspectProfileData,
+} from "./lib/jevPrefilterCore";
+import {
   prepareQualificationCandidates,
   type QualificationCandidate,
 } from "./lib/qualificationEvidenceCore";
 import type { QualificationCriterionResult } from "./lib/qualificationScoringCore";
 import { buildLegacyWorkspaceTargetingSpec } from "./lib/targetingSpecCore";
 import { formatSyntheticTargetingExamples } from "./lib/syntheticProfileCore";
-import { getNestedRecord, isRecord } from "./lib/typeGuards";
 import { getCurrentUTCTimestamp } from "../shared/lib/utils/time/timeUtils";
 import { QUALIFICATION_THRESHOLD } from "../shared/lib/qualificationConstants";
 
@@ -60,6 +63,7 @@ type ReplayableProspect = {
   qualificationKeywords: string[];
   evidencePosts: Array<Record<string, unknown>>;
   data: unknown;
+  qualificationProfileData?: unknown;
 };
 
 type JevEvalActionReturn = {
@@ -177,17 +181,17 @@ export const runJevReplayEval = internalAction({
       )) as ReplayableProspect | null;
       if (!prospect) continue;
 
-      const prospectData = isRecord(prospect.data) ? prospect.data : {};
-      const profileData =
-        getNestedRecord(prospectData, "user") ??
-        getNestedRecord(prospectData, "author") ??
-        prospectData;
+      const profileData = resolveJevProspectProfileData({
+        data: prospect.data,
+        qualificationProfileData: prospect.qualificationProfileData,
+      });
       const candidates: QualificationCandidate[] =
         prepareQualificationCandidates({
           platform: prospect.platform,
           evidencePosts: prospect.evidencePosts.slice(0, MAX_CANDIDATE_POSTS),
           profileData,
           discoveryQueries: prospect.qualificationKeywords,
+          additionalAuthorIds: getJevFallbackAuthorIds(prospect.data),
         });
 
       const stored: StoredQualificationSnapshot = {
