@@ -3,11 +3,13 @@ import type { JevAnswer } from "./jevClient";
 import type { WorkspaceTargetingSpec } from "./targetingSpecCore";
 import {
   evaluateJevHardFailSignals,
+  getJevFallbackAuthorIds,
   isJevPrefilterCriterionEligible,
   isTenureOrExperienceCriterion,
   JEV_PREFILTER_HARD_FAIL_CONFIDENCE,
   resolveJevProspectProfileData,
 } from "./jevPrefilterCore";
+import { prepareQualificationCandidates } from "./qualificationEvidenceCore";
 import {
   buildJevQualificationQuestions,
   hasSubstantiveProfileData,
@@ -406,5 +408,66 @@ describe("resolveJevProspectProfileData", () => {
     expect(result.id).toBe("999");
     expect(result.urn).toBe("urn:li:fsd_profile:ACoNEW");
     expect(result.profileID).toBe("ACoOLD");
+  });
+
+  test("extracts valid non-placeholder fallback author IDs", () => {
+    expect(
+      getJevFallbackAuthorIds({
+        author: {
+          id_str: " 123 ",
+          id: "0",
+          urn: "ACoAAA123",
+          profileID: "ACoAAA123",
+        },
+      })
+    ).toEqual(["123", "ACoAAA123"]);
+
+    expect(
+      getJevFallbackAuthorIds({
+        id: 0,
+        id_str: "   ",
+        urn: "",
+      })
+    ).toEqual([]);
+  });
+
+  test("admits stored posts authored under fallback urn when qualificationProfileData urn differs", () => {
+    const data = {
+      urn: "ACoAAA123",
+      name: "Mary Example",
+    };
+    const qualificationProfileData = {
+      urn: "urn:li:fsd_profile:ACoAAA123",
+      name: "Mary Example",
+    };
+    const mergedProfile = resolveJevProspectProfileData({
+      data,
+      qualificationProfileData,
+    });
+    const post = {
+      id: "urn:li:activity:987654321",
+      url: "https://www.linkedin.com/posts/mary-example_987654321",
+      text: "Sharing notes on scaling engineering teams.",
+      author: { urn: "ACoAAA123" },
+    };
+
+    expect(
+      prepareQualificationCandidates({
+        platform: "linkedin",
+        evidencePosts: [post],
+        profileData: mergedProfile,
+        discoveryQueries: ["engineering"],
+      })
+    ).toEqual([]);
+
+    const candidates = prepareQualificationCandidates({
+      platform: "linkedin",
+      evidencePosts: [post],
+      profileData: mergedProfile,
+      discoveryQueries: ["engineering"],
+      additionalAuthorIds: getJevFallbackAuthorIds(data),
+    });
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0].authorId).toBe("ACoAAA123");
   });
 });

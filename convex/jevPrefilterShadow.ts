@@ -19,6 +19,7 @@ import {
 } from "./lib/jevEvalCore";
 import {
   evaluateJevHardFailSignals,
+  getJevFallbackAuthorIds,
   isJevPrefilterCriterionEligible,
   resolveJevProspectProfileData,
   type JevPrefilterSignalReason,
@@ -79,6 +80,7 @@ export const runJevPrefilterShadowInternal = internalAction({
         evidencePosts: prospect.evidencePosts.slice(0, MAX_CANDIDATE_POSTS),
         profileData,
         discoveryQueries: prospect.qualificationKeywords,
+        additionalAuthorIds: getJevFallbackAuthorIds(prospect.data),
       });
       const hasPosts = candidates.length > 0;
       const targetingSpec =

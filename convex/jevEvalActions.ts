@@ -25,7 +25,10 @@ import {
   type JevReplayComparison,
   type StoredQualificationSnapshot,
 } from "./lib/jevEvalCore";
-import { resolveJevProspectProfileData } from "./lib/jevPrefilterCore";
+import {
+  getJevFallbackAuthorIds,
+  resolveJevProspectProfileData,
+} from "./lib/jevPrefilterCore";
 import {
   prepareQualificationCandidates,
   type QualificationCandidate,
@@ -188,6 +191,7 @@ export const runJevReplayEval = internalAction({
           evidencePosts: prospect.evidencePosts.slice(0, MAX_CANDIDATE_POSTS),
           profileData,
           discoveryQueries: prospect.qualificationKeywords,
+          additionalAuthorIds: getJevFallbackAuthorIds(prospect.data),
         });
 
       const stored: StoredQualificationSnapshot = {

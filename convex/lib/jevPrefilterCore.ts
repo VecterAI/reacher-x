@@ -10,7 +10,7 @@ import type {
 } from "./targetingSpecCore";
 import { getNestedRecord, isRecord } from "./typeGuards";
 
-const JEV_IDENTITY_KEYS = ["id", "id_str", "profileID", "urn"] as const;
+const JEV_IDENTITY_KEYS = ["id_str", "id", "urn", "profileID"] as const;
 
 function isNonEmptyRealId(value: unknown): boolean {
   if (
@@ -21,6 +21,33 @@ function isNonEmptyRealId(value: unknown): boolean {
   }
   const trimmed = String(value).trim();
   return trimmed.length > 0 && trimmed !== "0";
+}
+
+function getJevFallbackProfile(data: unknown): Record<string, unknown> {
+  const prospectData = isRecord(data) ? data : {};
+  return (
+    getNestedRecord(prospectData, "user") ??
+    getNestedRecord(prospectData, "author") ??
+    prospectData
+  );
+}
+
+/**
+ * Extract valid non-placeholder identity strings from the fallback profile
+ * (`data.user ?? data.author ?? data`) so author matching keeps working when
+ * `qualificationProfileData` uses a different ID format (e.g. `ACo...` vs
+ * `urn:li:fsd_profile:ACo...`).
+ */
+export function getJevFallbackAuthorIds(data: unknown): string[] {
+  const fallbackProfile = getJevFallbackProfile(data);
+  const seen = new Set<string>();
+  for (const key of JEV_IDENTITY_KEYS) {
+    const value = fallbackProfile[key];
+    if (isNonEmptyRealId(value)) {
+      seen.add(String(value).trim());
+    }
+  }
+  return [...seen];
 }
 
 /**
@@ -34,11 +61,7 @@ export function resolveJevProspectProfileData(args: {
   data: unknown;
   qualificationProfileData?: unknown;
 }): Record<string, unknown> {
-  const prospectData = isRecord(args.data) ? args.data : {};
-  const fallbackProfile =
-    getNestedRecord(prospectData, "user") ??
-    getNestedRecord(prospectData, "author") ??
-    prospectData;
+  const fallbackProfile = getJevFallbackProfile(args.data);
 
   if (!hasUsableQualificationProfileData(args.qualificationProfileData)) {
     return fallbackProfile;
