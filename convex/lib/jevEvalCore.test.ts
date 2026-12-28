@@ -5,6 +5,8 @@ import type { QualificationCriterionResult } from "./qualificationScoringCore";
 import type { WorkspaceTargetingSpec } from "./targetingSpecCore";
 import {
   aggregateJevComparisons,
+  appendJevProfileCandidate,
+  buildJevProfileText,
   buildJevQualificationQuestions,
   buildJevQualificationState,
   compareJevReplayWithStored,
@@ -230,6 +232,18 @@ describe("buildJevQualificationState", () => {
     >;
     expect(matchedCriteria.what).toContain("directly satisfies");
     expect(matchedCriteria.not_for).toContain("job title alone");
+    const profileQuestion = questions.criterion_decision_maker;
+    if (
+      profileQuestion.type !== "choice" ||
+      typeof profileQuestion.criteria === "string"
+    ) {
+      throw new Error("Expected structured choice criteria");
+    }
+    const profileMatched = profileQuestion.criteria.matched as Record<
+      string,
+      unknown
+    >;
+    expect(profileMatched.not_for).not.toContain("a job title alone");
     const notMatchedCriteria = question.criteria.not_matched as Record<
       string,
       unknown
@@ -819,5 +833,116 @@ describe("summarizeJevStability", () => {
       ]),
     });
     expect(stability).toEqual({ agree: 1, total: 2 });
+  });
+});
+
+describe("appendJevProfileCandidate and profile projection", () => {
+  const liProfile = {
+    urn: "urn:li:fsd_profile:ACoAAA123",
+    url: "https://www.linkedin.com/in/ada-lovelace",
+    headline: "Senior Cloud Security Engineer",
+    summary: "Securing AWS and GCP workloads.",
+    geo: { full: "Warsaw, Poland" },
+    profileLanguage: "ru",
+    languages: [{ name: "English", proficiency: "FULL_PROFESSIONAL" }],
+    experienceSummary: { yearsSinceFirstRole: 8.5, yearsInCurrentRole: 2.1 },
+    position: [
+      {
+        title: "Senior Cloud Security Engineer",
+        companyName: "Acme Cloud",
+        start: { year: 2024, month: 3 },
+        description: "Built IAM guardrails and cloud hardening.",
+      },
+    ],
+  };
+
+  test("formats profile text including language, location, experience summary, and roles", () => {
+    const text = buildJevProfileText(liProfile);
+    expect(text).toContain("Senior Cloud Security Engineer");
+    expect(text).toContain("Location: Warsaw, Poland");
+    expect(text).toContain("Languages: English (Full professional)");
+    expect(text).toContain("LinkedIn profile language: Russian (ru)");
+    expect(text).toContain("8.5 years since first role");
+    expect(text).toContain("2.1 years in current role");
+    expect(text).toContain("Mar 2024 to present");
+  });
+
+  test("appends a LinkedIn profile candidate for search_people and deduplicates", () => {
+    const appended = appendJevProfileCandidate({
+      platform: "linkedin",
+      discoverySource: "search_people",
+      profileData: liProfile,
+      discoveryQueries: ["cloud security"],
+      candidates: [],
+    });
+    expect(appended).toHaveLength(1);
+    expect(appended[0].candidateId).toBe(
+      "profile:linkedin:urn:li:fsd_profile:ACoAAA123"
+    );
+    expect(appended[0].evidenceKind).toBe("profile");
+    expect(appended[0].contentType).toBe("profile");
+
+    const twice = appendJevProfileCandidate({
+      platform: "linkedin",
+      discoverySource: "search_people",
+      profileData: liProfile,
+      discoveryQueries: ["cloud security"],
+      candidates: appended,
+    });
+    expect(twice).toHaveLength(1);
+
+    const searchPost = appendJevProfileCandidate({
+      platform: "linkedin",
+      discoverySource: "search_post",
+      profileData: liProfile,
+      discoveryQueries: [],
+      candidates: [],
+    });
+    expect(searchPost).toHaveLength(0);
+  });
+
+  test("uses profile-specific support wording for profile candidates", () => {
+    const [profileCandidate] = appendJevProfileCandidate({
+      platform: "linkedin",
+      discoverySource: "search_people",
+      profileData: liProfile,
+      discoveryQueries: [],
+      candidates: [],
+    });
+    const questions = buildJevQualificationQuestions({
+      targetingSpec: spec,
+      candidates: [profileCandidate],
+    });
+    expect(questions.support_0.type).toBe("noul");
+    if (questions.support_0.type === "noul") {
+      expect(questions.support_0.instructions).toContain("(profile)");
+      expect(questions.support_0.instructions).not.toContain("this post");
+    }
+  });
+
+  test("preserves experienceSummary and keeps oversized work history as valid JSON array", () => {
+    const manyRoles = Array.from({ length: 10 }, (_, index) => ({
+      title: `Role ${index}`,
+      companyName: `Company ${index}`,
+      description: "x".repeat(2000),
+    }));
+    const bundle = buildJevQualificationState({
+      icpDescription: "Find senior engineers.",
+      targetingSpec: spec,
+      profileData: {
+        ...liProfile,
+        position: manyRoles,
+      },
+      candidates: [],
+      currentUtcDate: CURRENT_DATE,
+    });
+    const profile = bundle.state.prospect_profile as Record<string, unknown>;
+    expect(profile.experienceSummary).toEqual({
+      yearsSinceFirstRole: 8.5,
+      yearsInCurrentRole: 2.1,
+    });
+    expect(Array.isArray(profile.position)).toBe(true);
+    expect((profile.position as unknown[]).length).toBeGreaterThan(0);
+    expect((profile.position as unknown[]).length).toBeLessThan(10);
   });
 });
