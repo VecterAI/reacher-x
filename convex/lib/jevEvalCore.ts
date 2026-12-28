@@ -72,6 +72,7 @@ const PROFILE_PROJECTION_KEYS = [
   "company",
   "languages",
   "profileLanguage",
+  "position",
   "positions",
   "experience",
   "education",
@@ -122,6 +123,7 @@ export function hasSubstantiveProfileData(
   }
   for (const arrayKey of [
     "languages",
+    "position",
     "positions",
     "experience",
     "education",
@@ -191,12 +193,67 @@ function sanitizeProfileValue(
   return undefined;
 }
 
+const WORK_HISTORY_PROFILE_KEYS = new Set<string>([
+  "position",
+  "positions",
+  "experience",
+]);
+
+const WORK_HISTORY_ENTRY_KEYS = [
+  "title",
+  "companyName",
+  "company",
+  "description",
+  "location",
+  "employmentType",
+  "start",
+  "end",
+  "startDate",
+  "endDate",
+  "companyIndustry",
+] as const;
+
+/**
+ * Keeps only qualification-relevant fields from work-history entries so noisy
+ * provider metadata does not crowd out later roles under the per-field char cap.
+ */
+function projectWorkHistoryEntries(value: unknown): unknown {
+  if (!Array.isArray(value)) return value;
+  const projected: unknown[] = [];
+  for (const entry of value) {
+    if (typeof entry === "string") {
+      projected.push(entry);
+      continue;
+    }
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      continue;
+    }
+    const record = entry as Record<string, unknown>;
+    const filtered: Record<string, unknown> = {};
+    for (const key of WORK_HISTORY_ENTRY_KEYS) {
+      const fieldValue = record[key];
+      if (fieldValue === undefined || fieldValue === null) continue;
+      if (typeof fieldValue === "string" && fieldValue.trim().length === 0) {
+        continue;
+      }
+      filtered[key] = fieldValue;
+    }
+    if (Object.keys(filtered).length > 0) {
+      projected.push(filtered);
+    }
+  }
+  return projected.length > 0 ? projected : undefined;
+}
+
 function projectProfileData(
   profileData: Record<string, unknown>
 ): Record<string, unknown> {
   const projected: Record<string, unknown> = {};
   for (const key of PROFILE_PROJECTION_KEYS) {
-    const sanitized = sanitizeProfileValue(profileData[key], 4_000);
+    const rawValue = WORK_HISTORY_PROFILE_KEYS.has(key)
+      ? projectWorkHistoryEntries(profileData[key])
+      : profileData[key];
+    const sanitized = sanitizeProfileValue(rawValue, 4_000);
     if (sanitized !== undefined) {
       projected[key] = sanitized;
     }
