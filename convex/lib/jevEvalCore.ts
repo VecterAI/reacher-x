@@ -72,6 +72,7 @@ const PROFILE_PROJECTION_KEYS = [
   "company",
   "languages",
   "profileLanguage",
+  "position",
   "positions",
   "experience",
   "education",
@@ -122,6 +123,7 @@ export function hasSubstantiveProfileData(
   }
   for (const arrayKey of [
     "languages",
+    "position",
     "positions",
     "experience",
     "education",

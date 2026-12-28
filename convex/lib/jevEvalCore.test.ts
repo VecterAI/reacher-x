@@ -9,6 +9,7 @@ import {
   buildJevQualificationState,
   compareJevReplayWithStored,
   formatJevEvalReport,
+  hasSubstantiveProfileData,
   JEV_DEFAULT_TEXT_CAP_CHARS,
   JEV_MAX_STATE_CHARS,
   mapJevAnswersToQualification,
@@ -249,6 +250,52 @@ describe("buildJevQualificationState", () => {
     });
     expect(bundle.approxChars).toBeLessThanOrEqual(JEV_MAX_STATE_CHARS);
     expect(bundle.textCapChars).toBeLessThan(JEV_DEFAULT_TEXT_CAP_CHARS);
+  });
+
+  test("preserves LinkedIn singular position array in prospect_profile", () => {
+    const position = [
+      { companyName: "Acme Corp", title: "Staff Engineer" },
+      { companyName: "Globex", title: "Senior Engineer" },
+    ];
+    const bundle = buildJevQualificationState({
+      icpDescription: "Find staff engineers.",
+      targetingSpec: spec,
+      profileData: {
+        firstName: "Ada",
+        lastName: "Lovelace",
+        position,
+      },
+      candidates: [],
+      currentUtcDate: CURRENT_DATE,
+    });
+
+    const profile = bundle.state.prospect_profile as Record<string, unknown>;
+    expect(profile.position).toEqual(position);
+  });
+});
+
+describe("hasSubstantiveProfileData", () => {
+  test("returns true when singular position has a non-empty entry", () => {
+    expect(
+      hasSubstantiveProfileData({
+        position: [{ companyName: "Acme Corp", title: "Staff Engineer" }],
+      })
+    ).toBe(true);
+    expect(
+      hasSubstantiveProfileData({
+        position: ["Staff Engineer"],
+      })
+    ).toBe(true);
+  });
+
+  test("returns false when singular position is empty or only contains empty values", () => {
+    expect(hasSubstantiveProfileData({ position: [] })).toBe(false);
+    expect(
+      hasSubstantiveProfileData({
+        position: [{ companyName: "   ", title: "" }, {}],
+      })
+    ).toBe(false);
+    expect(hasSubstantiveProfileData({ position: ["", "   "] })).toBe(false);
   });
 });
 
