@@ -252,25 +252,49 @@ describe("buildJevQualificationState", () => {
     expect(bundle.textCapChars).toBeLessThan(JEV_DEFAULT_TEXT_CAP_CHARS);
   });
 
-  test("preserves LinkedIn singular position array in prospect_profile", () => {
-    const position = [
-      { companyName: "Acme Corp", title: "Staff Engineer" },
-      { companyName: "Globex", title: "Senior Engineer" },
-    ];
+  test("preserves LinkedIn singular position array with only relevant fields", () => {
     const bundle = buildJevQualificationState({
       icpDescription: "Find staff engineers.",
       targetingSpec: spec,
       profileData: {
         firstName: "Ada",
         lastName: "Lovelace",
-        position,
+        position: [
+          {
+            companyName: "Acme Corp",
+            companyId: "12345",
+            companyLogo: "https://cdn.example.com/logo.png",
+            companyURL: "https://www.linkedin.com/company/acme",
+            companyStaffCountRange: "51-200",
+            title: "Staff Engineer",
+            description: "Leading distributed systems.",
+            location: "London, UK",
+            start: { year: 2022, month: 3 },
+            end: { year: 2026, month: 1 },
+          },
+          {
+            companyLogo: "https://cdn.example.com/empty.png",
+            companyId: "99999",
+          },
+          "Advisory Engineer",
+        ],
       },
       candidates: [],
       currentUtcDate: CURRENT_DATE,
     });
 
     const profile = bundle.state.prospect_profile as Record<string, unknown>;
-    expect(profile.position).toEqual(position);
+    expect(profile.position).toEqual([
+      {
+        title: "Staff Engineer",
+        companyName: "Acme Corp",
+        description: "Leading distributed systems.",
+        location: "London, UK",
+        start: { year: 2022, month: 3 },
+        end: { year: 2026, month: 1 },
+      },
+      "Advisory Engineer",
+    ]);
   });
 });
 
