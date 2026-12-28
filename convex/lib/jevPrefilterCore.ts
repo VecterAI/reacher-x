@@ -3,10 +3,61 @@
 // verdicts; soft judgment stays with the qualification model.
 
 import type { JevAnswer } from "./jevClient";
+import { hasUsableQualificationProfileData } from "./linkedinEvidenceReuseCore";
 import type {
   TargetingCriterion,
   WorkspaceTargetingSpec,
 } from "./targetingSpecCore";
+import { getNestedRecord, isRecord } from "./typeGuards";
+
+const JEV_IDENTITY_KEYS = ["id", "id_str", "profileID", "urn"] as const;
+
+function isNonEmptyRealId(value: unknown): boolean {
+  if (
+    typeof value !== "string" &&
+    !(typeof value === "number" && Number.isFinite(value))
+  ) {
+    return false;
+  }
+  const trimmed = String(value).trim();
+  return trimmed.length > 0 && trimmed !== "0";
+}
+
+/**
+ * Resolve the prospect profile record passed to Jev pre-filter and replay eval.
+ * Prefers richer `qualificationProfileData` when usable while preserving valid
+ * identity fields from `data`, because LinkdAPI `qualificationProfileData` can
+ * carry `id: "0"` or omit `profileID`, which breaks
+ * `prepareQualificationCandidates` author matching.
+ */
+export function resolveJevProspectProfileData(args: {
+  data: unknown;
+  qualificationProfileData?: unknown;
+}): Record<string, unknown> {
+  const prospectData = isRecord(args.data) ? args.data : {};
+  const fallbackProfile =
+    getNestedRecord(prospectData, "user") ??
+    getNestedRecord(prospectData, "author") ??
+    prospectData;
+
+  if (!hasUsableQualificationProfileData(args.qualificationProfileData)) {
+    return fallbackProfile;
+  }
+
+  const merged: Record<string, unknown> = {
+    ...fallbackProfile,
+    ...args.qualificationProfileData,
+  };
+  for (const key of JEV_IDENTITY_KEYS) {
+    if (
+      !isNonEmptyRealId(args.qualificationProfileData[key]) &&
+      isNonEmptyRealId(fallbackProfile[key])
+    ) {
+      merged[key] = fallbackProfile[key];
+    }
+  }
+  return merged;
+}
 
 export const JEV_PREFILTER_HARD_FAIL_CONFIDENCE = 0.9;
 export const JEV_PREFILTER_BOT_CONFIDENCE = 0.9;

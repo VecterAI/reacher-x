@@ -20,12 +20,12 @@ import {
 import {
   evaluateJevHardFailSignals,
   isJevPrefilterCriterionEligible,
+  resolveJevProspectProfileData,
   type JevPrefilterSignalReason,
 } from "./lib/jevPrefilterCore";
 import { prepareQualificationCandidates } from "./lib/qualificationEvidenceCore";
 import { buildLegacyWorkspaceTargetingSpec } from "./lib/targetingSpecCore";
 import { formatSyntheticTargetingExamples } from "./lib/syntheticProfileCore";
-import { getNestedRecord, isRecord } from "./lib/typeGuards";
 import { getCurrentUTCTimestamp } from "../shared/lib/utils/time/timeUtils";
 
 // Mirrors qualificationCore.MAX_EVIDENCE_POSTS (kept local to avoid importing
@@ -70,11 +70,10 @@ export const runJevPrefilterShadowInternal = internalAction({
         return { ok: true, skipped: true, decision: "skipped" };
       }
 
-      const prospectData = isRecord(prospect.data) ? prospect.data : {};
-      const profileData =
-        getNestedRecord(prospectData, "user") ??
-        getNestedRecord(prospectData, "author") ??
-        prospectData;
+      const profileData = resolveJevProspectProfileData({
+        data: prospect.data,
+        qualificationProfileData: prospect.qualificationProfileData,
+      });
       const candidates = prepareQualificationCandidates({
         platform: prospect.platform,
         evidencePosts: prospect.evidencePosts.slice(0, MAX_CANDIDATE_POSTS),

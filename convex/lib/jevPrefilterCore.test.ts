@@ -6,6 +6,7 @@ import {
   isJevPrefilterCriterionEligible,
   isTenureOrExperienceCriterion,
   JEV_PREFILTER_HARD_FAIL_CONFIDENCE,
+  resolveJevProspectProfileData,
 } from "./jevPrefilterCore";
 import {
   buildJevQualificationQuestions,
@@ -328,5 +329,82 @@ describe("evaluateJevHardFailSignals", () => {
     expect(resolveJevPrefilterMode("shadow")).toBe("shadow");
     expect(resolveJevPrefilterMode(" enforce ")).toBe("enforce");
     expect(resolveJevPrefilterMode("unknown")).toBe("off");
+  });
+});
+
+describe("resolveJevProspectProfileData", () => {
+  test("falls back to data.user, data.author, or top-level data when qualificationProfileData is unusable", () => {
+    const userRecord = { id: "user-1", name: "User One" };
+    const authorRecord = { id: "author-1", name: "Author One" };
+    const topLevelRecord = { id: "top-1", name: "Top One" };
+
+    expect(
+      resolveJevProspectProfileData({
+        data: { user: userRecord, author: authorRecord },
+      })
+    ).toEqual(userRecord);
+    expect(
+      resolveJevProspectProfileData({
+        data: { author: authorRecord },
+        qualificationProfileData: null,
+      })
+    ).toEqual(authorRecord);
+    expect(
+      resolveJevProspectProfileData({
+        data: topLevelRecord,
+        qualificationProfileData: {},
+      })
+    ).toEqual(topLevelRecord);
+  });
+
+  test("merges richer qualificationProfileData over data while preserving valid identity fallbacks", () => {
+    const result = resolveJevProspectProfileData({
+      data: {
+        id: "123456",
+        id_str: "123456",
+        profileID: "ACoAAA123",
+        urn: "urn:li:fsd_profile:ACoAAA123",
+        headline: "Old headline",
+      },
+      qualificationProfileData: {
+        id: "0",
+        headline: "Staff Engineer",
+        summary: "Building distributed systems.",
+        languages: [{ name: "English" }],
+        position: [{ title: "Staff Engineer", companyName: "Acme" }],
+        geo: { full: "Berlin, Germany" },
+      },
+    });
+
+    expect(result).toEqual({
+      id: "123456",
+      id_str: "123456",
+      profileID: "ACoAAA123",
+      urn: "urn:li:fsd_profile:ACoAAA123",
+      headline: "Staff Engineer",
+      summary: "Building distributed systems.",
+      languages: [{ name: "English" }],
+      position: [{ title: "Staff Engineer", companyName: "Acme" }],
+      geo: { full: "Berlin, Germany" },
+    });
+  });
+
+  test("keeps valid non-placeholder id and urn from qualificationProfileData", () => {
+    const result = resolveJevProspectProfileData({
+      data: {
+        id: "111",
+        profileID: "ACoOLD",
+        urn: "urn:li:fsd_profile:ACoOLD",
+      },
+      qualificationProfileData: {
+        id: "999",
+        urn: "urn:li:fsd_profile:ACoNEW",
+        name: "Ada Lovelace",
+      },
+    });
+
+    expect(result.id).toBe("999");
+    expect(result.urn).toBe("urn:li:fsd_profile:ACoNEW");
+    expect(result.profileID).toBe("ACoOLD");
   });
 });
