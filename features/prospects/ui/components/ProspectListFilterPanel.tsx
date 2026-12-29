@@ -22,7 +22,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/shared/ui/components/Select";
-import { Separator } from "@/shared/ui/components/Separator";
 
 import { useProspectListFitScoreHistogram } from "../../hooks/useProspectListFitScoreHistogram";
 import {
@@ -31,6 +30,11 @@ import {
   type ProspectListDatePreset,
   type ProspectListFilters,
 } from "../../lib/prospectListFilters";
+
+import {
+  ProspectListPanelDivider,
+  ProspectListPanelSection,
+} from "./ProspectListPanelSection";
 
 interface ProspectListFilterPanelProps {
   open: boolean;
@@ -45,30 +49,6 @@ interface ProspectListFilterPanelProps {
   draftFilters: ProspectListFilters;
   onDraftFiltersChange: (filters: ProspectListFilters) => void;
   className?: string;
-}
-
-function Section({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="space-y-3 px-4 text-left">
-      <div>
-        <h3 className="text-sm font-medium">{title}</h3>
-        <p className="text-muted-foreground mt-1.5 text-xs">↳ {description}</p>
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function SectionDivider() {
-  return <Separator className="my-4" />;
 }
 
 export function ProspectListFilterPanel({
@@ -238,7 +218,7 @@ export function ProspectListFilterPanel({
         />
         <ScrollArea className="min-h-0 flex-1 overscroll-contain">
           <PageContent className="space-y-0 py-4">
-            <Section
+            <ProspectListPanelSection
               title="Match score"
               description={`Focus on ${entityPluralLower} within the match-score range you want.`}
             >
@@ -256,11 +236,11 @@ export function ProspectListFilterPanel({
                 supportingTextId={helperId}
                 onRangeChange={handleFitScoreChange}
               />
-            </Section>
+            </ProspectListPanelSection>
 
-            <SectionDivider />
+            <ProspectListPanelDivider />
 
-            <Section
+            <ProspectListPanelSection
               title="Date"
               description={`Show ${entityPluralLower} found within a specific window.`}
             >
@@ -292,11 +272,11 @@ export function ProspectListFilterPanel({
                   className="w-full min-w-0"
                 />
               ) : null}
-            </Section>
+            </ProspectListPanelSection>
 
-            <SectionDivider />
+            <ProspectListPanelDivider />
 
-            <Section
+            <ProspectListPanelSection
               title="Type"
               description="Choose whether to show individual profiles, organization profiles, or both."
             >
@@ -316,11 +296,11 @@ export function ProspectListFilterPanel({
                   <SelectItem value="organization">Organizations</SelectItem>
                 </SelectContent>
               </Select>
-            </Section>
+            </ProspectListPanelSection>
 
-            <SectionDivider />
+            <ProspectListPanelDivider />
 
-            <Section
+            <ProspectListPanelSection
               title="Platform(s)"
               description={`Show ${entityPluralLower} found on a specific platform.`}
             >
@@ -340,7 +320,7 @@ export function ProspectListFilterPanel({
                   <SelectItem value="linkedin">LinkedIn</SelectItem>
                 </SelectContent>
               </Select>
-            </Section>
+            </ProspectListPanelSection>
           </PageContent>
         </ScrollArea>
       </PageLayout>
