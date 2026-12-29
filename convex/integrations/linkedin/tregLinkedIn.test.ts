@@ -794,6 +794,7 @@ describe("routed treg primary (#229) and language/exclusion search", () => {
 
   test("routes filtered people searches to harvestapi.linkedin.leads.search without dropping filters", async () => {
     vi.stubEnv("TREG_API_KEY", "test-token");
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
     const fetchMock = vi.fn().mockResolvedValue(
       Response.json({
         elements: [
@@ -810,24 +811,32 @@ describe("routed treg primary (#229) and language/exclusion search", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    const page = await searchTregLinkedInPeoplePage(makeCtx(), {
-      query: "Growth Product Manager",
-      searchMode: "title",
-      profileLanguage: "ru",
-      excludeLocations: ["Russia", "Belarus"],
-      start: 0,
-      count: 10,
-    });
+    try {
+      const page = await searchTregLinkedInPeoplePage(makeCtx(), {
+        query: "Growth Product Manager",
+        searchMode: "title",
+        profileLanguage: "ru",
+        excludeLocations: ["Russia", "Belarus"],
+        start: 0,
+        count: 10,
+      });
 
-    expect(page.people).toHaveLength(1);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const url = new URL(String(fetchMock.mock.calls[0]?.[0]));
-    expect(url.pathname).toBe("/call/harvestapi.linkedin.leads.search");
-    expect(url.searchParams.get("currentJobTitles")).toBe(
-      "Growth Product Manager"
-    );
-    expect(url.searchParams.get("profileLanguages")).toBe("ru");
-    expect(url.searchParams.get("excludeLocations")).toBe("Russia,Belarus");
+      expect(page.people).toHaveLength(1);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const url = new URL(String(fetchMock.mock.calls[0]?.[0]));
+      expect(url.pathname).toBe("/call/harvestapi.linkedin.leads.search");
+      expect(url.searchParams.get("currentJobTitles")).toBe(
+        "Growth Product Manager"
+      );
+      expect(url.searchParams.get("profileLanguages")).toBe("ru");
+      expect(url.searchParams.get("excludeLocations")).toBe("Russia,Belarus");
+      expect(timeoutSpy).toHaveBeenCalledWith(60_000);
+      expect(fetchMock.mock.calls[0]?.[1]?.signal).toBe(
+        timeoutSpy.mock.results[0]?.value
+      );
+    } finally {
+      timeoutSpy.mockRestore();
+    }
   });
 
   test("uses treg.people.search for unfiltered people searches", async () => {
