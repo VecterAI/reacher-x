@@ -67,7 +67,7 @@ export const MAX_PROSPECT_EXPORT_ROWS = 200_000;
 export const PROSPECT_EXPORT_TTL_MS = 24 * 60 * 60 * 1000;
 /**
  * A step that made no progress for this long crashed without reporting it
- * (steps take seconds, and actions stop at 10 minutes).
+ * (steps take seconds).
  */
 const PROSPECT_EXPORT_STALL_MS = 15 * 60 * 1000;
 /** Small, since each export can hold 100 files. */
@@ -515,6 +515,7 @@ export const runProspectExportStepInternal = internalAction({
         internal.prospectExports.recordProspectExportChunkInternal,
         {
           exportId: args.exportId,
+          startedFrom: job.updatedAt,
           storageId,
           addedRows: lines.length,
           next: reachedCap ? null : page.next,
@@ -539,6 +540,8 @@ export const runProspectExportStepInternal = internalAction({
 export const recordProspectExportChunkInternal = internalMutation({
   args: {
     exportId: v.id("prospectExports"),
+    /** `updatedAt` when the step began; a slow step can't add rows twice. */
+    startedFrom: v.number(),
     storageId: v.union(v.id("_storage"), v.null()),
     addedRows: v.number(),
     next: v.union(scanPositionValidator, v.null()),
@@ -546,7 +549,7 @@ export const recordProspectExportChunkInternal = internalMutation({
   },
   handler: async (ctx, args): Promise<boolean> => {
     const job = await ctx.db.get(args.exportId);
-    if (!job || job.status !== "running") {
+    if (job?.status !== "running" || job.updatedAt !== args.startedFrom) {
       return false;
     }
 

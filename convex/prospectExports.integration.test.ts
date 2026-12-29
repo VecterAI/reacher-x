@@ -445,7 +445,22 @@ test("a stalled export fails, and a retry carries on to a complete file", async 
     })
   ).toMatchObject({ status: "failed", downloadUrls: [] });
 
+  vi.advanceTimersByTime(1000);
   await owner.mutation(api.prospectExports.retryProspectExport, { exportId });
+  // The stalled step comes back late; its rows must not be added twice.
+  expect(
+    await t.mutation(
+      internal.prospectExports.recordProspectExportChunkInternal,
+      {
+        exportId,
+        startedFrom: job.updatedAt,
+        storageId: null,
+        addedRows: 50,
+        next: null,
+        truncated: false,
+      }
+    )
+  ).toBe(false);
   await runBackgroundSteps(t);
   expect(
     await owner.query(api.prospectExports.getLatestProspectExport, {
