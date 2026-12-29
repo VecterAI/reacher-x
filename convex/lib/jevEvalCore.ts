@@ -215,6 +215,9 @@ const WORK_HISTORY_ENTRY_KEYS = [
   "companyIndustry",
 ] as const;
 
+const WORK_HISTORY_ENTRY_DESCRIPTION_MAX_CHARS = 4_000;
+const WORK_HISTORY_ENTRY_FIELD_MAX_CHARS = 1_000;
+
 /**
  * Keeps only qualification-relevant fields from work-history entries so noisy
  * provider metadata does not crowd out later roles under the per-field char cap.
@@ -224,7 +227,11 @@ function projectWorkHistoryEntries(value: unknown): unknown {
   const projected: unknown[] = [];
   for (const entry of value) {
     if (typeof entry === "string") {
-      projected.push(entry);
+      const normalized = truncateText(
+        entry,
+        WORK_HISTORY_ENTRY_FIELD_MAX_CHARS
+      );
+      if (normalized) projected.push(normalized);
       continue;
     }
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
@@ -235,7 +242,14 @@ function projectWorkHistoryEntries(value: unknown): unknown {
     for (const key of WORK_HISTORY_ENTRY_KEYS) {
       const fieldValue = record[key];
       if (fieldValue === undefined || fieldValue === null) continue;
-      if (typeof fieldValue === "string" && fieldValue.trim().length === 0) {
+      if (typeof fieldValue === "string") {
+        const cap =
+          key === "description"
+            ? WORK_HISTORY_ENTRY_DESCRIPTION_MAX_CHARS
+            : WORK_HISTORY_ENTRY_FIELD_MAX_CHARS;
+        const normalized = truncateText(fieldValue, cap);
+        if (normalized.length === 0) continue;
+        filtered[key] = normalized;
         continue;
       }
       filtered[key] = fieldValue;
@@ -408,7 +422,9 @@ export function buildJevProfileText(
   profileData: Record<string, unknown>
 ): string {
   const positions = Array.isArray(profileData.position)
-    ? profileData.position.filter(isRecord).slice(0, MAX_PROFILE_CANDIDATE_POSITIONS)
+    ? profileData.position
+        .filter(isRecord)
+        .slice(0, MAX_PROFILE_CANDIDATE_POSITIONS)
     : [];
   const summaryParts: string[] = [];
   if (isRecord(profileData.experienceSummary)) {

@@ -945,4 +945,38 @@ describe("appendJevProfileCandidate and profile projection", () => {
     expect((profile.position as unknown[]).length).toBeGreaterThan(0);
     expect((profile.position as unknown[]).length).toBeLessThan(10);
   });
+
+  test("truncates an oversized first role description instead of dropping work history", () => {
+    const bundle = buildJevQualificationState({
+      icpDescription: "Find senior engineers.",
+      targetingSpec: spec,
+      profileData: {
+        ...liProfile,
+        position: [
+          {
+            title: "Staff Security Engineer",
+            companyName: "Big Corp",
+            description: "a".repeat(20_000),
+          },
+          {
+            title: "Cloud Security Engineer",
+            companyName: "Previous Corp",
+            description: "Built AWS guardrails.",
+          },
+        ],
+      },
+      candidates: [],
+      currentUtcDate: CURRENT_DATE,
+    });
+    const profile = bundle.state.prospect_profile as Record<string, unknown>;
+    const positions = profile.position as Array<Record<string, unknown>>;
+    expect(positions).toHaveLength(2);
+    expect(positions[0].title).toBe("Staff Security Engineer");
+    expect(positions[0].companyName).toBe("Big Corp");
+    expect((positions[0].description as string).length).toBeLessThanOrEqual(
+      4001
+    );
+    expect(positions[1].title).toBe("Cloud Security Engineer");
+    expect(JSON.stringify(positions).length).toBeLessThanOrEqual(12_000);
+  });
 });

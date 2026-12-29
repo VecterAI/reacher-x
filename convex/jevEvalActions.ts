@@ -16,6 +16,7 @@ import {
 } from "./lib/jevClient";
 import {
   aggregateJevComparisons,
+  appendJevProfileCandidate,
   buildJevQualificationQuestions,
   buildJevQualificationState,
   compareJevReplayWithStored,
@@ -64,6 +65,7 @@ type ReplayableProspect = {
   evidencePosts: Array<Record<string, unknown>>;
   data: unknown;
   qualificationProfileData?: unknown;
+  discoverySource?: string | null;
 };
 
 type JevEvalActionReturn = {
@@ -185,7 +187,7 @@ export const runJevReplayEval = internalAction({
         data: prospect.data,
         qualificationProfileData: prospect.qualificationProfileData,
       });
-      const candidates: QualificationCandidate[] =
+      const socialCandidates: QualificationCandidate[] =
         prepareQualificationCandidates({
           platform: prospect.platform,
           evidencePosts: prospect.evidencePosts.slice(0, MAX_CANDIDATE_POSTS),
@@ -193,6 +195,13 @@ export const runJevReplayEval = internalAction({
           discoveryQueries: prospect.qualificationKeywords,
           additionalAuthorIds: getJevFallbackAuthorIds(prospect.data),
         });
+      const candidates = appendJevProfileCandidate({
+        platform: prospect.platform,
+        discoverySource: prospect.discoverySource ?? undefined,
+        profileData,
+        discoveryQueries: prospect.qualificationKeywords,
+        candidates: socialCandidates,
+      });
 
       const stored: StoredQualificationSnapshot = {
         status: prospect.qualificationStatus ?? undefined,

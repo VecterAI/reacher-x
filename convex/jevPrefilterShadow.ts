@@ -13,9 +13,11 @@ import { internalAction } from "./lib/functionBuilders";
 import { resolveJevPrefilterMode } from "./jevPrefilterStore";
 import { callJevDecisions, getJevModel } from "./lib/jevClient";
 import {
+  appendJevProfileCandidate,
   buildJevQualificationQuestions,
   buildJevQualificationState,
   hasSubstantiveProfileData,
+  replayJevQualification,
 } from "./lib/jevEvalCore";
 import {
   evaluateJevHardFailSignals,
@@ -27,6 +29,7 @@ import {
 import { prepareQualificationCandidates } from "./lib/qualificationEvidenceCore";
 import { buildLegacyWorkspaceTargetingSpec } from "./lib/targetingSpecCore";
 import { formatSyntheticTargetingExamples } from "./lib/syntheticProfileCore";
+import { QUALIFICATION_THRESHOLD } from "../shared/lib/qualificationConstants";
 import { getCurrentUTCTimestamp } from "../shared/lib/utils/time/timeUtils";
 
 // Mirrors qualificationCore.MAX_EVIDENCE_POSTS (kept local to avoid importing
@@ -75,14 +78,21 @@ export const runJevPrefilterShadowInternal = internalAction({
         data: prospect.data,
         qualificationProfileData: prospect.qualificationProfileData,
       });
-      const candidates = prepareQualificationCandidates({
+      const socialCandidates = prepareQualificationCandidates({
         platform: prospect.platform,
         evidencePosts: prospect.evidencePosts.slice(0, MAX_CANDIDATE_POSTS),
         profileData,
         discoveryQueries: prospect.qualificationKeywords,
         additionalAuthorIds: getJevFallbackAuthorIds(prospect.data),
       });
-      const hasPosts = candidates.length > 0;
+      const candidates = appendJevProfileCandidate({
+        platform: prospect.platform,
+        discoverySource: prospect.discoverySource ?? undefined,
+        profileData,
+        discoveryQueries: prospect.qualificationKeywords,
+        candidates: socialCandidates,
+      });
+      const hasPosts = socialCandidates.length > 0;
       const targetingSpec =
         workspace.targetingSpec ??
         buildLegacyWorkspaceTargetingSpec({
@@ -137,9 +147,8 @@ export const runJevPrefilterShadowInternal = internalAction({
         targetingSpec,
         candidates,
         includeActivityCriteria: hasPosts,
-        criterionIds: eligibleCriterionIds,
-        includeGoalAssessment: false,
-        includeSupportQuestions: false,
+        includeGoalAssessment: true,
+        includeSupportQuestions: true,
       });
 
       const call = await callJevDecisions({
@@ -152,6 +161,13 @@ export const runJevPrefilterShadowInternal = internalAction({
         answers: call.response.answers,
         hasPosts,
       });
+      const replay = replayJevQualification({
+        targetingSpec,
+        candidates,
+        answers: call.response.answers,
+        now,
+        threshold: QUALIFICATION_THRESHOLD,
+      });
       const resolvedModel = call.response.model || getJevModel();
 
       await ctx.runMutation(
@@ -163,6 +179,8 @@ export const runJevPrefilterShadowInternal = internalAction({
           decision: signals.decision,
           reasons: signals.reasonCodes,
           botProbability: signals.botProbability,
+          shadowReplayScore: replay.breakdown.total,
+          shadowReplayQualified: replay.qualified,
           model: resolvedModel,
           costUsd: call.response.usage.cost,
           latencyMs: call.latencyMs,
@@ -171,7 +189,7 @@ export const runJevPrefilterShadowInternal = internalAction({
       );
 
       console.info(
-        `[JevPrefilter] mode=${mode} prospect=${args.prospectId} decision=${signals.decision} profileOnly=${!hasPosts} reasons=${signals.reasonCodes.join(",") || "none"} cost=$${call.response.usage.cost.toFixed(4)} latency=${call.latencyMs}ms`
+        `[JevPrefilter] mode=${mode} prospect=${args.prospectId} decision=${signals.decision} replayScore=${replay.breakdown.total} profileOnly=${!hasPosts} reasons=${signals.reasonCodes.join(",") || "none"} cost=$${call.response.usage.cost.toFixed(4)} latency=${call.latencyMs}ms`
       );
 
       return {
