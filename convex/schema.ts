@@ -1008,6 +1008,8 @@ export default defineSchema({
     decision: jevPrefilterDecisionValidator,
     reasons: v.array(v.string()),
     botProbability: v.optional(v.number()),
+    shadowReplayScore: v.optional(v.number()),
+    shadowReplayQualified: v.optional(v.boolean()),
     model: v.string(),
     costUsd: v.number(),
     latencyMs: v.number(),

@@ -126,6 +126,7 @@ export const getJevEvalProspectInternal = internalQuery({
       evidencePosts: prospect.evidencePosts ?? [],
       data: prospect.data,
       qualificationProfileData: prospect.qualificationProfileData ?? null,
+      discoverySource: prospect.discoverySource ?? null,
     };
   },
 });

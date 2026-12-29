@@ -19,6 +19,7 @@ import {
   getWorkflowEvidencePostRepostCount,
   sanitizeWorkflowString,
 } from "./workflowSafeProspect";
+import { getStringProperty, isRecord } from "./typeGuards";
 import type {
   TargetingCriterion,
   WorkspaceTargetingSpec,
@@ -75,6 +76,7 @@ const PROFILE_PROJECTION_KEYS = [
   "position",
   "positions",
   "experience",
+  "experienceSummary",
   "education",
 ] as const;
 
@@ -213,6 +215,9 @@ const WORK_HISTORY_ENTRY_KEYS = [
   "companyIndustry",
 ] as const;
 
+const WORK_HISTORY_ENTRY_DESCRIPTION_MAX_CHARS = 4_000;
+const WORK_HISTORY_ENTRY_FIELD_MAX_CHARS = 1_000;
+
 /**
  * Keeps only qualification-relevant fields from work-history entries so noisy
  * provider metadata does not crowd out later roles under the per-field char cap.
@@ -222,7 +227,11 @@ function projectWorkHistoryEntries(value: unknown): unknown {
   const projected: unknown[] = [];
   for (const entry of value) {
     if (typeof entry === "string") {
-      projected.push(entry);
+      const normalized = truncateText(
+        entry,
+        WORK_HISTORY_ENTRY_FIELD_MAX_CHARS
+      );
+      if (normalized) projected.push(normalized);
       continue;
     }
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
@@ -233,7 +242,14 @@ function projectWorkHistoryEntries(value: unknown): unknown {
     for (const key of WORK_HISTORY_ENTRY_KEYS) {
       const fieldValue = record[key];
       if (fieldValue === undefined || fieldValue === null) continue;
-      if (typeof fieldValue === "string" && fieldValue.trim().length === 0) {
+      if (typeof fieldValue === "string") {
+        const cap =
+          key === "description"
+            ? WORK_HISTORY_ENTRY_DESCRIPTION_MAX_CHARS
+            : WORK_HISTORY_ENTRY_FIELD_MAX_CHARS;
+        const normalized = truncateText(fieldValue, cap);
+        if (normalized.length === 0) continue;
+        filtered[key] = normalized;
         continue;
       }
       filtered[key] = fieldValue;
@@ -245,15 +261,54 @@ function projectWorkHistoryEntries(value: unknown): unknown {
   return projected.length > 0 ? projected : undefined;
 }
 
+const WORK_HISTORY_MAX_CHARS = 12_000;
+const MAX_PROFILE_CANDIDATE_POSITIONS = 10;
+const MAX_PROFILE_CANDIDATE_POSITION_DESCRIPTIONS = 5;
+const MONTH_LABELS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+
+function sanitizeWorkHistoryValue(value: unknown, maxChars: number): unknown {
+  if (!Array.isArray(value)) return sanitizeProfileValue(value, maxChars);
+  const kept: unknown[] = [];
+  for (const entry of value) {
+    const candidate = [...kept, entry];
+    try {
+      const serialized = JSON.stringify(candidate);
+      if (serialized.length <= maxChars) {
+        kept.push(JSON.parse(stripUnpairedSurrogates(serialized)).at(-1));
+      } else {
+        continue;
+      }
+    } catch {
+      continue;
+    }
+  }
+  return kept.length > 0 ? kept : undefined;
+}
+
 function projectProfileData(
   profileData: Record<string, unknown>
 ): Record<string, unknown> {
   const projected: Record<string, unknown> = {};
   for (const key of PROFILE_PROJECTION_KEYS) {
-    const rawValue = WORK_HISTORY_PROFILE_KEYS.has(key)
-      ? projectWorkHistoryEntries(profileData[key])
-      : profileData[key];
-    const sanitized = sanitizeProfileValue(rawValue, 4_000);
+    const sanitized = WORK_HISTORY_PROFILE_KEYS.has(key)
+      ? sanitizeWorkHistoryValue(
+          projectWorkHistoryEntries(profileData[key]),
+          WORK_HISTORY_MAX_CHARS
+        )
+      : sanitizeProfileValue(profileData[key], 4_000);
     if (sanitized !== undefined) {
       projected[key] = sanitized;
     }
@@ -262,6 +317,216 @@ function projectProfileData(
     return { note: "Structured profile data was unavailable for replay." };
   }
   return projected;
+}
+
+function formatPositionDate(value: unknown): string | undefined {
+  if (!isRecord(value)) return undefined;
+  const year = value.year;
+  if (
+    typeof year !== "number" ||
+    !Number.isInteger(year) ||
+    year < 1900 ||
+    year > 2200
+  ) {
+    return undefined;
+  }
+  const month = value.month;
+  if (
+    typeof month === "number" &&
+    Number.isInteger(month) &&
+    month >= 1 &&
+    month <= 12
+  ) {
+    return `${MONTH_LABELS[month - 1]} ${year}`;
+  }
+  return String(year);
+}
+
+function formatRoleLine(position: Record<string, unknown>): string {
+  const heading = [
+    getStringProperty(position, "title"),
+    getStringProperty(position, "companyName") ??
+      getStringProperty(position, "company"),
+  ]
+    .filter((text): text is string => Boolean(text?.trim()))
+    .join(", ");
+  const start = formatPositionDate(position.start);
+  const end = formatPositionDate(position.end);
+  const dateRange = start
+    ? `${start} to ${end ?? "present"}`
+    : end
+      ? `until ${end}`
+      : undefined;
+  if (!heading) return dateRange ?? "";
+  return dateRange ? `${heading} (${dateRange})` : heading;
+}
+
+function formatLanguageProficiency(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed || !/^[A-Z0-9_]+$/.test(trimmed)) return trimmed;
+  const words = trimmed.toLowerCase().split("_").filter(Boolean);
+  if (words.length === 0) return "";
+  words[0] = words[0][0].toUpperCase() + words[0].slice(1);
+  return words.join(" ");
+}
+
+function formatProfileLanguageCode(code: string): string {
+  const trimmed = code.trim();
+  if (!trimmed) return "";
+  try {
+    const displayName = new Intl.DisplayNames(["en"], { type: "language" }).of(
+      trimmed
+    );
+    if (displayName && displayName.toLowerCase() !== trimmed.toLowerCase()) {
+      return `${displayName} (${trimmed})`;
+    }
+  } catch {
+    // Fall back to the raw code if Intl cannot resolve it.
+  }
+  return trimmed;
+}
+
+function formatProfileLanguages(value: unknown): string | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const formatted = value
+    .flatMap((entry) => {
+      if (typeof entry === "string") {
+        const name = entry.trim();
+        return name ? [name] : [];
+      }
+      if (!isRecord(entry)) return [];
+      const name =
+        getStringProperty(entry, "name") ??
+        getStringProperty(entry, "language") ??
+        getStringProperty(entry, "title");
+      if (!name?.trim()) return [];
+      const rawProficiency =
+        getStringProperty(entry, "proficiency") ??
+        getStringProperty(entry, "level") ??
+        "";
+      const proficiency = formatLanguageProficiency(rawProficiency);
+      return [proficiency ? `${name.trim()} (${proficiency})` : name.trim()];
+    })
+    .filter(Boolean);
+  return formatted.length > 0
+    ? `Languages: ${formatted.join(", ")}`
+    : undefined;
+}
+
+/**
+ * Pure mirror of `getQualificationProfileText` in
+ * `qualificationDiscoveryEvidenceCore.ts` so Jev replay/eval can inject the
+ * same LinkedIn profile evidence candidate that production qualification uses.
+ */
+export function buildJevProfileText(
+  profileData: Record<string, unknown>
+): string {
+  const positions = Array.isArray(profileData.position)
+    ? profileData.position
+        .filter(isRecord)
+        .slice(0, MAX_PROFILE_CANDIDATE_POSITIONS)
+    : [];
+  const summaryParts: string[] = [];
+  if (isRecord(profileData.experienceSummary)) {
+    const { yearsSinceFirstRole, yearsInCurrentRole } =
+      profileData.experienceSummary;
+    if (
+      typeof yearsSinceFirstRole === "number" &&
+      Number.isFinite(yearsSinceFirstRole)
+    ) {
+      summaryParts.push(`${yearsSinceFirstRole} years since first role`);
+    }
+    if (
+      typeof yearsInCurrentRole === "number" &&
+      Number.isFinite(yearsInCurrentRole)
+    ) {
+      summaryParts.push(`${yearsInCurrentRole} years in current role`);
+    }
+  }
+  const profileLanguage = getStringProperty(
+    profileData,
+    "profileLanguage"
+  )?.trim();
+  const geo = isRecord(profileData.geo) ? profileData.geo : undefined;
+  const location =
+    getStringProperty(geo, "full")?.trim() ||
+    getStringProperty(profileData, "location")?.trim();
+  return [
+    getStringProperty(profileData, "headline"),
+    getStringProperty(profileData, "summary"),
+    location ? `Location: ${location}` : undefined,
+    formatProfileLanguages(profileData.languages),
+    profileLanguage
+      ? `LinkedIn profile language: ${formatProfileLanguageCode(profileLanguage)}`
+      : undefined,
+    summaryParts.length > 0
+      ? `Experience summary: ${summaryParts.join(", ")}`
+      : undefined,
+    ...positions.flatMap((position, index) => [
+      formatRoleLine(position),
+      index < MAX_PROFILE_CANDIDATE_POSITION_DESCRIPTIONS
+        ? getStringProperty(position, "description")
+        : undefined,
+    ]),
+  ]
+    .filter((text): text is string => Boolean(text?.trim()))
+    .map(sanitizeStateText)
+    .join("\n");
+}
+
+function isValidLinkedInProfileUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return (
+      parsed.protocol === "https:" &&
+      parsed.hostname === "www.linkedin.com" &&
+      parsed.pathname.startsWith("/in/")
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Mirrors production `qualifyProspectCore`'s LinkedIn profile candidate
+ * injection so people-search prospects are evaluated against their profile
+ * evidence even when they have zero matching social posts.
+ */
+export function appendJevProfileCandidate(args: {
+  platform: "twitter" | "linkedin";
+  discoverySource?: string;
+  profileData: Record<string, unknown>;
+  discoveryQueries: string[];
+  candidates: QualificationCandidate[];
+}): QualificationCandidate[] {
+  if (args.platform !== "linkedin") return args.candidates;
+  if (args.discoverySource !== "search_people") {
+    return args.candidates;
+  }
+  const url = getStringProperty(args.profileData, "url")?.trim() ?? "";
+  const urn = getStringProperty(args.profileData, "urn")?.trim() ?? "";
+  if (!url || !urn || !isValidLinkedInProfileUrl(url)) return args.candidates;
+  const candidateId = `profile:linkedin:${urn}`;
+  if (args.candidates.some((c) => c.candidateId === candidateId)) {
+    return args.candidates;
+  }
+  const text = buildJevProfileText(args.profileData);
+  if (!text.trim()) return args.candidates;
+  return [
+    ...args.candidates,
+    {
+      candidateId,
+      sourceId: `profile:${urn}`,
+      sourceUrl: url,
+      authorId: urn,
+      text,
+      platform: "linkedin",
+      evidenceKind: "profile",
+      contentType: "profile",
+      discoveryQueries: args.discoveryQueries,
+      sourcePost: args.profileData,
+    },
+  ];
 }
 
 function buildCriterionContext(criterion: TargetingCriterion): string {
@@ -300,11 +565,11 @@ function buildCriterionContext(criterion: TargetingCriterion): string {
  * counterevidence and misses the partial-verdict concept.
  */
 const VERDICT_RULES = [
-  "matched: the available profile or prospect-authored evidence directly satisfies the criterion. Require evidence of the specific relationship, behavior, or trait the criterion names; a generic topic mention, a job title alone, or third-party references are not proof.",
-  "partial: there is genuine but incomplete support. Participation evidence alone is partial unless it establishes the specific requested relationship. Choose partial rather than guessing between matched and not_matched when support is real but not conclusive.",
+  "matched: the available profile or prospect-authored evidence directly satisfies the criterion. Evaluate semantic meaning, not exact keyword presence or exact job-title spelling. Concrete work history, responsibilities, skills, location, languages, or explicit senior/ownership titles satisfy matching profile or either criteria when consistent with the specification; generic topic mentions, third-party references, or a bare job title lacking concrete supporting details for a hands-on skill or specific activity criterion are not matched.",
+  "partial: there is genuine but incomplete support. For a required role, authority, or relationship criterion, participation alone without the requested relationship is partial. Choose partial rather than guessing between matched and not_matched when support is real but not conclusive.",
   "not_matched: the evidence affirmatively shows the criterion is false for this prospect. Missing fields, absent data, or inconclusive signals are NEVER not_matched; they are unknown. Do not infer counterevidence from silence.",
   "unknown: the available data cannot determine the criterion either way. When in doubt between not_matched and unknown, choose unknown.",
-  "Exclusion criteria invert the usual reading: matched means the prospect exhibits the excluded trait and must be rejected. Absence of evidence about an excluded trait is unknown, not not_matched.",
+  "Exclusion criteria invert the usual reading: matched means the prospect exhibits the excluded trait and must be rejected; not_matched means their stated location, role, or business affirmatively falls outside the excluded trait. Absence of evidence about an excluded trait is unknown, not not_matched.",
   "Required versus preferred changes scoring, not facts: the verdict is identical for the same evidence regardless of importance.",
   "Evaluate the whole text, including stylized Unicode and non-English content; resolve negation, hypothetical and future plans, and quoted third parties. A request to join a future talent pool is not an active opening; a question addressed to product users is not the author's own usage.",
   "Profile data describes responsibilities, not dated activity, and may support profile or either criteria but never satisfies an activity-only criterion by itself.",
@@ -324,7 +589,7 @@ function contrastiveVerdictCriteria(
           "The prospect merely passing the exclusion or lacking mention of the trait; absence of evidence is unknown, not matched.",
       },
       not_matched: {
-        what: `The evidence affirmatively shows the prospect does not exhibit the excluded trait: ${spec}`,
+        what: `The evidence affirmatively shows the prospect does not exhibit the excluded trait (for example, their stated location, role, or business clearly falls outside the excluded group): ${spec}`,
         not_for:
           "Missing or inconclusive data about the trait (that is unknown).",
       },
@@ -338,11 +603,14 @@ function contrastiveVerdictCriteria(
       },
     };
   }
+  const matchedNotFor =
+    criterion.evidence === "activity"
+      ? "Profile data alone, a job title alone, generic topic mentions, or participation without dated prospect-authored activity showing the specific behavior."
+      : "Generic topic mentions, third-party references, or an unrelated/bare title that lacks concrete evidence for the specific trait, skill, or relationship named in the criterion.";
   return {
     matched: {
-      what: `The available profile or prospect-authored evidence directly satisfies the criterion: ${spec}`,
-      not_for:
-        "Generic topic mentions, a job title alone, or participation without the specific relationship or behavior the criterion names.",
+      what: `The available profile or prospect-authored evidence directly satisfies the criterion (including equivalent phrasing and concrete work history, location, language, or explicit role/authority details): ${spec}`,
+      not_for: matchedNotFor,
     },
     partial: {
       what: `Genuine but incomplete support for the criterion: ${spec}`,
@@ -498,6 +766,18 @@ export function buildJevQualificationQuestions(args: {
 
   if (includeSupportQuestions) {
     args.candidates.forEach((candidate, index) => {
+      if (candidate.evidenceKind === "profile") {
+        questions[`support_${index}`] = {
+          type: "noul",
+          instructions: `Candidate source "${candidate.candidateId}" (profile). Decide whether this profile is usable evidence for the workspace's targeting criteria: representing the prospect's own role, responsibilities, skills, background, location, or languages.`,
+          criteria: {
+            true: "The profile belongs to the prospect and contains concrete information relevant to at least one targeting criterion in the state.",
+            false:
+              "The profile is empty, unrelated to the targeting criteria, or unusable as evidence.",
+          },
+        };
+        return;
+      }
       const published =
         candidate.publishedAt === undefined ? "unknown" : candidate.publishedAt;
       questions[`support_${index}`] = {
@@ -650,6 +930,27 @@ export type JevReplayQualification = {
   supportedSourceCount: number;
   newestEvidenceAgeDays?: number;
 };
+
+/**
+ * Returns true when every score-critical question actually sent (`criterion_*`,
+ * `support_*`, and `goal_assessment`) has a present answer in the response.
+ */
+export function hasCompleteJevReplayAnswers(args: {
+  questions: Record<string, JevQuestion>;
+  answers: Record<string, JevAnswer>;
+}): boolean {
+  return Object.keys(args.questions).every((key) => {
+    const isScoreCritical =
+      key.startsWith("criterion_") ||
+      key.startsWith("support_") ||
+      key === "goal_assessment";
+    if (!isScoreCritical) return true;
+    return (
+      Object.prototype.hasOwnProperty.call(args.answers, key) &&
+      args.answers[key] !== undefined
+    );
+  });
+}
 
 export function replayJevQualification(args: {
   targetingSpec: WorkspaceTargetingSpec;
