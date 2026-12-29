@@ -29,6 +29,9 @@ const app = defineApp({
     JEV_PREFILTER_MODE: v.optional(
       v.union(v.literal("off"), v.literal("shadow"), v.literal("enforce"))
     ),
+    // Off by default: replaces the two-step prospecting keyword/query planning
+    // calls with a single fast 1-shot candidate pool filtered by Jev.
+    DISCOVERY_FAST_QUERY_GEN_ENABLED: v.optional(v.string()),
     // Emergency brake: stops recovery/retry crons and the tenant dispatcher
     // from starting autonomous background work without a redeploy.
     PAUSE_AUTONOMOUS_JOBS: v.optional(v.string()),

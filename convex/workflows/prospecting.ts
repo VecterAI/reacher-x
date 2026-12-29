@@ -1,6 +1,7 @@
 import { notifyWorkspacePlanLimitReached } from "../lib/planLimitNotificationCore";
 import { getLearningTargetingFingerprint } from "../lib/learningTargetingHelpers";
 import { hasLinkedInAuthorIdentity } from "../lib/discoveryQueryPlanningCore";
+import { isFastSocialQueryGenEnabled } from "../lib/fastSocialQueryGenCore";
 // convex/workflows/prospecting.ts
 // Continuous 24/7 prospecting workflow using Convex Workflow component
 //
@@ -435,44 +436,110 @@ export const prospectingWorkflow = workflow.define({
       };
     }
 
-    // Step 4: Generate prospecting keywords from synthetic posts
-    const keywordsResult = await step.runAction(
-      internal.agents.internal.generateProspectingKeywordsAction,
-      {
-        workspaceId: args.workspaceId,
-        syntheticPosts: allSyntheticPosts,
-        businessContext: buildDiscoveryBusinessContext(workspace),
-        useCaseKey: workspace.useCaseKey,
-      },
-      { retry: runtimeConfig.retries.ai }
+    // Steps 4 & 5: Generate discovery queries.
+    // Read the flag directly like getSystemRuntimeConfig() above so no extra
+    // workflow step is inserted before Step 4 (preserving replay safety for
+    // in-flight workflows while the flag is off by default).
+    // When DISCOVERY_FAST_QUERY_GEN_ENABLED is true/1, run the 1-shot fast
+    // pool + Jev Decisions filter action first and fall back to the legacy
+    // two-step keyword/query conversion flow on any error.
+    const fastQueryGenEnabled = isFastSocialQueryGenEnabled(
+      process.env.DISCOVERY_FAST_QUERY_GEN_ENABLED
     );
+    let prospectingKeywords: string[] | undefined;
+    let socialQueriesResult:
+      | {
+          success: boolean;
+          socialQueries?: string[];
+          queryMetadata?: QueryMetadataRecord[];
+          error?: string;
+        }
+      | undefined;
 
-    if (!keywordsResult.success || !keywordsResult.prospectingKeywords) {
-      throw new Error(keywordsResult.error || "Failed to generate keywords");
+    if (fastQueryGenEnabled) {
+      try {
+        const fastResult = await step.runAction(
+          internal.agents.internal.generateFastSocialQueriesAction,
+          {
+            workspaceId: args.workspaceId,
+            workspaceName: workspace.name,
+            syntheticPosts: allSyntheticPosts,
+            platforms: ["twitter", "linkedin"],
+            businessContext: buildDiscoveryBusinessContext(workspace),
+            targetingSpec: workspace.targetingSpec,
+            useCaseKey: workspace.useCaseKey,
+          },
+          { retry: runtimeConfig.retries.ai }
+        );
+        if (fastResult.success && fastResult.socialQueries?.length) {
+          prospectingKeywords = (fastResult.seedKeywords ?? []).slice(
+            0,
+            runtimeConfig.batch.seedKeywordsPerCycle
+          );
+          socialQueriesResult = fastResult;
+        } else {
+          prospectingWorkflowLogger.warn(
+            "Fast 1-shot query generation unavailable; falling back to two-step flow",
+            {
+              workspaceId: String(args.workspaceId),
+              workspaceName: workspace.name,
+              error: fastResult.error ?? "No queries returned",
+            }
+          );
+        }
+      } catch (err) {
+        prospectingWorkflowLogger.warn(
+          "Fast 1-shot query generation threw; falling back to two-step flow",
+          {
+            workspaceId: String(args.workspaceId),
+            workspaceName: workspace.name,
+            error: stringifyUnknownError(err),
+          }
+        );
+      }
     }
 
-    const prospectingKeywords = keywordsResult.prospectingKeywords.slice(
-      0,
-      runtimeConfig.batch.seedKeywordsPerCycle
-    );
+    if (!socialQueriesResult) {
+      // Step 4: Generate prospecting keywords from synthetic posts
+      const keywordsResult = await step.runAction(
+        internal.agents.internal.generateProspectingKeywordsAction,
+        {
+          workspaceId: args.workspaceId,
+          syntheticPosts: allSyntheticPosts,
+          businessContext: buildDiscoveryBusinessContext(workspace),
+          useCaseKey: workspace.useCaseKey,
+        },
+        { retry: runtimeConfig.retries.ai }
+      );
 
-    // Step 5: Convert to social queries
-    const socialQueriesResult = await step.runAction(
-      internal.agents.internal.convertToSocialQueriesAction,
-      {
-        workspaceId: args.workspaceId,
-        keywords: prospectingKeywords,
-        platforms: ["twitter", "linkedin"],
-        businessContext: buildDiscoveryBusinessContext(workspace),
-        targetingSpec: workspace.targetingSpec,
-        useCaseKey: workspace.useCaseKey,
-      },
-      { retry: runtimeConfig.retries.ai }
-    );
+      if (!keywordsResult.success || !keywordsResult.prospectingKeywords) {
+        throw new Error(keywordsResult.error || "Failed to generate keywords");
+      }
+
+      prospectingKeywords = keywordsResult.prospectingKeywords.slice(
+        0,
+        runtimeConfig.batch.seedKeywordsPerCycle
+      );
+
+      // Step 5: Convert to social queries
+      socialQueriesResult = await step.runAction(
+        internal.agents.internal.convertToSocialQueriesAction,
+        {
+          workspaceId: args.workspaceId,
+          keywords: prospectingKeywords,
+          platforms: ["twitter", "linkedin"],
+          businessContext: buildDiscoveryBusinessContext(workspace),
+          targetingSpec: workspace.targetingSpec,
+          useCaseKey: workspace.useCaseKey,
+        },
+        { retry: runtimeConfig.retries.ai }
+      );
+    }
 
     if (!socialQueriesResult.success || !socialQueriesResult.socialQueries) {
       throw new Error(socialQueriesResult.error || "Failed to convert queries");
     }
+    const resolvedProspectingKeywords = prospectingKeywords ?? [];
 
     // LEGACY COMPAT: retain the flattened socialQueries bridge while the
     // workflow and stored keywords migrate to queriesByPlatform/queryMetadata.
@@ -518,7 +585,7 @@ export const prospectingWorkflow = workflow.define({
         workspaceId: args.workspaceId,
         expectedTargetingFingerprint:
           getLearningTargetingFingerprint(workspace),
-        seedKeywords: prospectingKeywords,
+        seedKeywords: resolvedProspectingKeywords,
         discoveredKeywords: [], // Bishopi disabled
         socialQueries: acceptedSocialQueries,
         queryMetadata: queryMetadata.filter((item: QueryMetadataRecord) =>
