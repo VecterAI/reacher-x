@@ -4,18 +4,32 @@
 // Internal actions for AI-powered keyword generation
 // These are called by both standalone tools and the searchProspects orchestrator
 
+import { generateText } from "ai";
 import {
   ensureStrictPeopleQueryCoverage,
   resolvePeopleQueryStage,
   hasDiscoveryEntityCoverage,
 } from "../lib/discoveryQueryPlanningCore";
+import {
+  buildFastOneShotSocialQueryPrompt,
+  buildJevQueryFilterRequest,
+  deriveSeedKeywordsFromQueryPool,
+  FAST_QUERY_POOL_LIMIT_PER_GROUP,
+  selectTopQueriesWithJevScores,
+} from "../lib/fastSocialQueryGenCore";
+import { callJevDecisions, type JevAnswer } from "../lib/jevClient";
 import { internalAction } from "../lib/functionBuilders";
 import { v } from "convex/values";
 import { z } from "zod";
 import { internal } from "../_generated/api";
 import {
+  createAIProvider,
+  extractJsonPayload,
+  extractUsage,
   generateTextWithJsonParse,
   getRoutingTelemetry,
+  MAIN_AGENT_MODEL,
+  MAIN_AGENT_PROVIDER_OPTIONS,
   robustGenerateObject,
 } from "../lib/ai";
 import { isRecord } from "../lib/typeGuards";
@@ -77,6 +91,19 @@ const socialQueriesSchema = z.object({
   linkedinPeopleQueries: z
     .array(socialQueryItemSchema)
     .max(MAX_SOCIAL_QUERY_ITEMS_PER_GROUP),
+  reasoning: z.string(),
+});
+
+const fastSocialQueryPoolSchema = z.object({
+  twitterQueries: z
+    .array(twitterSocialQueryItemSchema)
+    .max(FAST_QUERY_POOL_LIMIT_PER_GROUP),
+  linkedinPostQueries: z
+    .array(socialQueryItemSchema)
+    .max(FAST_QUERY_POOL_LIMIT_PER_GROUP),
+  linkedinPeopleQueries: z
+    .array(socialQueryItemSchema)
+    .max(FAST_QUERY_POOL_LIMIT_PER_GROUP),
   reasoning: z.string(),
 });
 
@@ -247,18 +274,22 @@ function normalizeSocialQueryItemPayload(
 
 function normalizeSocialQueryArrayPayload(
   value: unknown,
-  platform: "twitter" | "linkedin"
+  platform: "twitter" | "linkedin",
+  maxItems = MAX_SOCIAL_QUERY_ITEMS_PER_GROUP
 ) {
   if (!Array.isArray(value)) {
     return [];
   }
 
   return value
-    .slice(0, MAX_SOCIAL_QUERY_ITEMS_PER_GROUP)
+    .slice(0, maxItems)
     .map((item) => normalizeSocialQueryItemPayload(item, platform));
 }
 
-function normalizeSocialQueriesPayload(value: unknown): unknown {
+function normalizeSocialQueriesPayload(
+  value: unknown,
+  maxItems = MAX_SOCIAL_QUERY_ITEMS_PER_GROUP
+): unknown {
   if (!isRecord(value)) {
     return value;
   }
@@ -267,15 +298,18 @@ function normalizeSocialQueriesPayload(value: unknown): unknown {
     ...value,
     twitterQueries: normalizeSocialQueryArrayPayload(
       value.twitterQueries,
-      "twitter"
+      "twitter",
+      maxItems
     ),
     linkedinPostQueries: normalizeSocialQueryArrayPayload(
       value.linkedinPostQueries,
-      "linkedin"
+      "linkedin",
+      maxItems
     ),
     linkedinPeopleQueries: normalizeSocialQueryArrayPayload(
       value.linkedinPeopleQueries,
-      "linkedin"
+      "linkedin",
+      maxItems
     ),
     reasoning:
       typeof value.reasoning === "string"
@@ -1109,6 +1143,227 @@ If a platform is not requested, return an empty array for that group.`;
         includeLinkedInPeople,
         targetingSpec: args.targetingSpec,
       });
+    }
+  },
+});
+
+// ============================================================================
+// Fast 1-Shot Query Generation + Jev Filter (Flagged, Off By Default)
+// ============================================================================
+
+const FAST_SOCIAL_QUERY_GEN_TIMEOUT_MS = 45_000;
+
+export const generateFastSocialQueriesAction = internalAction({
+  args: {
+    workspaceId: v.optional(v.id("workspaces")),
+    workspaceName: v.optional(v.string()),
+    syntheticPosts: v.array(v.string()),
+    platforms: v.array(prospectPlatformValidator),
+    businessContext: v.optional(v.string()),
+    targetingSpec: v.optional(workspaceTargetingSpecValidator),
+    useCaseKey: v.optional(workspaceUseCaseKeyValidator),
+  },
+  handler: async (
+    ctx,
+    args
+  ): Promise<{
+    success: boolean;
+    seedKeywords?: string[];
+    socialQueries?: string[];
+    queriesByPlatform?: {
+      twitter: string[];
+      linkedin: {
+        posts: string[];
+        people: string[];
+      };
+    };
+    queryMetadata?: SocialQueryMetadata[];
+    reasoning?: string;
+    jevFilterUsed?: boolean;
+    error?: string;
+  }> => {
+    const startTime = getCurrentUTCTimestamp();
+    const logEvent = getWideEventLogger(ctx);
+    const includeTwitter = args.platforms.includes("twitter");
+    const includeLinkedIn = args.platforms.includes("linkedin");
+    const includeLinkedInPosts =
+      includeLinkedIn && shouldUseLinkedInPostsDiscovery(args.targetingSpec);
+    const includeLinkedInPeople =
+      includeLinkedIn && shouldUseLinkedInPeopleDiscovery(args.targetingSpec);
+
+    try {
+      const discoveryContext = args.workspaceId
+        ? ((await ctx.runQuery(
+            internal.memory.getDiscoveryGenerationContextInternal,
+            {
+              workspaceId: args.workspaceId,
+            }
+          )) as DiscoveryGenerationContext)
+        : null;
+
+      const { system, prompt } = buildFastOneShotSocialQueryPrompt({
+        useCaseKey: args.useCaseKey,
+        syntheticPosts: args.syntheticPosts,
+        businessContext: args.businessContext,
+        targetingSpec: args.targetingSpec,
+        memoryContextBlock: formatDiscoveryContextBlock(discoveryContext),
+        includeTwitter,
+        includeLinkedInPosts,
+        includeLinkedInPeople,
+        maxPerGroup: FAST_QUERY_POOL_LIMIT_PER_GROUP,
+      });
+      const jsonSchema = JSON.stringify(
+        z.toJSONSchema(fastSocialQueryPoolSchema),
+        null,
+        2
+      );
+
+      const provider = createAIProvider();
+      // Omit temperature because MAIN_AGENT_MODEL (openai/gpt-6-luna) does not
+      // advertise temperature support on OpenRouter.
+      const generation = await generateText({
+        model: provider(MAIN_AGENT_MODEL) as any,
+        system: `${system}\n\nIMPORTANT: Respond with ONLY valid JSON matching the provided JSON Schema. No markdown fences or extra commentary.`,
+        prompt: `${prompt}\n\nReturn exactly one JSON object matching this JSON Schema:\n${jsonSchema}`,
+        providerOptions: MAIN_AGENT_PROVIDER_OPTIONS,
+        abortSignal: AbortSignal.timeout(FAST_SOCIAL_QUERY_GEN_TIMEOUT_MS),
+      });
+      const usage = extractUsage(generation);
+      const parsedJson: unknown = JSON.parse(
+        extractJsonPayload(generation.text)
+      );
+      const pool = fastSocialQueryPoolSchema.parse(
+        normalizeSocialQueriesPayload(
+          parsedJson,
+          FAST_QUERY_POOL_LIMIT_PER_GROUP
+        )
+      );
+
+      const filterRequest = buildJevQueryFilterRequest({
+        workspaceName: args.workspaceName,
+        useCaseKey: args.useCaseKey,
+        syntheticPosts: args.syntheticPosts,
+        businessContext: args.businessContext,
+        targetingSpec: args.targetingSpec,
+        pool,
+        includeTwitter,
+        includeLinkedInPosts,
+        includeLinkedInPeople,
+      });
+
+      let jevAnswers: Record<string, JevAnswer> | undefined;
+      let jevLatencyMs = 0;
+      let jevCostUsd = 0;
+      if (filterRequest.questionCount > 0) {
+        try {
+          const jevResult = await callJevDecisions(filterRequest.request);
+          jevAnswers = jevResult.response.answers;
+          jevLatencyMs = jevResult.latencyMs;
+          jevCostUsd = jevResult.response.usage.cost;
+        } catch (jevError) {
+          logEvent?.warn(
+            "Jev query filter failed; falling back to top unfiltered pool candidates",
+            {
+              discovery: {
+                fast_query_gen: true,
+                jev_error:
+                  jevError instanceof Error
+                    ? jevError.message
+                    : String(jevError),
+              },
+            }
+          );
+        }
+      }
+
+      const selection = selectTopQueriesWithJevScores({
+        pool,
+        answers: jevAnswers,
+        candidatesByQuestionId: filterRequest.candidatesByQuestionId,
+        targetingSpec: args.targetingSpec,
+        includeTwitter,
+        includeLinkedInPosts,
+        includeLinkedInPeople,
+        finalLimit: MAX_SOCIAL_QUERY_ITEMS_PER_GROUP,
+      });
+
+      const totalQueries =
+        selection.selected.twitterQueries.length +
+        selection.selected.linkedinPostQueries.length +
+        selection.selected.linkedinPeopleQueries.length;
+      if (totalQueries === 0) {
+        return {
+          success: false,
+          error: "Fast query generation returned no usable queries",
+        };
+      }
+
+      const actionResult = buildSocialQueryActionResult({
+        object: {
+          ...selection.selected,
+          twitterQueries: selection.selected.twitterQueries.map((item) => ({
+            ...item,
+            searchMode: item.searchMode ?? "raw",
+          })),
+        },
+        includeTwitter,
+        includeLinkedInPosts,
+        includeLinkedInPeople,
+        targetingSpec: args.targetingSpec,
+      });
+      const seedKeywords = deriveSeedKeywordsFromQueryPool(selection.selected);
+
+      logEvent?.set({
+        ai: {
+          model: usage.modelSelected ?? MAIN_AGENT_MODEL,
+          provider: usage.providerSelected ?? null,
+          routing: "fast_one_shot_jev",
+        },
+        discovery: {
+          duration_ms: getCurrentUTCTimestamp() - startTime,
+          fast_query_gen: true,
+          jev_filter_used: !selection.fallbackUsed,
+          jev_latency_ms: jevLatencyMs,
+          jev_cost_usd: jevCostUsd,
+          jev_questions_count: selection.questionsCount,
+          pool_twitter_count: pool.twitterQueries.length,
+          pool_linkedin_post_count: pool.linkedinPostQueries.length,
+          pool_linkedin_people_count: pool.linkedinPeopleQueries.length,
+          twitter_query_count: selection.selected.twitterQueries.length,
+          linkedin_post_query_count:
+            selection.selected.linkedinPostQueries.length,
+          linkedin_people_query_count:
+            selection.selected.linkedinPeopleQueries.length,
+        },
+      });
+
+      return {
+        ...actionResult,
+        seedKeywords,
+        jevFilterUsed: !selection.fallbackUsed,
+      };
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error ? error.message : "Unknown error";
+      logEvent?.warn(
+        "Fast 1-shot query generation failed; caller should fall back to two-step flow",
+        {
+          ai: {
+            model: MAIN_AGENT_MODEL,
+            error: errorMessage,
+            routing: "fast_one_shot_jev",
+          },
+          discovery: {
+            duration_ms: getCurrentUTCTimestamp() - startTime,
+            fast_query_gen: true,
+          },
+        }
+      );
+
+      return {
+        success: false,
+        error: `Fast query generation failed: ${errorMessage}`,
+      };
     }
   },
 });
