@@ -80,6 +80,19 @@ async function seedWorkspace(people: SeedPerson[]) {
   };
 }
 
+/**
+ * Runs scheduled steps as they come due. Running every timer at once would
+ * jump the clock to the stall check before the steps get to finish.
+ */
+async function runBackgroundSteps(
+  t: Awaited<ReturnType<typeof seedWorkspace>>["t"]
+) {
+  for (let step = 0; step < 10; step += 1) {
+    vi.advanceTimersByTime(1);
+    await t.finishInProgressScheduledFunctions();
+  }
+}
+
 function dataLines(csv: string): string[] {
   return csv
     .split("\r\n")
@@ -97,7 +110,7 @@ test("small lists come back as CSV with contact details and nothing stored", asy
 
   const result = await owner.action(api.prospectExports.exportProspects, {
     workspaceId,
-    status: "new",
+    statuses: ["new"],
   });
 
   expect(result.kind).toBe("file");
@@ -129,7 +142,7 @@ test("type sorts list individuals, then organizations, then unknown", async () =
 
   const result = await owner.action(api.prospectExports.exportProspects, {
     workspaceId,
-    status: "new",
+    statuses: ["new"],
     sortBy: "individuals_first",
   });
 
@@ -150,11 +163,11 @@ test("big lists finish in the background as chunk files that join into one CSV",
 
   const result = await owner.action(api.prospectExports.exportProspects, {
     workspaceId,
-    status: "new",
+    statuses: ["new"],
   });
   expect(result.kind).toBe("background");
 
-  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  await runBackgroundSteps(t);
 
   const latest = await owner.query(
     api.prospectExports.getLatestProspectExport,
@@ -197,14 +210,14 @@ test("cancelling a running export stops it and leaves no files", async () => {
   );
   const result = await owner.action(api.prospectExports.exportProspects, {
     workspaceId,
-    status: "new",
+    statuses: ["new"],
   });
   if (result.kind !== "background") throw new Error("expected background");
 
   await owner.mutation(api.prospectExports.dismissProspectExport, {
     exportId: result.exportId,
   });
-  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  await runBackgroundSteps(t);
 
   const files = await t.run((ctx) => ctx.db.system.query("_storage").collect());
   expect(files).toEqual([]);
@@ -227,7 +240,7 @@ test("the sweep deletes expired exports and their files", async () => {
       userId,
       filters: {
         workspaceId,
-        status: "new",
+        statuses: ["new"],
         sortBy: "best_fit_first",
         visibilityMode: "all",
         fitScoreMin: 70,
@@ -262,7 +275,7 @@ test("only the workspace owner can export", async () => {
   await expect(
     stranger.action(api.prospectExports.exportProspects, {
       workspaceId,
-      status: "new",
+      statuses: ["new"],
     })
   ).rejects.toThrow("Not authorized to view this workspace");
 });
@@ -279,15 +292,11 @@ test("search exports hold every match, in the order the list shows them", async 
     { name: "Designer archived", status: "archived" as const },
     { name: "Designer low fit", score: 40 },
   ]);
-  const search = {
-    workspaceId,
-    status: "new" as const,
-    searchQuery: "Designer",
-  };
+  const search = { workspaceId, searchQuery: "Designer" };
 
   const result = await owner.action(
     api.prospectSearchUnified.exportProspectSearchResults,
-    search
+    { ...search, statuses: ["new"] }
   );
 
   expect(result.rowCount).toBe(matching);
@@ -298,7 +307,7 @@ test("search exports hold every match, in the order the list shows them", async 
 
   const firstListPage = await owner.action(
     api.prospectSearchUnified.searchProspectsUnified,
-    { ...search, paginationOpts: { numItems: 10, cursor: null } }
+    { ...search, status: "new", paginationOpts: { numItems: 10, cursor: null } }
   );
   expect(names.slice(0, 10)).toEqual(
     firstListPage.page.map((row) => row.displayName)
@@ -312,7 +321,11 @@ test("search exports hold every match, in the order the list shows them", async 
 
 test("search exports reject people who don't own the workspace", async () => {
   const { t, stranger, workspaceId } = await seedWorkspace([{ name: "Ada" }]);
-  const search = { workspaceId, status: "new" as const, searchQuery: "Ada" };
+  const search = {
+    workspaceId,
+    statuses: ["new" as const],
+    searchQuery: "Ada",
+  };
 
   await expect(
     stranger.action(
@@ -323,4 +336,125 @@ test("search exports reject people who don't own the workspace", async () => {
   await expect(
     t.action(api.prospectSearchUnified.exportProspectSearchResults, search)
   ).rejects.toThrow("Not authenticated");
+});
+
+test("all tabs export stage by stage, and the count matches the file", async () => {
+  const { owner, workspaceId } = await seedWorkspace([
+    { name: "Talking", status: "in_progress" },
+    { name: "Fresh low", score: 75 },
+    { name: "Fresh high", score: 95 },
+    { name: "Messaged", status: "contacted", score: 99 },
+    { name: "Archived", status: "archived" },
+  ]);
+  const list = {
+    workspaceId,
+    statuses: ["new" as const, "contacted" as const, "in_progress" as const],
+  };
+
+  const result = await owner.action(api.prospectExports.exportProspects, list);
+  if (result.kind !== "file") throw new Error("expected a file");
+  expect(dataLines(result.csv).map((line) => line.split(",")[0])).toEqual([
+    "Fresh high",
+    "Fresh low",
+    "Messaged",
+    "Talking",
+  ]);
+  expect(result.fileName).toMatch(/^acme-studio-\d{4}-\d{2}-\d{2}\.csv$/);
+  expect(
+    await owner.action(api.prospectExports.countProspectExport, list)
+  ).toEqual({ count: 4, isPartial: false });
+
+  const search = { ...list, searchQuery: "Fresh" };
+  expect(
+    await owner.action(
+      api.prospectSearchUnified.countProspectSearchResults,
+      search
+    )
+  ).toEqual({ count: 2, isPartial: false });
+});
+
+test("a new export replaces the finished one and its files", async () => {
+  const { t, owner, workspaceId } = await seedWorkspace(
+    Array.from({ length: PROSPECT_EXPORT_INLINE_ROWS + 10 }, (_, index) => ({
+      name: `Person ${index}`,
+    }))
+  );
+  for (let run = 0; run < 2; run += 1) {
+    const result = await owner.action(api.prospectExports.exportProspects, {
+      workspaceId,
+      statuses: ["new"],
+    });
+    expect(result.kind).toBe("background");
+    await runBackgroundSteps(t);
+  }
+
+  const stored = await t.run(async (ctx) => ({
+    exports: (await ctx.db.query("prospectExports").collect()).length,
+    files: (await ctx.db.system.query("_storage").collect()).length,
+  }));
+  expect(stored).toEqual({ exports: 1, files: 2 });
+});
+
+test("1 person exports with the same columns, for the owner only", async () => {
+  const { t, owner, stranger } = await seedWorkspace([
+    { name: "José Núñez", email: "jose@example.com" },
+  ]);
+  const prospectId = await t.run(
+    async (ctx) => (await ctx.db.query("prospects").first())!._id
+  );
+
+  const file = await owner.query(api.prospectExports.exportProspect, {
+    prospectId,
+  });
+  expect(file.fileName).toBe("josé-núñez.csv");
+  expect(dataLines(file.csv)).toHaveLength(1);
+  expect(file.csv).toContain("jose@example.com");
+
+  await expect(
+    stranger.query(api.prospectExports.exportProspect, { prospectId })
+  ).rejects.toThrow("Not authorized to view this workspace");
+});
+
+test("a stalled export fails, and a retry carries on to a complete file", async () => {
+  const total = PROSPECT_EXPORT_INLINE_ROWS + 50;
+  const { t, owner, workspaceId } = await seedWorkspace(
+    Array.from({ length: total }, (_, index) => ({ name: `Person ${index}` }))
+  );
+  const result = await owner.action(api.prospectExports.exportProspects, {
+    workspaceId,
+    statuses: ["new"],
+  });
+  if (result.kind !== "background") throw new Error("expected background");
+  const { exportId } = result;
+  const job = (await t.run((ctx) => ctx.db.get(exportId)))!;
+
+  // A check from an older step leaves a live export alone.
+  await t.mutation(internal.prospectExports.failProspectExportInternal, {
+    exportId,
+    ifUpdatedAt: job.updatedAt - 1,
+  });
+  expect((await t.run((ctx) => ctx.db.get(exportId)))?.status).toBe("running");
+
+  await t.mutation(internal.prospectExports.failProspectExportInternal, {
+    exportId,
+    ifUpdatedAt: job.updatedAt,
+  });
+  expect(
+    await owner.query(api.prospectExports.getLatestProspectExport, {
+      workspaceId,
+    })
+  ).toMatchObject({ status: "failed", downloadUrls: [] });
+
+  await owner.mutation(api.prospectExports.retryProspectExport, { exportId });
+  await runBackgroundSteps(t);
+  expect(
+    await owner.query(api.prospectExports.getLatestProspectExport, {
+      workspaceId,
+    })
+  ).toMatchObject({ status: "ready", rowCount: total });
+
+  // The checks left over from finished steps change nothing.
+  vi.advanceTimersByTime(60 * 60 * 1000);
+  await t.finishInProgressScheduledFunctions();
+  expect((await t.run((ctx) => ctx.db.get(exportId)))?.status).toBe("ready");
 });

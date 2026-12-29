@@ -2591,7 +2591,8 @@ export const prospectTypeValidator = v.union(
  */
 export const prospectExportFiltersValidator = v.object({
   workspaceId: v.id("workspaces"),
-  status: prospectStatusValidator,
+  /** Exported one after another, in this order. */
+  statuses: v.array(prospectStatusValidator),
   sortBy: prospectListSortValidator,
   visibilityMode: prospectVisibilityModeValidator,
   platform: v.optional(prospectPlatformValidator),

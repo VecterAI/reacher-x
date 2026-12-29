@@ -15,7 +15,7 @@
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
-import type { ActionCtx, QueryCtx } from "./_generated/server";
+import type { ActionCtx, MutationCtx, QueryCtx } from "./_generated/server";
 import {
   action,
   internalAction,
@@ -28,10 +28,13 @@ import { requireOwnedWorkspace, requireUser } from "./lib/accessHelpers";
 import { deleteProspectExportWithFiles } from "./lib/prospectExportCleanup";
 import {
   buildProspectExportFileName,
+  buildPersonExportFileName,
   renderProspectExportChunk,
   toProspectExportCsvLine,
 } from "./lib/prospectExportCsv";
 import {
+  countProspectExportPage,
+  renderProspectExportLines,
   scanProspectExportPage,
   type ProspectExportFilters,
   type ProspectExportScanPage,
@@ -40,6 +43,7 @@ import {
 import { normalizeProspectListSort } from "./lib/prospectListFeedUtils";
 import {
   getProspectSummariesByProspectIds,
+  getProspectSummaryOrFallback,
   resolveWorkspaceFitRange,
 } from "./prospectSummaries";
 import {
@@ -59,11 +63,17 @@ export const PROSPECT_EXPORT_INLINE_ROWS = 1_000;
 /** Rows per background step and chunk file (about 2 MB of CSV). */
 export const PROSPECT_EXPORT_CHUNK_ROWS = 2_000;
 /** Hard cap per export; keeps the chunk list and the cost bounded. */
-export const MAX_PROSPECT_EXPORT_ROWS = 50_000;
+export const MAX_PROSPECT_EXPORT_ROWS = 200_000;
 export const PROSPECT_EXPORT_TTL_MS = 24 * 60 * 60 * 1000;
-/** A running export with no progress for this long no longer blocks a new one. */
-const PROSPECT_EXPORT_STALE_MS = 15 * 60 * 1000;
-const PROSPECT_EXPORT_SWEEP_BATCH = 10;
+/**
+ * A step that made no progress for this long crashed without reporting it
+ * (steps take seconds, and actions stop at 10 minutes).
+ */
+const PROSPECT_EXPORT_STALL_MS = 15 * 60 * 1000;
+/** Small, since each export can hold 100 files. */
+const PROSPECT_EXPORT_SWEEP_BATCH = 3;
+/** Counting for the export panel stops here and reports "at least". */
+const PROSPECT_EXPORT_COUNT_LIMIT = 5_000;
 /**
  * Page reads per action call. A filter that matches few rows on a big list
  * would otherwise loop for a long time in one action; the next call (or
@@ -76,9 +86,10 @@ const scanPositionValidator = v.object({
   cursor: v.union(v.string(), v.null()),
 });
 
-const exportListArgs = {
+/** The list on screen; `statuses` holds more than 1 stage for "all tabs". */
+export const prospectExportListArgs = {
   workspaceId: v.id("workspaces"),
-  status: prospectStatusValidator,
+  statuses: v.array(prospectStatusValidator),
   sortBy: v.optional(prospectListSortValidator),
   visibilityMode: v.optional(prospectVisibilityModeValidator),
   platform: v.optional(prospectPlatformValidator),
@@ -103,20 +114,13 @@ export type ProspectExportFileResult = {
   rowCount: number;
 };
 
+/** `isPartial` means there are more people than `count`. */
+export type ProspectExportCount = { count: number; isPartial: boolean };
+
 export type ProspectExportStartResult =
   | ProspectExportFileResult
   | { kind: "background"; exportId: Id<"prospectExports"> }
   | { kind: "busy" };
-
-function isRunningExport(
-  job: Doc<"prospectExports"> | null,
-  nowMs: number
-): boolean {
-  return (
-    job?.status === "running" &&
-    nowMs - job.updatedAt < PROSPECT_EXPORT_STALE_MS
-  );
-}
 
 function toCsvBlob(text: string): Blob {
   return new Blob([text], { type: CSV_MIME_TYPE });
@@ -136,9 +140,27 @@ async function getLatestExportForUser(
     .first();
 }
 
+/** Schedules the next step, and a check that fails the export if it stalls. */
+async function scheduleExportStep(
+  ctx: MutationCtx,
+  exportId: Id<"prospectExports">,
+  updatedAt: number
+): Promise<void> {
+  await ctx.scheduler.runAfter(
+    0,
+    internal.prospectExports.runProspectExportStepInternal,
+    { exportId }
+  );
+  await ctx.scheduler.runAfter(
+    PROSPECT_EXPORT_STALL_MS,
+    internal.prospectExports.failProspectExportInternal,
+    { exportId, ifUpdatedAt: updatedAt }
+  );
+}
+
 /** Checks access and freezes the list the user sees right now. */
 export const prepareProspectExportInternal = internalQuery({
-  args: { ...exportListArgs, nowMs: v.number() },
+  args: { ...prospectExportListArgs, nowMs: v.number() },
   handler: async (ctx, args): Promise<PreparedProspectExport> => {
     const user = await requireUser(ctx, { notFoundMessage: "User not found" });
     const workspace = await requireOwnedWorkspace(ctx, args.workspaceId, {
@@ -146,6 +168,10 @@ export const prepareProspectExportInternal = internalQuery({
       notFoundMessage: "Workspace not found",
       notAuthorizedMessage: "Not authorized to view this workspace",
     });
+    const statuses = [...new Set(args.statuses)];
+    if (statuses.length === 0) {
+      throw new Error("Choose at least one stage to export");
+    }
     const { fitScoreMin, fitScoreMax } = await resolveWorkspaceFitRange({
       db: ctx.db,
       workspaceId: args.workspaceId,
@@ -162,7 +188,7 @@ export const prepareProspectExportInternal = internalQuery({
       userId: user._id,
       filters: {
         workspaceId: args.workspaceId,
-        status: args.status,
+        statuses,
         sortBy: normalizeProspectListSort(args.sortBy),
         visibilityMode: args.visibilityMode ?? "all",
         platform: args.platform,
@@ -177,10 +203,13 @@ export const prepareProspectExportInternal = internalQuery({
       },
       fileName: buildProspectExportFileName({
         workspaceName: workspace.name,
-        stageLabel: getWorkspaceStageLabel(workspace.useCaseKey, args.status),
+        stageLabel:
+          statuses.length === 1
+            ? getWorkspaceStageLabel(workspace.useCaseKey, statuses[0])
+            : null,
         exportedAtMs: args.nowMs,
       }),
-      hasRunningExport: isRunningExport(latest, args.nowMs),
+      hasRunningExport: latest?.status === "running",
     };
   },
 });
@@ -221,11 +250,10 @@ export const getProspectExportLinesInternal = internalQuery({
       return [];
     }
     const summaries = await getProspectSummariesByProspectIds(ctx.db, args);
-    const prospects = await Promise.all(
-      summaries.map((summary) => ctx.db.get(summary.prospectId))
-    );
-    return summaries.map((summary, index) =>
-      toProspectExportCsvLine(summary, prospects[index], workspace.useCaseKey)
+    return await renderProspectExportLines(
+      ctx.db,
+      summaries,
+      workspace.useCaseKey
     );
   },
 });
@@ -259,13 +287,86 @@ async function collectProspectExportLines(
   return { lines, next };
 }
 
+export const countProspectExportPageInternal = internalQuery({
+  args: {
+    filters: prospectExportFiltersValidator,
+    position: scanPositionValidator,
+  },
+  handler: async (ctx, args) =>
+    await countProspectExportPage(ctx.db, args.filters, args.position),
+});
+
+/**
+ * How many people an export would hold, for the export panel. Uses the same
+ * walk as the export and stops early on big lists to stay cheap.
+ */
+export const countProspectExport = action({
+  args: prospectExportListArgs,
+  handler: async (ctx, args): Promise<ProspectExportCount> => {
+    const { filters }: PreparedProspectExport = await ctx.runQuery(
+      internal.prospectExports.prepareProspectExportInternal,
+      { ...args, nowMs: getCurrentUTCTimestamp() }
+    );
+    let count = 0;
+    let next: ProspectExportScanPosition | null = { phase: 0, cursor: null };
+    for (
+      let pages = 0;
+      next &&
+      count < PROSPECT_EXPORT_COUNT_LIMIT &&
+      pages < PROSPECT_EXPORT_MAX_PAGES_PER_CALL;
+      pages += 1
+    ) {
+      const page: { count: number; next: ProspectExportScanPosition | null } =
+        await ctx.runQuery(
+          internal.prospectExports.countProspectExportPageInternal,
+          { filters, position: next }
+        );
+      count += page.count;
+      next = page.next;
+    }
+    return { count, isPartial: next !== null };
+  },
+});
+
+/** Exports 1 person as a CSV with the same columns as a list export. */
+export const exportProspect = query({
+  args: { prospectId: v.id("prospects") },
+  handler: async (ctx, args): Promise<ProspectExportFileResult> => {
+    const user = await requireUser(ctx, { notFoundMessage: "User not found" });
+    const prospect = await ctx.db.get(args.prospectId);
+    if (!prospect) {
+      throw new Error("Person not found");
+    }
+    const workspace = await requireOwnedWorkspace(ctx, prospect.workspaceId, {
+      user,
+      notFoundMessage: "Workspace not found",
+      notAuthorizedMessage: "Not authorized to view this workspace",
+    });
+    const summary = await getProspectSummaryOrFallback(ctx.db, args.prospectId);
+    if (!summary) {
+      throw new Error("Person not found");
+    }
+    const line = toProspectExportCsvLine(
+      summary,
+      prospect,
+      workspace.useCaseKey
+    );
+    return {
+      kind: "file",
+      fileName: buildPersonExportFileName(summary.displayName),
+      csv: renderProspectExportChunk([line], { isFirstChunk: true }),
+      rowCount: 1,
+    };
+  },
+});
+
 /**
  * Exports what the list shows (browse mode). Returns the CSV for small lists;
  * for big ones it starts a background export and returns its id. Search
  * results go through `exportProspectSearchResults`.
  */
 export const exportProspects = action({
-  args: exportListArgs,
+  args: prospectExportListArgs,
   handler: async (ctx, args): Promise<ProspectExportStartResult> => {
     const prepared: PreparedProspectExport = await ctx.runQuery(
       internal.prospectExports.prepareProspectExportInternal,
@@ -336,14 +437,20 @@ export const startProspectExportInternal = internalMutation({
       throw new Error("Workspace not found");
     }
     const nowMs = getCurrentUTCTimestamp();
-    const latest = await getLatestExportForUser(
-      ctx.db,
-      args.filters.workspaceId,
-      args.userId
-    );
+    const previous = await ctx.db
+      .query("prospectExports")
+      .withIndex("by_workspace_and_user", (q) =>
+        q.eq("workspaceId", args.filters.workspaceId).eq("userId", args.userId)
+      )
+      .order("desc")
+      .take(PROSPECT_EXPORT_SWEEP_BATCH);
     // Two clicks can race past the check in prepare; only one may run.
-    if (isRunningExport(latest, nowMs)) {
+    if (previous.some((job) => job.status === "running")) {
       return null;
+    }
+    // Only the latest export can be downloaded, so older files are dead weight.
+    for (const job of previous) {
+      await deleteProspectExportWithFiles(ctx, job);
     }
 
     const exportId = await ctx.db.insert("prospectExports", {
@@ -360,11 +467,7 @@ export const startProspectExportInternal = internalMutation({
       // Safety net: the sweep removes a job that never finishes.
       expiresAt: nowMs + PROSPECT_EXPORT_TTL_MS,
     });
-    await ctx.scheduler.runAfter(
-      0,
-      internal.prospectExports.runProspectExportStepInternal,
-      { exportId }
-    );
+    await scheduleExportStep(ctx, exportId, nowMs);
     return exportId;
   },
 });
@@ -386,6 +489,7 @@ export const runProspectExportStepInternal = internalAction({
       return null;
     }
 
+    let storageId: Id<"_storage"> | null = null;
     try {
       const remaining = MAX_PROSPECT_EXPORT_ROWS - job.rowCount;
       const page = await collectProspectExportLines(
@@ -399,7 +503,7 @@ export const runProspectExportStepInternal = internalAction({
         job.rowCount + lines.length >= MAX_PROSPECT_EXPORT_ROWS;
       const truncated =
         reachedCap && (page.next !== null || page.lines.length > lines.length);
-      const storageId =
+      storageId =
         lines.length > 0
           ? await ctx.storage.store(
               toCsvBlob(
@@ -424,7 +528,7 @@ export const runProspectExportStepInternal = internalAction({
     } catch (error) {
       await ctx.runMutation(
         internal.prospectExports.failProspectExportInternal,
-        { exportId: args.exportId }
+        { exportId: args.exportId, unrecordedStorageId: storageId ?? undefined }
       );
       throw error;
     }
@@ -472,35 +576,73 @@ export const recordProspectExportChunkInternal = internalMutation({
       scanCursor: args.next.cursor,
       updatedAt: nowMs,
     });
-    await ctx.scheduler.runAfter(
-      0,
-      internal.prospectExports.runProspectExportStepInternal,
-      { exportId: job._id }
-    );
+    await scheduleExportStep(ctx, job._id, nowMs);
     return true;
   },
 });
 
+/**
+ * Marks a running export as failed. The finished chunks and the cursor stay,
+ * so a retry carries on from there.
+ */
 export const failProspectExportInternal = internalMutation({
-  args: { exportId: v.id("prospectExports") },
+  args: {
+    exportId: v.id("prospectExports"),
+    /** Only fail if nothing happened since; used by the stall check. */
+    ifUpdatedAt: v.optional(v.number()),
+    /** A file the failed step stored but may not have recorded. */
+    unrecordedStorageId: v.optional(v.id("_storage")),
+  },
   handler: async (ctx, args): Promise<null> => {
     const job = await ctx.db.get(args.exportId);
-    if (!job || job.status !== "running") {
-      return null;
+    if (
+      args.unrecordedStorageId &&
+      !job?.chunkStorageIds.includes(args.unrecordedStorageId)
+    ) {
+      await ctx.storage.delete(args.unrecordedStorageId);
     }
-    for (const storageId of job.chunkStorageIds) {
-      if (await ctx.db.system.get("_storage", storageId)) {
-        await ctx.storage.delete(storageId);
-      }
+    if (
+      job?.status !== "running" ||
+      (args.ifUpdatedAt !== undefined && job.updatedAt !== args.ifUpdatedAt)
+    ) {
+      return null;
     }
     const nowMs = getCurrentUTCTimestamp();
     await ctx.db.patch(job._id, {
       status: "failed",
-      chunkStorageIds: [],
       updatedAt: nowMs,
       finishedAt: nowMs,
       expiresAt: nowMs + PROSPECT_EXPORT_TTL_MS,
     });
+    return null;
+  },
+});
+
+/** Resumes a failed export from its last finished chunk. */
+export const retryProspectExport = mutation({
+  args: { exportId: v.id("prospectExports") },
+  handler: async (ctx, args): Promise<null> => {
+    const user = await requireUser(ctx, { notFoundMessage: "User not found" });
+    const job = await ctx.db.get(args.exportId);
+    if (!job || job.userId !== user._id) {
+      throw new Error("Export not found");
+    }
+    await requireOwnedWorkspace(ctx, job.workspaceId, {
+      user,
+      notFoundMessage: "Workspace not found",
+      notAuthorizedMessage: "Not authorized to view this workspace",
+    });
+    if (job.status !== "failed") {
+      return null;
+    }
+    const nowMs = getCurrentUTCTimestamp();
+    await ctx.db.patch(job._id, {
+      status: "running",
+      updatedAt: nowMs,
+      finishedAt: undefined,
+      expiresAt: nowMs + PROSPECT_EXPORT_TTL_MS,
+    });
+    await scheduleExportStep(ctx, job._id, nowMs);
     return null;
   },
 });

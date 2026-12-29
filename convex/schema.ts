@@ -2201,7 +2201,7 @@ export default defineSchema({
     chunkStorageIds: v.array(v.id("_storage")),
     scanPhase: v.number(),
     scanCursor: v.union(v.string(), v.null()),
-    /** Last progress; a running export with no progress for a while is stale. */
+    /** Last progress; the stall check fails a running export that stops here. */
     updatedAt: v.number(),
     finishedAt: v.optional(v.number()),
     expiresAt: v.number(),

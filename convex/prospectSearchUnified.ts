@@ -14,9 +14,11 @@ import { renderProspectExportChunk } from "./lib/prospectExportCsv";
 import { PROSPECT_EXPORT_SCAN_PAGE_SIZE } from "./lib/prospectExportScan";
 import { mergeTierOrderedProspectIds } from "./lib/prospectSearchMerge";
 import { logRagSearch } from "./lib/ragSearchHelpers";
-import type {
-  PreparedProspectExport,
-  ProspectExportFileResult,
+import {
+  prospectExportListArgs,
+  type PreparedProspectExport,
+  type ProspectExportCount,
+  type ProspectExportFileResult,
 } from "./prospectExports";
 import type { OpenedProspectSummary } from "./prospectListFeed";
 import { getCurrentUTCTimestamp } from "../shared/lib/utils/time/timeUtils";
@@ -316,36 +318,59 @@ export const searchProspectsUnified = action({
   },
 });
 
+const searchExportArgs = { ...prospectExportListArgs, searchQuery: v.string() };
+
+/** Checks access, then finds every search result, stage by stage. */
+async function collectSearchExport(
+  ctx: ActionCtx,
+  { searchQuery, ...listArgs }: ObjectType<typeof searchExportArgs>
+): Promise<{
+  prepared: PreparedProspectExport;
+  prospectIds: Id<"prospects">[];
+}> {
+  const prepared: PreparedProspectExport = await ctx.runQuery(
+    internal.prospectExports.prepareProspectExportInternal,
+    { ...listArgs, nowMs: getCurrentUTCTimestamp() }
+  );
+  const prospectIds: Id<"prospects">[] = [];
+  for (const status of prepared.filters.statuses) {
+    let cursor: string | undefined;
+    let isDone = false;
+    for (let page = 0; page < SEARCH_EXPORT_MAX_PAGES && !isDone; page += 1) {
+      const result = await searchUnifiedProspectIds(
+        ctx,
+        { ...prepared.filters, status, searchQuery },
+        { numItems: SEARCH_EXPORT_PAGE_SIZE, cursor }
+      );
+      prospectIds.push(...result.prospectIds);
+      isDone = result.isDone;
+      cursor = result.continueCursor;
+    }
+    // Never hand out a short file as if it were complete.
+    if (!isDone) {
+      throw new Error("This search has too many results to export");
+    }
+  }
+  return { prepared, prospectIds };
+}
+
+/** How many people a search export would hold, for the export panel. */
+export const countProspectSearchResults = action({
+  args: searchExportArgs,
+  handler: async (ctx, args): Promise<ProspectExportCount> => {
+    const { prospectIds } = await collectSearchExport(ctx, args);
+    return { count: prospectIds.length, isPartial: false };
+  },
+});
+
 /**
  * Exports every search result as CSV (#244), in the order the list shows
  * them. Search is bounded, so the file always comes back directly.
  */
 export const exportProspectSearchResults = action({
-  args: searchFilterArgs,
-  handler: async (
-    ctx,
-    { searchQuery, ...listArgs }
-  ): Promise<ProspectExportFileResult> => {
-    const { filters, fileName }: PreparedProspectExport = await ctx.runQuery(
-      internal.prospectExports.prepareProspectExportInternal,
-      { ...listArgs, nowMs: getCurrentUTCTimestamp() }
-    );
-
-    const prospectIds: Id<"prospects">[] = [];
-    let cursor: string | undefined;
-    for (let page = 0; page < SEARCH_EXPORT_MAX_PAGES; page += 1) {
-      const result = await searchUnifiedProspectIds(
-        ctx,
-        { ...filters, searchQuery },
-        { numItems: SEARCH_EXPORT_PAGE_SIZE, cursor }
-      );
-      prospectIds.push(...result.prospectIds);
-      if (result.isDone) {
-        break;
-      }
-      cursor = result.continueCursor;
-    }
-
+  args: searchExportArgs,
+  handler: async (ctx, args): Promise<ProspectExportFileResult> => {
+    const { prepared, prospectIds } = await collectSearchExport(ctx, args);
     const lines: string[] = [];
     for (
       let start = 0;
@@ -355,7 +380,7 @@ export const exportProspectSearchResults = action({
       const batch: string[] = await ctx.runQuery(
         internal.prospectExports.getProspectExportLinesInternal,
         {
-          workspaceId: filters.workspaceId,
+          workspaceId: prepared.filters.workspaceId,
           prospectIds: prospectIds.slice(
             start,
             start + PROSPECT_EXPORT_SCAN_PAGE_SIZE
@@ -367,7 +392,7 @@ export const exportProspectSearchResults = action({
 
     return {
       kind: "file",
-      fileName,
+      fileName: prepared.fileName,
       csv: renderProspectExportChunk(lines, { isFirstChunk: true }),
       rowCount: lines.length,
     };

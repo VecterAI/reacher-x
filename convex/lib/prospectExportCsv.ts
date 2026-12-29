@@ -100,25 +100,33 @@ export function renderProspectExportChunk(
   return `${CSV_UTF8_BOM}${toCsvRow(PROSPECT_EXPORT_HEADER)}${CSV_LINE_ENDING}${body}`;
 }
 
+/** Keeps letters of every script, so names outside Latin survive. */
 function toFileNamePart(value: string): string {
-  return value
+  const cleaned = value
     .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 40);
+    .normalize("NFC")
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-");
+  return Array.from(cleaned)
+    .slice(0, 40)
+    .join("")
+    .replace(/^-+|-+$/g, "");
 }
 
-/** e.g. `acme-contacted-2026-12-30.csv`; falls back to `people` for empty names. */
+/** e.g. `acme-contacted-2026-12-30.csv`; `stageLabel` is null for several stages. */
 export function buildProspectExportFileName(args: {
   workspaceName: string;
-  stageLabel: string;
+  stageLabel: string | null;
   exportedAtMs: number;
 }): string {
   const parts = [
     toFileNamePart(args.workspaceName),
-    toFileNamePart(args.stageLabel),
+    toFileNamePart(args.stageLabel ?? ""),
   ].filter((part) => part.length > 0);
   const date = new Date(args.exportedAtMs).toISOString().slice(0, 10);
   return `${parts.length > 0 ? parts.join("-") : "people"}-${date}.csv`;
+}
+
+/** e.g. `ada-lovelace.csv` for an export of 1 person. */
+export function buildPersonExportFileName(displayName: string): string {
+  return `${toFileNamePart(displayName) || "person"}.csv`;
 }

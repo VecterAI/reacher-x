@@ -258,7 +258,7 @@ export function matchesProspectSummaryRowFilters(
   return true;
 }
 
-async function resolveProspectSummaryActionableReady(
+export async function resolveProspectSummaryActionableReady(
   db: SummaryDb,
   row: Doc<"prospectSummaries">
 ): Promise<boolean> {
@@ -623,7 +623,7 @@ export async function resolveWorkspaceFitRange(args: {
   return { fitScoreMin: min, fitScoreMax: max };
 }
 
-async function getProspectSummaryOrFallback(
+export async function getProspectSummaryOrFallback(
   db: SummaryDb,
   prospectId: Id<"prospects">
 ) {
