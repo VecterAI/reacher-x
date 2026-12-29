@@ -8,6 +8,7 @@
 import * as React from "react";
 import { useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
+import { useExportProspect } from "@/features/prospects/hooks/useExportProspect";
 import { useProspectDmState } from "@/features/prospects/hooks/useProspectDmState";
 import { cn } from "@/shared/lib/utils";
 import { formatRelativeTime } from "@/shared/lib/utils";
@@ -31,6 +32,7 @@ import {
   ArchiveRestore,
   BadgeCheck,
   Copy,
+  Download,
   ExternalLink,
   Mail,
   MoreHorizontal,
@@ -114,6 +116,7 @@ export function ProspectProfileHeader({
     mode === "ui_preview" && !!preview?.menuOpen
   );
   const updateStatus = useMutation(api.prospects.updateProspectStatus);
+  const exportProspect = useExportProspect();
   const {
     activeUseCaseKey,
     entityPlural,
@@ -370,6 +373,12 @@ export function ProspectProfileHeader({
                   <Share className="size-4" />
                   Share profile
                 </DropdownMenuItem>
+                {!isPreviewMode && prospectId ? (
+                  <DropdownMenuItem onClick={() => exportProspect(prospectId)}>
+                    <Download className="size-4" />
+                    Export
+                  </DropdownMenuItem>
+                ) : null}
 
                 <DropdownMenuSeparator />
               </>
