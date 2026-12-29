@@ -134,6 +134,9 @@ export async function searchTregLinkedInPeoplePage(
         {
           toolId: "harvestapi.linkedin.leads.search",
           method: "GET",
+          // Filtered HarvestAPI leads searches (profileLanguages /
+          // excludeLocations) can exceed the 25s default Treg timeout.
+          timeoutMs: 60_000,
           query: {
             ...(args.searchMode === "title"
               ? { currentJobTitles: args.query }
