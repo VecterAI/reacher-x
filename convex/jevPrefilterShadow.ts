@@ -16,6 +16,7 @@ import {
   appendJevProfileCandidate,
   buildJevQualificationQuestions,
   buildJevQualificationState,
+  hasCompleteJevReplayAnswers,
   hasSubstantiveProfileData,
   replayJevQualification,
 } from "./lib/jevEvalCore";
@@ -161,13 +162,19 @@ export const runJevPrefilterShadowInternal = internalAction({
         answers: call.response.answers,
         hasPosts,
       });
-      const replay = replayJevQualification({
-        targetingSpec,
-        candidates,
+      const hasCompleteReplayAnswers = hasCompleteJevReplayAnswers({
+        questions,
         answers: call.response.answers,
-        now,
-        threshold: QUALIFICATION_THRESHOLD,
       });
+      const replay = hasCompleteReplayAnswers
+        ? replayJevQualification({
+            targetingSpec,
+            candidates,
+            answers: call.response.answers,
+            now,
+            threshold: QUALIFICATION_THRESHOLD,
+          })
+        : undefined;
       const resolvedModel = call.response.model || getJevModel();
 
       await ctx.runMutation(
@@ -179,8 +186,12 @@ export const runJevPrefilterShadowInternal = internalAction({
           decision: signals.decision,
           reasons: signals.reasonCodes,
           botProbability: signals.botProbability,
-          shadowReplayScore: replay.breakdown.total,
-          shadowReplayQualified: replay.qualified,
+          ...(replay
+            ? {
+                shadowReplayScore: replay.breakdown.total,
+                shadowReplayQualified: replay.qualified,
+              }
+            : {}),
           model: resolvedModel,
           costUsd: call.response.usage.cost,
           latencyMs: call.latencyMs,
@@ -189,7 +200,7 @@ export const runJevPrefilterShadowInternal = internalAction({
       );
 
       console.info(
-        `[JevPrefilter] mode=${mode} prospect=${args.prospectId} decision=${signals.decision} replayScore=${replay.breakdown.total} profileOnly=${!hasPosts} reasons=${signals.reasonCodes.join(",") || "none"} cost=$${call.response.usage.cost.toFixed(4)} latency=${call.latencyMs}ms`
+        `[JevPrefilter] mode=${mode} prospect=${args.prospectId} decision=${signals.decision} replayScore=${replay ? replay.breakdown.total : "incomplete"} profileOnly=${!hasPosts} reasons=${signals.reasonCodes.join(",") || "none"} cost=$${call.response.usage.cost.toFixed(4)} latency=${call.latencyMs}ms`
       );
 
       return {

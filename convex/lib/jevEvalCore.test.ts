@@ -11,6 +11,7 @@ import {
   buildJevQualificationState,
   compareJevReplayWithStored,
   formatJevEvalReport,
+  hasCompleteJevReplayAnswers,
   hasSubstantiveProfileData,
   JEV_DEFAULT_TEXT_CAP_CHARS,
   JEV_MAX_STATE_CHARS,
@@ -899,6 +900,100 @@ describe("appendJevProfileCandidate and profile projection", () => {
       candidates: [],
     });
     expect(searchPost).toHaveLength(0);
+
+    const missingSource = appendJevProfileCandidate({
+      platform: "linkedin",
+      profileData: liProfile,
+      discoveryQueries: [],
+      candidates: [],
+    });
+    expect(missingSource).toHaveLength(0);
+
+    const otherSource = appendJevProfileCandidate({
+      platform: "linkedin",
+      discoverySource: "manual_import",
+      profileData: liProfile,
+      discoveryQueries: [],
+      candidates: [],
+    });
+    expect(otherSource).toHaveLength(0);
+  });
+
+  test("skips an oversized role while keeping a later shorter role", () => {
+    const oversizedFields = {
+      title: "Senior Engineer",
+      companyName: "Huge Corp",
+      location: "L".repeat(1000),
+      employmentType: "E".repeat(1000),
+      companyIndustry: "I".repeat(1000),
+      description: "D".repeat(4000),
+      start: { year: 2024, month: 1 },
+    };
+    const bundle = buildJevQualificationState({
+      icpDescription: "Find senior engineers.",
+      targetingSpec: spec,
+      profileData: {
+        ...liProfile,
+        position: [
+          {
+            title: "Role 1",
+            companyName: "Co 1",
+            location: "A".repeat(1000),
+            employmentType: "B".repeat(1000),
+            description: "a".repeat(4000),
+          },
+          oversizedFields,
+          { title: "Later Short Role", companyName: "Small Co" },
+        ],
+      },
+      candidates: [],
+      currentUtcDate: CURRENT_DATE,
+    });
+    const profile = bundle.state.prospect_profile as Record<string, unknown>;
+    const positions = profile.position as Array<Record<string, unknown>>;
+    expect(positions.map((role) => role.title)).toEqual([
+      "Role 1",
+      "Later Short Role",
+    ]);
+  });
+
+  test("checks completeness of score-critical replay answers", () => {
+    const questions = buildJevQualificationQuestions({
+      targetingSpec: spec,
+      candidates: [candidate(0)],
+      includeActivityCriteria: false,
+      includeGoalAssessment: true,
+      includeSupportQuestions: true,
+    });
+    const completeAnswers: Record<string, JevAnswer> = {
+      criterion_decision_maker: choiceAnswer("matched", { confidence: 0.9 }),
+      criterion_competitor_employee: choiceAnswer("not_matched", {
+        confidence: 0.95,
+      }),
+      goal_assessment: choiceAnswer("compatible", { confidence: 0.9 }),
+      support_0: noulAnswer(0.8),
+    };
+    expect(
+      hasCompleteJevReplayAnswers({ questions, answers: completeAnswers })
+    ).toBe(true);
+
+    const missingGoal = { ...completeAnswers };
+    delete missingGoal.goal_assessment;
+    expect(
+      hasCompleteJevReplayAnswers({ questions, answers: missingGoal })
+    ).toBe(false);
+
+    const missingSupport = { ...completeAnswers };
+    delete missingSupport.support_0;
+    expect(
+      hasCompleteJevReplayAnswers({ questions, answers: missingSupport })
+    ).toBe(false);
+
+    const missingCriterion = { ...completeAnswers };
+    delete missingCriterion.criterion_decision_maker;
+    expect(
+      hasCompleteJevReplayAnswers({ questions, answers: missingCriterion })
+    ).toBe(false);
   });
 
   test("uses profile-specific support wording for profile candidates", () => {

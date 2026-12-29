@@ -289,7 +289,7 @@ function sanitizeWorkHistoryValue(value: unknown, maxChars: number): unknown {
       if (serialized.length <= maxChars) {
         kept.push(JSON.parse(stripUnpairedSurrogates(serialized)).at(-1));
       } else {
-        break;
+        continue;
       }
     } catch {
       continue;
@@ -500,7 +500,7 @@ export function appendJevProfileCandidate(args: {
   candidates: QualificationCandidate[];
 }): QualificationCandidate[] {
   if (args.platform !== "linkedin") return args.candidates;
-  if (args.discoverySource && args.discoverySource !== "search_people") {
+  if (args.discoverySource !== "search_people") {
     return args.candidates;
   }
   const url = getStringProperty(args.profileData, "url")?.trim() ?? "";
@@ -930,6 +930,27 @@ export type JevReplayQualification = {
   supportedSourceCount: number;
   newestEvidenceAgeDays?: number;
 };
+
+/**
+ * Returns true when every score-critical question actually sent (`criterion_*`,
+ * `support_*`, and `goal_assessment`) has a present answer in the response.
+ */
+export function hasCompleteJevReplayAnswers(args: {
+  questions: Record<string, JevQuestion>;
+  answers: Record<string, JevAnswer>;
+}): boolean {
+  return Object.keys(args.questions).every((key) => {
+    const isScoreCritical =
+      key.startsWith("criterion_") ||
+      key.startsWith("support_") ||
+      key === "goal_assessment";
+    if (!isScoreCritical) return true;
+    return (
+      Object.prototype.hasOwnProperty.call(args.answers, key) &&
+      args.answers[key] !== undefined
+    );
+  });
+}
 
 export function replayJevQualification(args: {
   targetingSpec: WorkspaceTargetingSpec;
