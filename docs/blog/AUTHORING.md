@@ -31,7 +31,7 @@ No publishing credentials or new database are needed. Never put secrets in conte
 
 ## Metadata and artwork
 
-Every post automatically gets a canonical URL, title/description, author metadata, article JSON-LD, RSS entry, and a branded 1200 × 630 social image at `/blog/<slug>/opengraph-image`.
+Every post automatically gets a canonical URL, title/description, author metadata, article JSON-LD, RSS entry, and a branded 1200 × 630 social image at `/blog/<slug>/opengraph-image`. The blog index (`/blog/opengraph-image`) and each category page (`/blog/category/<category>/opengraph-image`) also generate 1200 × 630 branded social images automatically.
 
 - `updated`: optional date, on or after `date`.
 - `image` and `imageAlt`: optional article cover, stored under `public/`. Both are required together.

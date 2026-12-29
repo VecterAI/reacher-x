@@ -4,10 +4,18 @@ import { GITHUB_REPO_URL } from "./github";
 import { X_PROFILE_URL, DISCORD_INVITE_URL } from "./communityUrls";
 import { MARKETING_COPY } from "./marketingContentHelpers";
 
-export const PUBLIC_MARKETING_PAGES = [
+type PublicMarketingPage = {
+  href: string;
+  /** Browser tab keeps the brand; link previews carry the headline. */
+  tabTitle?: string;
+  title: string;
+  description: string;
+  ogImage: string;
+};
+
+export const PUBLIC_MARKETING_PAGES: readonly PublicMarketingPage[] = [
   {
     href: "/home",
-    /** Browser tab keeps the brand; link previews carry the headline. */
     tabTitle: "ReacherX",
     title: MARKETING_COPY.home.headline,
     description: MARKETING_COPY.home.description,
@@ -17,6 +25,7 @@ export const PUBLIC_MARKETING_PAGES = [
     href: "/pricing",
     title: "Pricing",
     description: "Paid plans, monthly and yearly prices, and workspace limits.",
+    ogImage: "/pricing/opengraph-image",
   },
 ];
 
@@ -34,13 +43,10 @@ export function marketingMetadata(pathname: string): Metadata {
   const page = PUBLIC_MARKETING_PAGES.find((item) => item.href === pathname);
   if (!page) return {};
   const url = `${BLOG_ORIGIN}${pathname}`;
-  const ogImage = "ogImage" in page ? page.ogImage : undefined;
-  const ogImages = ogImage
-    ? [`${BLOG_ORIGIN}${ogImage}`]
-    : [`${BLOG_ORIGIN}/og-default.jpg`];
+  const ogImageUrl = `${BLOG_ORIGIN}${page.ogImage}`;
   return {
     metadataBase: new URL(BLOG_ORIGIN),
-    title: "tabTitle" in page ? page.tabTitle : page.title,
+    title: page.tabTitle ?? page.title,
     description: page.description,
     alternates: {
       canonical: url,
@@ -54,13 +60,13 @@ export function marketingMetadata(pathname: string): Metadata {
       url,
       siteName: "ReacherX",
       type: "website",
-      images: ogImages,
+      images: [{ url: ogImageUrl, width: 1200, height: 630, alt: page.title }],
     },
     twitter: {
       card: "summary_large_image",
       title: page.title,
       description: page.description,
-      images: ogImages,
+      images: [{ url: ogImageUrl, alt: page.title }],
     },
     other: { "is-agentic-site-type": "business" },
   };
