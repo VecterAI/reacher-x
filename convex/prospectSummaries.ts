@@ -194,7 +194,7 @@ function resolveVisibilityMode(
   return args.qualifiedOnly ? "ready_only" : "all";
 }
 
-function matchesProspectSummaryRowFilters(
+export function matchesProspectSummaryRowFilters(
   row: Doc<"prospectSummaries">,
   args: Pick<
     ListWorkspaceProspectSummariesArgs,

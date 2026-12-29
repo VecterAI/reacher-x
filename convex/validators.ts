@@ -2585,6 +2585,29 @@ export const prospectTypeValidator = v.union(
   v.literal("unknown")
 );
 
+/**
+ * List filters frozen when an export starts. `createdBeforeMs` is always set
+ * (to the click time at the latest) so people added mid-export are left out.
+ */
+export const prospectExportFiltersValidator = v.object({
+  workspaceId: v.id("workspaces"),
+  status: prospectStatusValidator,
+  sortBy: prospectListSortValidator,
+  visibilityMode: prospectVisibilityModeValidator,
+  platform: v.optional(prospectPlatformValidator),
+  prospectType: v.optional(prospectTypeValidator),
+  fitScoreMin: v.number(),
+  fitScoreMax: v.number(),
+  createdAfterMs: v.optional(v.number()),
+  createdBeforeMs: v.number(),
+});
+
+export const prospectExportStatusValidator = v.union(
+  v.literal("running"),
+  v.literal("ready"),
+  v.literal("failed")
+);
+
 // Enrichment status (used in prospects.ts)
 export const enrichmentStatusValidator = v.union(
   v.literal("pending"),
