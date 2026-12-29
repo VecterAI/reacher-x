@@ -39,6 +39,7 @@ import {
   ProspectCard,
   ProspectCardSkeleton,
   ProspectListEmptyState,
+  ProspectListExportPanel,
   ProspectListFilterPanel,
   ProspectListSortPanel,
   ProspectWaitingState,
@@ -287,13 +288,22 @@ export default function ProspectsPage() {
     canReset: canResetSort,
     isActive: isSortActive,
   } = useProspectListSort(DEFAULT_PROSPECT_LIST_SORT);
+  const [isExportPanelOpen, setIsExportPanelOpen] = useState(false);
+  const closeExportPanel = useCallback(() => setIsExportPanelOpen(false), []);
   const openFilterPanelWithState = () => {
     closeSortPanel();
+    closeExportPanel();
     openFilterPanel();
   };
   const openSortPanel = () => {
     closeFilterPanel();
+    closeExportPanel();
     openSortPanelRaw();
+  };
+  const openExportPanel = () => {
+    closeFilterPanel();
+    closeSortPanel();
+    setIsExportPanelOpen(true);
   };
   const appliedFilterArgs = useMemo(
     () => getProspectListFilterArgs(appliedFilters),
@@ -912,10 +922,16 @@ export default function ProspectsPage() {
   const showFilterAsPrimaryPanel = isFilterPanelOpen;
   const showSortAsPrimaryPanel = isSortPanelOpen;
   const showProspectPanel =
-    hasOpenPanel && !showFilterAsPrimaryPanel && !showSortAsPrimaryPanel;
+    hasOpenPanel &&
+    !showFilterAsPrimaryPanel &&
+    !showSortAsPrimaryPanel &&
+    !isExportPanelOpen;
   const hideMainContentOnMobile =
     isMobile &&
-    (showProspectPanel || showFilterAsPrimaryPanel || showSortAsPrimaryPanel);
+    (showProspectPanel ||
+      showFilterAsPrimaryPanel ||
+      showSortAsPrimaryPanel ||
+      isExportPanelOpen);
   const showEmptyState =
     isWorkspaceReady &&
     browseMode &&
@@ -942,7 +958,9 @@ export default function ProspectsPage() {
     if (isSortPanelOpen) {
       closeSortPanel();
     }
+    closeExportPanel();
   }, [
+    closeExportPanel,
     closeFilterPanel,
     closeSortPanel,
     isFilterPanelOpen,
@@ -1013,6 +1031,7 @@ export default function ProspectsPage() {
                   sortActive={isSortActive}
                   onOpenFilters={openFilterPanelWithState}
                   onOpenSort={openSortPanel}
+                  onOpenExport={openExportPanel}
                   disabled={showWaitingState}
                   className="px-4 pt-4"
                 />
@@ -1136,6 +1155,22 @@ export default function ProspectsPage() {
         onDraftSortChange={setDraftSort}
         className={DESKTOP_PANEL_BORDER_CLASS_NAME}
       />
+      {isExportPanelOpen && workspaceId ? (
+        <ProspectListExportPanel
+          onClose={closeExportPanel}
+          workspaceId={workspaceId}
+          stages={tabs}
+          activeStatus={activeTabStatus}
+          filters={appliedFilters}
+          defaultFilters={defaultFilters}
+          filterArgs={appliedFilterArgs}
+          sortBy={appliedSort}
+          searchQuery={searchQuery}
+          visibilityMode={visibilityMode}
+          knownCounts={browseMode ? stageCounts : undefined}
+          className={DESKTOP_PANEL_BORDER_CLASS_NAME}
+        />
+      ) : null}
     </div>
   );
 }

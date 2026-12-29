@@ -7,9 +7,10 @@
 
 import { SearchInput } from "@/features/search/ui/components/SearchInput";
 import { cn } from "@/shared/lib/utils";
+import { Button } from "@/shared/ui/components/Button";
 import { IconButtonWithIndicator } from "@/shared/ui/components/IconButtonWithIndicator";
 import { Tabs, TabsList, TabsTrigger } from "@/shared/ui/components/Tabs";
-import { ArrowUpDown, Filter } from "lucide-react";
+import { ArrowUpDown, Download, Filter } from "lucide-react";
 
 export type ProspectsToolbarTab = "new" | "contacted" | "in_progress";
 export type ProspectsToolbarStageCounts = Record<ProspectsToolbarTab, number>;
@@ -28,6 +29,8 @@ export interface ProspectsToolbarProps {
   sortActive: boolean;
   onOpenFilters: () => void;
   onOpenSort: () => void;
+  /** Leave out where exporting makes no sense, such as previews. */
+  onOpenExport?: () => void;
   disabled: boolean;
   className?: string;
 }
@@ -45,6 +48,7 @@ export function ProspectsToolbar({
   sortActive,
   onOpenFilters,
   onOpenSort,
+  onOpenExport,
   disabled,
   className,
 }: ProspectsToolbarProps) {
@@ -66,7 +70,7 @@ export function ProspectsToolbar({
           onValueChange={(v) => onTabChange(v as ProspectsToolbarTab)}
           className="col-start-1 row-start-2 min-w-0 overflow-x-auto md:col-span-2 @[760px]:col-span-1 @[760px]:row-start-1"
         >
-          <TabsList size="sm" className="h-9 max-w-full p-1">
+          <TabsList size="sm" className="h-9 p-1">
             {tabs.map((tab) => {
               const count = tabCounts?.[tab.id];
               const hasCount = typeof count === "number" && count > 0;
@@ -137,6 +141,30 @@ export function ProspectsToolbar({
           >
             <ArrowUpDown className="h-4 w-4" />
           </IconButtonWithIndicator>
+          {onOpenExport ? (
+            <>
+              <Button
+                aria-label="Export"
+                size="xsIcon"
+                type="button"
+                className="md:hidden"
+                onClick={onOpenExport}
+                disabled={disabled}
+              >
+                <Download />
+              </Button>
+              <Button
+                size="sm"
+                type="button"
+                className="hidden md:inline-flex"
+                onClick={onOpenExport}
+                disabled={disabled}
+              >
+                <Download />
+                Export
+              </Button>
+            </>
+          ) : null}
         </div>
       </nav>
     </div>

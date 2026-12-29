@@ -1,0 +1,141 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import { useMutation } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
+import { toast } from "sonner";
+
+import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
+import { CSV_MIME_TYPE } from "@/shared/lib/csv/csv";
+import {
+  formatExportCount,
+  getProspectExportToastId,
+  PROSPECT_EXPORT_TOAST_COPY,
+} from "@/shared/lib/prospectExportToast";
+import {
+  downloadBlob,
+  fetchFileParts,
+} from "@/shared/lib/utils/files/browserDownload";
+import { useActiveUseCaseLabels } from "./useActiveUseCaseLabels";
+import { useNotificationWorkspace } from "./useNotificationWorkspace";
+import { useQueryWithStatus } from "./useQueryWithStatus";
+
+type LatestExport = NonNullable<
+  FunctionReturnType<typeof api.prospectExports.getLatestProspectExport>
+>;
+
+/**
+ * Follows the background export of the active workspace: progress, then a
+ * download, or a retry. It lives in the app shell, so it survives moving
+ * between pages and reloads.
+ */
+export function useProspectExportToast() {
+  const { workspaceId } = useNotificationWorkspace();
+  const { entityPlural, entitySingular } = useActiveUseCaseLabels();
+  const dismissExport = useMutation(api.prospectExports.dismissProspectExport);
+  const retryExport = useMutation(api.prospectExports.retryProspectExport);
+  const { data: latest, isSuccess } = useQueryWithStatus(
+    api.prospectExports.getLatestProspectExport,
+    workspaceId ? { workspaceId: workspaceId as Id<"workspaces"> } : "skip"
+  );
+  const shownToastIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (workspaceId && !isSuccess) return;
+
+    const toastId = latest ? getProspectExportToastId(latest.exportId) : null;
+    if (shownToastIdRef.current && shownToastIdRef.current !== toastId) {
+      toast.dismiss(shownToastIdRef.current);
+    }
+    shownToastIdRef.current = toastId;
+    if (!latest || !toastId) return;
+
+    const labels = { entityPlural, entitySingular };
+    const count = formatExportCount(latest.rowCount, labels);
+    const remove = () => {
+      dismissExport({ exportId: latest.exportId }).catch(() => {
+        // The hourly cleanup deletes it if this didn't.
+      });
+    };
+
+    const download = async (job: LatestExport) => {
+      toast.loading(PROSPECT_EXPORT_TOAST_COPY.downloading, {
+        id: toastId,
+        description: count,
+        action: undefined,
+        cancel: undefined,
+      });
+      try {
+        downloadBlob(
+          await fetchFileParts(job.downloadUrls, CSV_MIME_TYPE),
+          job.fileName
+        );
+      } catch {
+        showReady(PROSPECT_EXPORT_TOAST_COPY.downloadFailed);
+        return;
+      }
+      toast.success(`Exported ${count}`, { description: job.fileName });
+      remove();
+    };
+
+    const showReady = (errorTitle?: string) => {
+      const show = errorTitle ? toast.error : toast.success;
+      show(errorTitle ?? PROSPECT_EXPORT_TOAST_COPY.ready, {
+        id: toastId,
+        duration: Infinity,
+        description: latest.truncated
+          ? `The first ${count}. Use filters to export the rest.`
+          : count,
+        action: {
+          label: PROSPECT_EXPORT_TOAST_COPY.download,
+          onClick: (event) => {
+            // Keep the toast open to show the download.
+            event.preventDefault();
+            void download(latest);
+          },
+        },
+        cancel: { label: PROSPECT_EXPORT_TOAST_COPY.discard, onClick: remove },
+      });
+    };
+
+    if (latest.status === "ready") {
+      showReady();
+      return;
+    }
+    if (latest.status === "failed") {
+      toast.error(PROSPECT_EXPORT_TOAST_COPY.failed, {
+        id: toastId,
+        duration: Infinity,
+        description: PROSPECT_EXPORT_TOAST_COPY.stoppedDescription,
+        action: {
+          label: PROSPECT_EXPORT_TOAST_COPY.retry,
+          onClick: (event) => {
+            event.preventDefault();
+            retryExport({ exportId: latest.exportId }).catch(() => {
+              toast.error(PROSPECT_EXPORT_TOAST_COPY.failed, {
+                description: PROSPECT_EXPORT_TOAST_COPY.failedDescription,
+              });
+            });
+          },
+        },
+        cancel: { label: PROSPECT_EXPORT_TOAST_COPY.discard, onClick: remove },
+      });
+      return;
+    }
+    toast.loading(PROSPECT_EXPORT_TOAST_COPY.running, {
+      id: toastId,
+      description: `${count} so far. You can keep working.`,
+      action: undefined,
+      cancel: { label: PROSPECT_EXPORT_TOAST_COPY.cancel, onClick: remove },
+    });
+  }, [
+    dismissExport,
+    entityPlural,
+    entitySingular,
+    isSuccess,
+    latest,
+    retryExport,
+    workspaceId,
+  ]);
+}
