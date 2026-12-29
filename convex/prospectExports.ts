@@ -29,6 +29,7 @@ import { deleteProspectExportWithFiles } from "./lib/prospectExportCleanup";
 import {
   buildProspectExportFileName,
   renderProspectExportChunk,
+  toProspectExportCsvLine,
 } from "./lib/prospectExportCsv";
 import {
   scanProspectExportPage,
@@ -37,7 +38,10 @@ import {
   type ProspectExportScanPosition,
 } from "./lib/prospectExportScan";
 import { normalizeProspectListSort } from "./lib/prospectListFeedUtils";
-import { resolveWorkspaceFitRange } from "./prospectSummaries";
+import {
+  getProspectSummariesByProspectIds,
+  resolveWorkspaceFitRange,
+} from "./prospectSummaries";
 import {
   prospectExportFiltersValidator,
   prospectListSortValidator,
@@ -85,15 +89,22 @@ const exportListArgs = {
   createdBeforeMs: v.optional(v.number()),
 };
 
-type PreparedProspectExport = {
+export type PreparedProspectExport = {
   userId: Id<"users">;
   filters: ProspectExportFilters;
   fileName: string;
   hasRunningExport: boolean;
 };
 
+export type ProspectExportFileResult = {
+  kind: "file";
+  fileName: string;
+  csv: string;
+  rowCount: number;
+};
+
 export type ProspectExportStartResult =
-  | { kind: "file"; fileName: string; csv: string; rowCount: number }
+  | ProspectExportFileResult
   | { kind: "background"; exportId: Id<"prospectExports"> }
   | { kind: "busy" };
 
@@ -195,6 +206,31 @@ export const scanProspectExportPageInternal = internalQuery({
 });
 
 /**
+ * CSV lines for known people, in the given order. Callers have checked access
+ * and pass at most PROSPECT_EXPORT_SCAN_PAGE_SIZE ids, since each one reads
+ * its whole prospect doc.
+ */
+export const getProspectExportLinesInternal = internalQuery({
+  args: {
+    workspaceId: v.id("workspaces"),
+    prospectIds: v.array(v.id("prospects")),
+  },
+  handler: async (ctx, args): Promise<string[]> => {
+    const workspace = await ctx.db.get(args.workspaceId);
+    if (!workspace) {
+      return [];
+    }
+    const summaries = await getProspectSummariesByProspectIds(ctx.db, args);
+    const prospects = await Promise.all(
+      summaries.map((summary) => ctx.db.get(summary.prospectId))
+    );
+    return summaries.map((summary, index) =>
+      toProspectExportCsvLine(summary, prospects[index], workspace.useCaseKey)
+    );
+  },
+});
+
+/**
  * Reads pages until at least `targetLines` lines, the end of the list, or the
  * per-call page cap. `next` is null only at the end of the list.
  */
@@ -226,7 +262,7 @@ async function collectProspectExportLines(
 /**
  * Exports what the list shows (browse mode). Returns the CSV for small lists;
  * for big ones it starts a background export and returns its id. Search
- * results are exported separately, since search is always a small list.
+ * results go through `exportProspectSearchResults`.
  */
 export const exportProspects = action({
   args: exportListArgs,

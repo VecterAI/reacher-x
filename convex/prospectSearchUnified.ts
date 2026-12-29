@@ -1,16 +1,23 @@
 "use node";
 
 import { paginationOptsValidator } from "convex/server";
-import { v } from "convex/values";
+import { v, type ObjectType } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { api, internal } from "./_generated/api";
+import type { ActionCtx } from "./_generated/server";
 import {
   getAgentMemoryRag,
   getWorkspaceNamespace,
 } from "./agents/outreach/rag";
 import { action } from "./lib/functionBuilders";
+import { renderProspectExportChunk } from "./lib/prospectExportCsv";
+import { PROSPECT_EXPORT_SCAN_PAGE_SIZE } from "./lib/prospectExportScan";
 import { mergeTierOrderedProspectIds } from "./lib/prospectSearchMerge";
 import { logRagSearch } from "./lib/ragSearchHelpers";
+import type {
+  PreparedProspectExport,
+  ProspectExportFileResult,
+} from "./prospectExports";
 import type { OpenedProspectSummary } from "./prospectListFeed";
 import { getCurrentUTCTimestamp } from "../shared/lib/utils/time/timeUtils";
 import {
@@ -24,6 +31,9 @@ const CURSOR_PREFIX = "psu1:";
 const SEMANTIC_RAG_LIMIT = 120;
 const FT_PAGE_BUFFER = 40;
 const VECTOR_THRESHOLD = 0.32;
+const SEARCH_EXPORT_PAGE_SIZE = 200;
+/** Search tops out near 1,100 people (1,024 full-text plus semantic matches). */
+const SEARCH_EXPORT_MAX_PAGES = 10;
 
 type UnifiedCursorV1 = {
   v: 1;
@@ -78,18 +88,204 @@ type UnifiedSearchResult = {
   continueCursor: string;
 };
 
+type UnifiedSearchIdsPage = {
+  prospectIds: Id<"prospects">[];
+  isDone: boolean;
+  continueCursor: string;
+};
+
+const searchFilterArgs = {
+  workspaceId: v.id("workspaces"),
+  status: prospectStatusValidator,
+  platform: v.optional(prospectPlatformValidator),
+  prospectType: v.optional(prospectTypeValidator),
+  fitScoreMin: v.optional(v.number()),
+  fitScoreMax: v.optional(v.number()),
+  createdAfterMs: v.optional(v.number()),
+  createdBeforeMs: v.optional(v.number()),
+  visibilityMode: v.optional(prospectVisibilityModeValidator),
+  searchQuery: v.string(),
+};
+
+/**
+ * One page of matching people, best first. The order does not depend on
+ * `numItems`, so the list and its export agree. Callers have checked access.
+ */
+async function searchUnifiedProspectIds(
+  ctx: ActionCtx,
+  args: ObjectType<typeof searchFilterArgs>,
+  { numItems, cursor }: { numItems: number; cursor: string | undefined }
+): Promise<UnifiedSearchIdsPage> {
+  const q = args.searchQuery.trim();
+  if (!q) {
+    throw new Error("searchQuery is required");
+  }
+
+  const prev = decodeUnifiedCursor(cursor);
+
+  if (prev && prev.q !== q) {
+    throw new Error("Search query changed; clear cursor");
+  }
+
+  let semanticOrderedIds: Id<"prospects">[] =
+    (prev?.sem.map((s) => s as Id<"prospects">) as Id<"prospects">[]) ?? [];
+  let ftCursor: string | null = prev?.ftCursor ?? null;
+  const pending: string[] = prev?.pen ? [...prev.pen] : [];
+  const pendingSet = new Set<string>(pending);
+  const delivered = new Set<string>(prev?.del ?? []);
+  let ftDone = prev?.ftDone ?? false;
+
+  if (!prev) {
+    const searchStartedAt = getCurrentUTCTimestamp();
+    try {
+      const rag = await getAgentMemoryRag().search(ctx, {
+        namespace: getWorkspaceNamespace(
+          String(args.workspaceId),
+          "prospect_search"
+        ),
+        query: q,
+        limit: SEMANTIC_RAG_LIMIT,
+        vectorScoreThreshold: VECTOR_THRESHOLD,
+      });
+      logRagSearch({
+        caller: "prospect_search_unified",
+        workspaceId: String(args.workspaceId),
+        namespace: "prospect_search",
+        limit: SEMANTIC_RAG_LIMIT,
+        resultCount: rag.entries.length,
+        durationMs: getCurrentUTCTimestamp() - searchStartedAt,
+        outcome: "success",
+      });
+
+      const seen = new Set<string>();
+      const candidateIds: Id<"prospects">[] = [];
+      for (const entry of rag.entries) {
+        let pid = entry.metadata?.prospectId;
+        if (
+          typeof pid !== "string" &&
+          entry.key?.startsWith("prospect-search:")
+        ) {
+          pid = entry.key.slice("prospect-search:".length);
+        }
+        if (typeof pid === "string" && pid.length > 0 && !seen.has(pid)) {
+          seen.add(pid);
+          candidateIds.push(pid as Id<"prospects">);
+        }
+      }
+
+      if (candidateIds.length > 0) {
+        const filteredRows = (await ctx.runQuery(
+          internal.prospectSummaries
+            .getFilteredProspectSummariesByProspectIdsInternal,
+          {
+            workspaceId: args.workspaceId,
+            prospectIds: candidateIds,
+            status: args.status,
+            platform: args.platform,
+            prospectType: args.prospectType,
+            fitScoreMin: args.fitScoreMin,
+            fitScoreMax: args.fitScoreMax,
+            createdAfterMs: args.createdAfterMs,
+            createdBeforeMs: args.createdBeforeMs,
+            visibilityMode: args.visibilityMode,
+          }
+        )) as Doc<"prospectSummaries">[];
+
+        semanticOrderedIds = filteredRows.map(
+          (row: Doc<"prospectSummaries">) => row.prospectId
+        );
+      } else {
+        semanticOrderedIds = [];
+      }
+    } catch {
+      logRagSearch({
+        caller: "prospect_search_unified",
+        workspaceId: String(args.workspaceId),
+        namespace: "prospect_search",
+        limit: SEMANTIC_RAG_LIMIT,
+        resultCount: 0,
+        durationMs: getCurrentUTCTimestamp() - searchStartedAt,
+        outcome: "error",
+      });
+      semanticOrderedIds = [];
+    }
+  }
+
+  const pushMerged = (ftPage: Doc<"prospectSummaries">[]) => {
+    const merged = mergeTierOrderedProspectIds(ftPage, semanticOrderedIds);
+    for (const id of merged) {
+      const sid = String(id);
+      if (!delivered.has(sid) && !pendingSet.has(sid)) {
+        pendingSet.add(sid);
+        pending.push(sid);
+      }
+    }
+  };
+
+  let guard = 0;
+  while (pending.length < numItems && !ftDone && guard < 25) {
+    guard += 1;
+    const ftRes = (await ctx.runQuery(
+      api.prospectSummaries.listWorkspaceProspectSummaries,
+      {
+        workspaceId: args.workspaceId,
+        status: args.status,
+        platform: args.platform,
+        prospectType: args.prospectType,
+        fitScoreMin: args.fitScoreMin,
+        fitScoreMax: args.fitScoreMax,
+        createdAfterMs: args.createdAfterMs,
+        createdBeforeMs: args.createdBeforeMs,
+        visibilityMode: args.visibilityMode,
+        searchQuery: q,
+        paginationOpts: {
+          cursor: ftCursor,
+          numItems: FT_PAGE_BUFFER,
+        },
+      }
+    )) as {
+      page: Doc<"prospectSummaries">[];
+      isDone: boolean;
+      continueCursor: string;
+    };
+
+    pushMerged(ftRes.page);
+    ftCursor = ftRes.continueCursor || null;
+    ftDone = ftRes.isDone;
+    if (ftRes.page.length === 0 && ftRes.isDone) {
+      break;
+    }
+  }
+
+  const pageIds: Id<"prospects">[] = [];
+  while (pageIds.length < numItems && pending.length > 0) {
+    const next = pending.shift()!;
+    pendingSet.delete(next);
+    if (!delivered.has(next)) {
+      delivered.add(next);
+      pageIds.push(next as Id<"prospects">);
+    }
+  }
+
+  const isDone = ftDone && pending.length === 0;
+  const continueCursor = isDone
+    ? ""
+    : encodeUnifiedCursor({
+        v: 1,
+        q,
+        ftCursor,
+        sem: semanticOrderedIds.map(String),
+        pen: pending,
+        del: [...delivered],
+        ftDone,
+      });
+
+  return { prospectIds: pageIds, isDone, continueCursor };
+}
+
 export const searchProspectsUnified = action({
   args: {
-    workspaceId: v.id("workspaces"),
-    status: prospectStatusValidator,
-    platform: v.optional(prospectPlatformValidator),
-    prospectType: v.optional(prospectTypeValidator),
-    fitScoreMin: v.optional(v.number()),
-    fitScoreMax: v.optional(v.number()),
-    createdAfterMs: v.optional(v.number()),
-    createdBeforeMs: v.optional(v.number()),
-    visibilityMode: v.optional(prospectVisibilityModeValidator),
-    searchQuery: v.string(),
+    ...searchFilterArgs,
     paginationOpts: paginationOptsValidator,
     unifiedCursor: v.optional(v.string()),
   },
@@ -98,192 +294,82 @@ export const searchProspectsUnified = action({
       internal.prospectSummaries.validateWorkspaceProspectAccessInternal,
       { workspaceId: args.workspaceId }
     );
-
-    const q = args.searchQuery.trim();
-    if (!q) {
-      throw new Error("searchQuery is required");
-    }
-
-    const numItems = args.paginationOpts.numItems;
-    const prev = decodeUnifiedCursor(args.unifiedCursor);
-
-    if (prev && prev.q !== q) {
-      throw new Error("Search query changed; clear cursor");
-    }
-
-    let semanticOrderedIds: Id<"prospects">[] =
-      (prev?.sem.map((s) => s as Id<"prospects">) as Id<"prospects">[]) ?? [];
-    let ftCursor: string | null = prev?.ftCursor ?? null;
-    const pending: string[] = prev?.pen ? [...prev.pen] : [];
-    const pendingSet = new Set<string>(pending);
-    const delivered = new Set<string>(prev?.del ?? []);
-    let ftDone = prev?.ftDone ?? false;
-
-    if (!prev) {
-      const searchStartedAt = getCurrentUTCTimestamp();
-      try {
-        const rag = await getAgentMemoryRag().search(ctx, {
-          namespace: getWorkspaceNamespace(
-            String(args.workspaceId),
-            "prospect_search"
-          ),
-          query: q,
-          limit: SEMANTIC_RAG_LIMIT,
-          vectorScoreThreshold: VECTOR_THRESHOLD,
-        });
-        logRagSearch({
-          caller: "prospect_search_unified",
-          workspaceId: String(args.workspaceId),
-          namespace: "prospect_search",
-          limit: SEMANTIC_RAG_LIMIT,
-          resultCount: rag.entries.length,
-          durationMs: getCurrentUTCTimestamp() - searchStartedAt,
-          outcome: "success",
-        });
-
-        const seen = new Set<string>();
-        const candidateIds: Id<"prospects">[] = [];
-        for (const entry of rag.entries) {
-          let pid = entry.metadata?.prospectId;
-          if (
-            typeof pid !== "string" &&
-            entry.key?.startsWith("prospect-search:")
-          ) {
-            pid = entry.key.slice("prospect-search:".length);
-          }
-          if (typeof pid === "string" && pid.length > 0 && !seen.has(pid)) {
-            seen.add(pid);
-            candidateIds.push(pid as Id<"prospects">);
-          }
-        }
-
-        if (candidateIds.length > 0) {
-          const filteredRows = (await ctx.runQuery(
-            internal.prospectSummaries
-              .getFilteredProspectSummariesByProspectIdsInternal,
-            {
-              workspaceId: args.workspaceId,
-              prospectIds: candidateIds,
-              status: args.status,
-              platform: args.platform,
-              prospectType: args.prospectType,
-              fitScoreMin: args.fitScoreMin,
-              fitScoreMax: args.fitScoreMax,
-              createdAfterMs: args.createdAfterMs,
-              createdBeforeMs: args.createdBeforeMs,
-              visibilityMode: args.visibilityMode,
-            }
-          )) as Doc<"prospectSummaries">[];
-
-          semanticOrderedIds = filteredRows.map(
-            (row: Doc<"prospectSummaries">) => row.prospectId
-          );
-        } else {
-          semanticOrderedIds = [];
-        }
-      } catch {
-        logRagSearch({
-          caller: "prospect_search_unified",
-          workspaceId: String(args.workspaceId),
-          namespace: "prospect_search",
-          limit: SEMANTIC_RAG_LIMIT,
-          resultCount: 0,
-          durationMs: getCurrentUTCTimestamp() - searchStartedAt,
-          outcome: "error",
-        });
-        semanticOrderedIds = [];
-      }
-    }
-
-    const pushMerged = (ftPage: Doc<"prospectSummaries">[]) => {
-      const merged = mergeTierOrderedProspectIds(ftPage, semanticOrderedIds);
-      for (const id of merged) {
-        const sid = String(id);
-        if (!delivered.has(sid) && !pendingSet.has(sid)) {
-          pendingSet.add(sid);
-          pending.push(sid);
-        }
-      }
-    };
-
-    let guard = 0;
-    while (pending.length < numItems && !ftDone && guard < 25) {
-      guard += 1;
-      const ftRes = (await ctx.runQuery(
-        api.prospectSummaries.listWorkspaceProspectSummaries,
-        {
-          workspaceId: args.workspaceId,
-          status: args.status,
-          platform: args.platform,
-          prospectType: args.prospectType,
-          fitScoreMin: args.fitScoreMin,
-          fitScoreMax: args.fitScoreMax,
-          createdAfterMs: args.createdAfterMs,
-          createdBeforeMs: args.createdBeforeMs,
-          visibilityMode: args.visibilityMode,
-          searchQuery: q,
-          paginationOpts: {
-            cursor: ftCursor,
-            numItems: FT_PAGE_BUFFER,
-          },
-        }
-      )) as {
-        page: Doc<"prospectSummaries">[];
-        isDone: boolean;
-        continueCursor: string;
-      };
-
-      pushMerged(ftRes.page);
-      ftCursor = ftRes.continueCursor || null;
-      ftDone = ftRes.isDone;
-      if (ftRes.page.length === 0 && ftRes.isDone) {
-        break;
-      }
-    }
-
-    const pageIds: Id<"prospects">[] = [];
-    while (pageIds.length < numItems && pending.length > 0) {
-      const next = pending.shift()!;
-      pendingSet.delete(next);
-      if (!delivered.has(next)) {
-        delivered.add(next);
-        pageIds.push(next as Id<"prospects">);
-      }
-    }
+    const { prospectIds, isDone, continueCursor } =
+      await searchUnifiedProspectIds(ctx, args, {
+        numItems: args.paginationOpts.numItems,
+        cursor: args.unifiedCursor,
+      });
 
     const rows: OpenedProspectSummary[] =
-      pageIds.length === 0
+      prospectIds.length === 0
         ? []
         : await ctx.runQuery(
             internal.prospectListFeed.getOpenedProspectSummariesInternal,
-            {
-              workspaceId: args.workspaceId,
-              prospectIds: pageIds,
-            }
+            { workspaceId: args.workspaceId, prospectIds }
           );
-
     const byId = new Map(rows.map((r) => [String(r.prospectId), r]));
-    const page: OpenedProspectSummary[] = pageIds
+    const page = prospectIds
       .map((id) => byId.get(String(id)))
       .filter((x): x is OpenedProspectSummary => x !== undefined);
 
-    const isDone = ftDone && pending.length === 0;
-    const continueCursor = isDone
-      ? ""
-      : encodeUnifiedCursor({
-          v: 1,
-          q,
-          ftCursor,
-          sem: semanticOrderedIds.map(String),
-          pen: pending,
-          del: [...delivered],
-          ftDone,
-        });
+    return { page, isDone, continueCursor };
+  },
+});
+
+/**
+ * Exports every search result as CSV (#244), in the order the list shows
+ * them. Search is bounded, so the file always comes back directly.
+ */
+export const exportProspectSearchResults = action({
+  args: searchFilterArgs,
+  handler: async (
+    ctx,
+    { searchQuery, ...listArgs }
+  ): Promise<ProspectExportFileResult> => {
+    const { filters, fileName }: PreparedProspectExport = await ctx.runQuery(
+      internal.prospectExports.prepareProspectExportInternal,
+      { ...listArgs, nowMs: getCurrentUTCTimestamp() }
+    );
+
+    const prospectIds: Id<"prospects">[] = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < SEARCH_EXPORT_MAX_PAGES; page += 1) {
+      const result = await searchUnifiedProspectIds(
+        ctx,
+        { ...filters, searchQuery },
+        { numItems: SEARCH_EXPORT_PAGE_SIZE, cursor }
+      );
+      prospectIds.push(...result.prospectIds);
+      if (result.isDone) {
+        break;
+      }
+      cursor = result.continueCursor;
+    }
+
+    const lines: string[] = [];
+    for (
+      let start = 0;
+      start < prospectIds.length;
+      start += PROSPECT_EXPORT_SCAN_PAGE_SIZE
+    ) {
+      const batch: string[] = await ctx.runQuery(
+        internal.prospectExports.getProspectExportLinesInternal,
+        {
+          workspaceId: filters.workspaceId,
+          prospectIds: prospectIds.slice(
+            start,
+            start + PROSPECT_EXPORT_SCAN_PAGE_SIZE
+          ),
+        }
+      );
+      lines.push(...batch);
+    }
 
     return {
-      page,
-      isDone,
-      continueCursor,
+      kind: "file",
+      fileName,
+      csv: renderProspectExportChunk(lines, { isFirstChunk: true }),
+      rowCount: lines.length,
     };
   },
 });

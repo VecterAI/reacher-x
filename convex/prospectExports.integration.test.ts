@@ -266,3 +266,61 @@ test("only the workspace owner can export", async () => {
     })
   ).rejects.toThrow("Not authorized to view this workspace");
 });
+
+test("search exports hold every match, in the order the list shows them", async () => {
+  // More than one export page, so the cursor handoff is covered too.
+  const matching = 230;
+  const { t, owner, workspaceId } = await seedWorkspace([
+    ...Array.from({ length: matching }, (_, index) => ({
+      name: `Designer ${index}`,
+      email: `designer${index}@example.com`,
+    })),
+    { name: "Plumber" },
+    { name: "Designer archived", status: "archived" as const },
+    { name: "Designer low fit", score: 40 },
+  ]);
+  const search = {
+    workspaceId,
+    status: "new" as const,
+    searchQuery: "Designer",
+  };
+
+  const result = await owner.action(
+    api.prospectSearchUnified.exportProspectSearchResults,
+    search
+  );
+
+  expect(result.rowCount).toBe(matching);
+  const names = dataLines(result.csv).map((line) => line.split(",")[0]);
+  expect(new Set(names).size).toBe(matching);
+  expect(names.every((name) => /^Designer \d+$/.test(name))).toBe(true);
+  expect(result.csv).toContain("designer7@example.com");
+
+  const firstListPage = await owner.action(
+    api.prospectSearchUnified.searchProspectsUnified,
+    { ...search, paginationOpts: { numItems: 10, cursor: null } }
+  );
+  expect(names.slice(0, 10)).toEqual(
+    firstListPage.page.map((row) => row.displayName)
+  );
+
+  const files = await t.run(
+    async (ctx) => await ctx.db.system.query("_storage").collect()
+  );
+  expect(files).toEqual([]);
+});
+
+test("search exports reject people who don't own the workspace", async () => {
+  const { t, stranger, workspaceId } = await seedWorkspace([{ name: "Ada" }]);
+  const search = { workspaceId, status: "new" as const, searchQuery: "Ada" };
+
+  await expect(
+    stranger.action(
+      api.prospectSearchUnified.exportProspectSearchResults,
+      search
+    )
+  ).rejects.toThrow("Not authorized to view this workspace");
+  await expect(
+    t.action(api.prospectSearchUnified.exportProspectSearchResults, search)
+  ).rejects.toThrow("Not authenticated");
+});
