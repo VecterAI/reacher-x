@@ -529,7 +529,11 @@ export const runProspectExportStepInternal = internalAction({
     } catch (error) {
       await ctx.runMutation(
         internal.prospectExports.failProspectExportInternal,
-        { exportId: args.exportId, unrecordedStorageId: storageId ?? undefined }
+        {
+          exportId: args.exportId,
+          ifUpdatedAt: job.updatedAt,
+          unrecordedStorageId: storageId ?? undefined,
+        }
       );
       throw error;
     }
@@ -591,7 +595,7 @@ export const recordProspectExportChunkInternal = internalMutation({
 export const failProspectExportInternal = internalMutation({
   args: {
     exportId: v.id("prospectExports"),
-    /** Only fail if nothing happened since; used by the stall check. */
+    /** Only fail if nothing happened since, such as a retry. */
     ifUpdatedAt: v.optional(v.number()),
     /** A file the failed step stored but may not have recorded. */
     unrecordedStorageId: v.optional(v.id("_storage")),

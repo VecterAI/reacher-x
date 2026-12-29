@@ -143,6 +143,9 @@ export default function ArchivesPage() {
     isActive: isSortActive,
   } = useProspectListSort(DEFAULT_PROSPECT_LIST_SORT);
   const [isExportPanelOpen, setIsExportPanelOpen] = useState(false);
+  // Null until the workspace has loaded, so the page never makes room for a
+  // panel that cannot show yet.
+  const exportWorkspaceId = isExportPanelOpen ? workspaceId : null;
   const closeExportPanel = useCallback(() => setIsExportPanelOpen(false), []);
   const openFilterPanelWithState = () => {
     closeSortPanel();
@@ -232,7 +235,7 @@ export default function ArchivesPage() {
     hasOpenPanel &&
     !showFilterAsPrimaryPanel &&
     !showSortAsPrimaryPanel &&
-    !isExportPanelOpen;
+    !exportWorkspaceId;
   const showEmptyState =
     isWorkspaceReady &&
     browseMode &&
@@ -253,7 +256,7 @@ export default function ArchivesPage() {
             (showProspectPanel ||
               showFilterAsPrimaryPanel ||
               showSortAsPrimaryPanel ||
-              isExportPanelOpen) &&
+              exportWorkspaceId !== null) &&
             "hidden md:flex"
         )}
       >
@@ -385,10 +388,10 @@ export default function ArchivesPage() {
         onDraftSortChange={setDraftSort}
         className={DESKTOP_PANEL_BORDER_CLASS_NAME}
       />
-      {isExportPanelOpen && workspaceId ? (
+      {exportWorkspaceId ? (
         <ProspectListExportPanel
           onClose={closeExportPanel}
-          workspaceId={workspaceId}
+          workspaceId={exportWorkspaceId}
           stages={exportStages}
           activeStatus="archived"
           filters={appliedFilters}

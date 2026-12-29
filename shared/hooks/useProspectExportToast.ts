@@ -41,6 +41,15 @@ export function useProspectExportToast() {
   );
   const shownToastIdRef = useRef<string | null>(null);
 
+  // Another workspace's export must not stay on screen while this one loads.
+  useEffect(
+    () => () => {
+      if (shownToastIdRef.current) toast.dismiss(shownToastIdRef.current);
+      shownToastIdRef.current = null;
+    },
+    [workspaceId]
+  );
+
   useEffect(() => {
     if (workspaceId && !isSuccess) return;
 
@@ -72,10 +81,19 @@ export function useProspectExportToast() {
           job.fileName
         );
       } catch {
-        showReady(PROSPECT_EXPORT_TOAST_COPY.downloadFailed);
+        // Skip if another export or workspace took over meanwhile.
+        if (shownToastIdRef.current === toastId) {
+          showReady(PROSPECT_EXPORT_TOAST_COPY.downloadFailed);
+        }
         return;
       }
-      toast.success(`Exported ${count}`, { description: job.fileName });
+      // Done with this toast: let it close by itself, even if cleanup fails.
+      if (shownToastIdRef.current === toastId) shownToastIdRef.current = null;
+      toast.success(`Exported ${count}`, {
+        id: toastId,
+        duration: 4000,
+        description: job.fileName,
+      });
       remove();
     };
 

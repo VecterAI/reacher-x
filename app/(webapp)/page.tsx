@@ -289,6 +289,9 @@ export default function ProspectsPage() {
     isActive: isSortActive,
   } = useProspectListSort(DEFAULT_PROSPECT_LIST_SORT);
   const [isExportPanelOpen, setIsExportPanelOpen] = useState(false);
+  // Null until the workspace has loaded, so the page never makes room for a
+  // panel that cannot show yet.
+  const exportWorkspaceId = isExportPanelOpen ? workspaceId : null;
   const closeExportPanel = useCallback(() => setIsExportPanelOpen(false), []);
   const openFilterPanelWithState = () => {
     closeSortPanel();
@@ -925,13 +928,13 @@ export default function ProspectsPage() {
     hasOpenPanel &&
     !showFilterAsPrimaryPanel &&
     !showSortAsPrimaryPanel &&
-    !isExportPanelOpen;
+    !exportWorkspaceId;
   const hideMainContentOnMobile =
     isMobile &&
     (showProspectPanel ||
       showFilterAsPrimaryPanel ||
       showSortAsPrimaryPanel ||
-      isExportPanelOpen);
+      exportWorkspaceId !== null);
   const showEmptyState =
     isWorkspaceReady &&
     browseMode &&
@@ -1155,10 +1158,10 @@ export default function ProspectsPage() {
         onDraftSortChange={setDraftSort}
         className={DESKTOP_PANEL_BORDER_CLASS_NAME}
       />
-      {isExportPanelOpen && workspaceId ? (
+      {exportWorkspaceId ? (
         <ProspectListExportPanel
           onClose={closeExportPanel}
-          workspaceId={workspaceId}
+          workspaceId={exportWorkspaceId}
           stages={tabs}
           activeStatus={activeTabStatus}
           filters={appliedFilters}
