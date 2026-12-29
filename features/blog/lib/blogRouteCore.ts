@@ -14,10 +14,13 @@ export function classifyBlogRoute(pathname: string): {
     ["feed.xml", "sitemap.md", "opengraph-image"].includes(parts[0])
   )
     return { kind: "asset" };
-  if (parts[0] === "category")
-    return parts.length === 2 && getBlogCategory(parts[1])
-      ? { kind: "listing", category: parts[1] }
-      : { kind: "invalid" };
+  if (parts[0] === "category") {
+    if (!getBlogCategory(parts[1])) return { kind: "invalid" };
+    if (parts.length === 2) return { kind: "listing", category: parts[1] };
+    if (parts.length === 3 && parts[2] === "opengraph-image")
+      return { kind: "asset", category: parts[1] };
+    return { kind: "invalid" };
+  }
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(parts[0])) return { kind: "invalid" };
   if (parts.length === 1) return { kind: "post", slug: parts[0] };
   if (parts.length === 2 && ["markdown", "opengraph-image"].includes(parts[1]))

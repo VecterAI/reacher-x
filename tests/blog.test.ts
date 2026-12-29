@@ -134,8 +134,29 @@ test("blog and home metadata use plain titles and generated social images", asyn
     url: listingImage,
     width: 1200,
     height: 630,
+    alt: "Blog",
   });
-  assert.deepEqual(listing.twitter?.images, [listingImage]);
+  assert.deepEqual(listing.twitter?.images, [
+    { url: listingImage, alt: "Blog" },
+  ]);
+  const category = blogListingMetadata(
+    "Engineering",
+    "/blog/category/engineering",
+    "Notes on the technology and decisions behind ReacherX."
+  );
+  const categoryImage =
+    "https://reacherx.com/blog/category/engineering/opengraph-image";
+  assert.deepEqual(category.openGraph?.images, [
+    {
+      url: categoryImage,
+      width: 1200,
+      height: 630,
+      alt: "Engineering",
+    },
+  ]);
+  assert.deepEqual(category.twitter?.images, [
+    { url: categoryImage, alt: "Engineering" },
+  ]);
   const post = parseBlogPost(source("## Text"), "first");
   const postMeta = blogPostMetadata(post);
   assert.equal(postMeta.title, "A useful post");
@@ -157,14 +178,24 @@ test("blog and home metadata use plain titles and generated social images", asyn
   assert.equal(home.twitter?.title, MARKETING_COPY.home.headline);
   assert.equal(home.twitter?.description, MARKETING_COPY.home.description);
   const homeImage = "https://reacherx.com/home/opengraph-image";
-  assert.deepEqual(home.openGraph?.images, [homeImage]);
-  assert.deepEqual(home.twitter?.images, [homeImage]);
+  assert.deepEqual(home.openGraph?.images, [
+    {
+      url: homeImage,
+      width: 1200,
+      height: 630,
+      alt: MARKETING_COPY.home.headline,
+    },
+  ]);
+  assert.deepEqual(home.twitter?.images, [
+    { url: homeImage, alt: MARKETING_COPY.home.headline },
+  ]);
   const pricing = marketingMetadata("/pricing");
+  const pricingImage = "https://reacherx.com/pricing/opengraph-image";
   assert.deepEqual(pricing.openGraph?.images, [
-    "https://reacherx.com/og-default.jpg",
+    { url: pricingImage, width: 1200, height: 630, alt: "Pricing" },
   ]);
   assert.deepEqual(pricing.twitter?.images, [
-    "https://reacherx.com/og-default.jpg",
+    { url: pricingImage, alt: "Pricing" },
   ]);
 });
 test("feeds escape XML special characters and publish stable canonical URLs", () => {
@@ -209,6 +240,10 @@ test("public routing covers blog and discovery without broadening private app ac
   ];
   for (const url of [
     "/markdown/blog",
+    "/home/opengraph-image",
+    "/pricing/opengraph-image",
+    "/blog/opengraph-image",
+    "/blog/category/tutorials/opengraph-image",
     "/blog/feed.xml",
     "/blog/sitemap.md",
     "/blog/example/markdown",
@@ -289,6 +324,17 @@ test("blog route classification fails closed", async () => {
   assert.equal(classifyBlogRoute("/blog/a/markdown")?.slug, "a");
   assert.equal(classifyBlogRoute("/blog/opengraph-image")?.kind, "asset");
   assert.equal(classifyBlogRoute("/blog/a/opengraph-image")?.kind, "asset");
+  assert.deepEqual(
+    classifyBlogRoute("/blog/category/tutorials/opengraph-image"),
+    {
+      kind: "asset",
+      category: "tutorials",
+    }
+  );
+  assert.equal(
+    classifyBlogRoute("/blog/category/unknown/opengraph-image")?.kind,
+    "invalid"
+  );
 });
 
 test("launch articles preserve dates, source threads, and editorial categories", async () => {

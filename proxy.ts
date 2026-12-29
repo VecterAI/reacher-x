@@ -20,6 +20,10 @@ const AUTH_HINT_MAX_AGE_SECONDS = 60 * 60 * 24 * 400;
 // crawler and scanner traffic off authenticated compute.
 const CONTENT_ONLY_PATH_PATTERNS = [
   /^\/markdown(?:\/.*)?$/,
+  /^\/home\/opengraph-image$/,
+  /^\/pricing\/opengraph-image$/,
+  /^\/blog\/opengraph-image$/,
+  /^\/blog\/category\/[a-z0-9-]+\/opengraph-image$/,
   /^\/blog\/feed\.xml$/,
   /^\/blog\/sitemap\.md$/,
   /^\/blog\/[a-z0-9-]+\/(?:markdown|opengraph-image)$/,

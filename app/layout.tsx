@@ -27,6 +27,22 @@ export const metadata: Metadata = {
   metadataBase,
   title: APP_NAME,
   description: APP_DESCRIPTION,
+  openGraph: {
+    siteName: "ReacherX",
+    type: "website",
+    images: [
+      {
+        url: "/home/opengraph-image",
+        width: 1200,
+        height: 630,
+        alt: "ReacherX",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    images: [{ url: "/home/opengraph-image", alt: "ReacherX" }],
+  },
   icons: {
     icon: [
       {

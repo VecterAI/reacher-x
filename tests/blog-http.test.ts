@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { getPublishedBlogCategories } from "../features/blog/lib/blogHelpers";
 import { getBlogPosts } from "../features/blog/lib/blogPosts";
 
 if (!process.env.BLOG_TEST_URL) {
@@ -99,15 +100,41 @@ test("all published articles expose content, metadata, JSON-LD and unique PNG im
   assert.equal(images.size, (await getBlogPosts()).length);
 });
 
-test("blog listing and home pages expose generated social images", async () => {
-  for (const path of ["/blog/opengraph-image", "/home/opengraph-image"]) {
+test("marketing, blog listing, and category pages expose unique generated social images", async () => {
+  const posts = await getBlogPosts();
+  const categories = getPublishedBlogCategories(posts);
+  const paths = [
+    "/blog/opengraph-image",
+    "/home/opengraph-image",
+    "/pricing/opengraph-image",
+    ...categories.map(
+      (category) => `/blog/category/${category.slug}/opengraph-image`
+    ),
+  ];
+  const images = new Set<string>();
+  for (const path of paths) {
     const image = await request(path);
     assert.equal(image.status, 200, path);
     assert.match(image.headers.get("content-type")!, /image\/png/);
     const bytes = Buffer.from(await image.arrayBuffer());
     assert.equal(bytes.readUInt32BE(16), 1200);
     assert.equal(bytes.readUInt32BE(20), 630);
+    images.add(bytes.toString("base64"));
   }
+  assert.equal(images.size, paths.length);
+
+  const pricingHtml = await (await request("/pricing")).text();
+  assert.match(
+    pricingHtml,
+    /<meta property="og:image" content="https:\/\/reacherx\.com\/pricing\/opengraph-image"/
+  );
+  const engineeringHtml = await (
+    await request("/blog/category/engineering")
+  ).text();
+  assert.match(
+    engineeringHtml,
+    /https:\/\/reacherx\.com\/blog\/category\/engineering\/opengraph-image/
+  );
 });
 
 test("draft, unknown, malformed and invalid category URLs return actual HTTP 404", async () => {
@@ -117,7 +144,9 @@ test("draft, unknown, malformed and invalid category URLs return actual HTTP 404
     "/blog/authoring-example/opengraph-image",
     "/blog/not-a-post",
     "/blog/category/no-such-category",
+    "/blog/category/no-such-category/opengraph-image",
     "/blog/category/demo-content",
+    "/blog/category/demo-content/opengraph-image",
     "/blog/example-context-before-reply",
     "/blog/example-field-note",
     "/blog/example-product-walkthrough",

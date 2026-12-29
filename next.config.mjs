@@ -20,10 +20,16 @@ const nextConfig = {
     "/blog/opengraph-image": [
       "./node_modules/geist/dist/fonts/geist-sans/Geist-Regular.ttf",
     ],
+    "/blog/category/*/opengraph-image": [
+      "./node_modules/geist/dist/fonts/geist-sans/Geist-Regular.ttf",
+    ],
     "/blog/*/opengraph-image": [
       "./node_modules/geist/dist/fonts/geist-sans/Geist-Regular.ttf",
     ],
     "/home/opengraph-image": [
+      "./node_modules/geist/dist/fonts/geist-sans/Geist-Regular.ttf",
+    ],
+    "/pricing/opengraph-image": [
       "./node_modules/geist/dist/fonts/geist-sans/Geist-Regular.ttf",
     ],
   },
