@@ -17,10 +17,10 @@ export const CSV_MIME_TYPE = "text/csv;charset=utf-8";
 // Spreadsheet apps run a cell as a formula when it starts with one of these.
 const FORMULA_TRIGGER_PATTERN = /^[=+\-@\t\r]/;
 
-// Phone numbers and signed numbers such as "+1 (555) 010-2000" or "-12.5"
-// start with a trigger but cannot call functions or reference cells, so they
-// stay as written.
-const PLAIN_NUMBER_PATTERN = /^[+-]?[\d\s().-]+$/;
+// Signed numbers and phone numbers such as "-12.5" or "+1 (555) 010 2000"
+// start with a trigger but calculate nothing, so they stay as written. A sign
+// further in ("+1-555-010") would be a sum, so it is not exempt.
+const PLAIN_NUMBER_PATTERN = /^[+-]?[\d\s().]+$/;
 
 const NEEDS_QUOTES_PATTERN = /[",\r\n]/;
 

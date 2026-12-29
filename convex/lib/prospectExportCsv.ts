@@ -80,7 +80,8 @@ export function toProspectExportCsvLine(
     getWorkspaceStageLabel(useCaseKey, summary.status),
     new Date(summary.prospectCreatedAt).toISOString().slice(0, 10),
     contact?.email,
-    contact?.phone,
+    // Spreadsheets would work out "+1-555-010" as a sum; spaces are safe.
+    contact?.phone?.replaceAll("-", " "),
   ];
   return toCsvRow(cells);
 }

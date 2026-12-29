@@ -43,12 +43,14 @@ describe("neutralizeCsvFormula", () => {
     ["-2+3+cmd|' /C calc'!A0"],
     ["@SUM(A1)"],
     ["\t=1+1"],
+    ["-1-2"],
+    ["+1-555-010-2000"],
     ["\r=1+1"],
   ])("prefixes %j so it is not run as a formula", (text) => {
     expect(neutralizeCsvFormula(text)).toBe(`'${text}`);
   });
 
-  it.each([["+1 (555) 010-2000"], ["-12.5"], ["+44 20 7946 0958"]])(
+  it.each([["+1 (555) 010 2000"], ["-12.5"], ["+44 20 7946 0958"]])(
     "leaves the number %j as written",
     (text) => {
       expect(neutralizeCsvFormula(text)).toBe(text);

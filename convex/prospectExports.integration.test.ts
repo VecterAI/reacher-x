@@ -102,7 +102,7 @@ function dataLines(csv: string): string[] {
 
 test("small lists come back as CSV with contact details and nothing stored", async () => {
   const { t, owner, workspaceId } = await seedWorkspace([
-    { name: "Ada", score: 95, email: "ada@example.com", phone: "+1 555 0100" },
+    { name: "Ada", score: 95, email: "ada@example.com", phone: "+1-555-0100" },
     { name: "=Bob", score: 80 },
     { name: "Low fit", score: 40 },
     { name: "Archived", status: "archived" },
