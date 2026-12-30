@@ -4,7 +4,7 @@ description: "Run ReacherX first, then follow one person from a search result to
 category: engineering
 date: "2026-09-08"
 updated: "2026-12-30"
-related: ["run-reacherx-yourself", "how-reacherx-discovery-works"]
+related: ["how-reacherx-discovery-works", "run-reacherx-yourself"]
 tags: ["architecture", "codebase", "developers", "contributing", "Convex"]
 authors:
   - name: Salman
@@ -31,7 +31,7 @@ Before you touch the agent code, run the product. Seriously. Ten minutes of clic
 You need Node.js 22 or newer and pnpm 11. Fork the repository, clone your fork, then:
 
 ```bash
-corepack enable pnpm
+corepack enable pnpm # on Node.js 25+, run npm install -g corepack first
 pnpm install
 cp .env.example .env.local
 npx convex dev --once
@@ -85,6 +85,16 @@ Once you see that split, the folders stop looking random. When something behaves
 
 Before you add a helper, search for an existing one. The project already has shared time utilities and other common helpers, and a second copy of the same logic is how two parts of the product quietly start disagreeing with each other.
 
+## Pick the part you want to understand
+
+Each step has its own walkthrough that explains what it does, shows where it lives, and gives you something specific to check:
+
+- Strange search result? Start with [discovery](/blog/how-reacherx-discovery-works), then follow it into [qualification](/blog/how-reacherx-qualification-works).
+- Missing or incorrect profile detail? Read [enrichment](/blog/how-reacherx-enrichment-works).
+- Plan or message you didn't expect? Read [planning](/blog/how-reacherx-planning-works) and [outreach execution](/blog/how-reacherx-outreach-runs).
+- Instruction △ Agent seems to remember? Follow [memory](/blog/how-reacherx-memory-works).
+- Dashboard number you can't explain? Read [reporting](/blog/how-reacherx-reporting-works).
+
 ## Working with a coding agent
 
 A coding agent can move fast in this codebase, but only if you give it the map instead of a destination. Do not ask it to "explain the project" and hope for the best. You will get a confident summary of everything and an understanding of nothing. Ask it to trace one real thing instead:
@@ -93,7 +103,7 @@ A coding agent can move fast in this codebase, but only if you give it the map i
 
 > "A person I added by hand never went through discovery. Show me which events were recorded for them and where reporting reads them."
 
-Point it at the setup post above for installation, at `CONTRIBUTING.md` for the contributor flow, and at `AGENTS.md` and the guides under `.agents/` for the repository's own rules. Then check its work the way you would check a new teammate's: open the files it cites, confirm the lines say what it claims, and run the checks it says it ran. A coding agent that cannot show its evidence is guessing, and a guess that sounds fluent is still a guess.
+Point it at the setup post above for installation, at `CONTRIBUTING.md` for the contributor flow, and at `agents.md` and the guides under `.agents/` for the repository's own rules. Then check its work the way you would check a new teammate's: open the files it cites, confirm the lines say what it claims, and run the checks it says it ran. A coding agent that cannot show its evidence is guessing, and a guess that sounds fluent is still a guess.
 
 Think of it this way. A coding agent is a boat: it can carry you across the codebase far faster than swimming. But you are the one learning to read the map. If you let it steer everywhere while you look at your phone, you will arrive somewhere without knowing how you got there, and the first real bug will strand you. Ride the boat. Learn the coastline as you go.
 
@@ -101,6 +111,6 @@ Think of it this way. A coding agent is a boat: it can carry you across the code
 
 Your first change does not need to be impressive. It needs to be real: a confusing error message made clear, a setup step that tripped you up documented properly, a small bug you can reproduce and fix. Small, finished, and easy to review beats large and almost done, every time.
 
-Before you open the pull request, run the checks for the area you touched and say plainly in the description what you changed, why, and how you verified it. Screenshots help reviewers a lot for anything visual. If you get stuck, ask in Discord with the exact step, the error, and what you already tried. That is not bothering anyone; it is how the next person's first hour gets easier.
+Before you open the pull request, run the checks for the area you touched and say plainly in the description what you changed, why, and how you verified it. Screenshots help reviewers a lot for anything visual. If you get stuck, ask in [Discord](https://discord.gg/vrwnUNCXs) with the exact step, the error, and what you already tried. That is not bothering anyone; it is how the next person's first hour gets easier.
 
 And when your change lands, go back to that one person you followed at the start. You will be surprised how much of the system you can now explain without opening a single file. That is the moment the codebase stops being a maze and starts being a place you work. The second contribution is always easier than the first.
