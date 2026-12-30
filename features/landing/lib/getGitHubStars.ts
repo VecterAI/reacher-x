@@ -6,7 +6,6 @@ import { cacheLife, cacheTag } from "next/cache";
 import { logger } from "@/shared/lib/logger";
 
 const GITHUB_REPO_API_URL = `https://api.github.com/repos/${GITHUB_REPO_OWNER}/${GITHUB_REPO_NAME}`;
-const GITHUB_STARS_REVALIDATE_SECONDS = 60 * 60;
 const githubStarsLogger = logger.withScope("getGitHubStarsCount");
 
 type GitHubRepositoryResponse = {
@@ -14,12 +13,12 @@ type GitHubRepositoryResponse = {
 };
 
 /**
- * Public star count for the landing header. At runtime a failed lookup
- * rethrows so a failed background refresh never replaces the last good cached
- * count with zero; the uncached wrapper only falls back to zero when nothing
- * is cached yet (cold start). During build-time prerendering the failure is
- * tolerated with a short-lived zero entry so deploys still succeed while
- * GitHub is unreachable.
+ * Public star count for the landing header.
+ *
+ * Uses a single explicit `cacheLife` per invocation inside `"use cache"`:
+ * successful lookups cache for days, while failures (rate limits, invalid
+ * payloads, timeouts) return zero with a short retry lifetime instead of
+ * throwing so ISR revalidation succeeds cleanly.
  */
 export async function getGitHubStarsCount(): Promise<number> {
   try {
@@ -30,24 +29,29 @@ export async function getGitHubStarsCount(): Promise<number> {
   }
 }
 
+function setFallbackCacheLife() {
+  if (process.env.NEXT_PHASE === "phase-production-build") {
+    cacheLife({ stale: 60, revalidate: 60, expire: 300 });
+    return;
+  }
+  cacheLife({ stale: 60, revalidate: 300, expire: 3600 });
+}
+
 async function getCachedGitHubStarsCount(): Promise<number> {
   "use cache";
-  cacheLife("days");
   cacheTag("github-stars");
 
   try {
     const response = await fetch(GITHUB_REPO_API_URL, {
-      cache: "force-cache",
+      cache: "no-store",
+      signal: AbortSignal.timeout(5000),
       headers: {
         Accept: "application/vnd.github+json",
+        "User-Agent": "ReacherX",
         "X-GitHub-Api-Version": "2022-11-28",
         ...(process.env.GITHUB_TOKEN
           ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` }
           : {}),
-      },
-      next: {
-        revalidate: GITHUB_STARS_REVALIDATE_SECONDS,
-        tags: ["github-stars"],
       },
     });
 
@@ -56,25 +60,26 @@ async function getCachedGitHubStarsCount(): Promise<number> {
         status: response.status,
         statusText: response.statusText,
       });
-      throw new Error(`GitHub stars request failed (${response.status})`);
+      setFallbackCacheLife();
+      return 0;
     }
 
     const data = (await response.json()) as GitHubRepositoryResponse;
     const stars = data.stargazers_count;
 
-    if (typeof stars !== "number" || !Number.isFinite(stars)) {
+    if (typeof stars !== "number" || !Number.isFinite(stars) || stars < 0) {
       githubStarsLogger.warn(
         "GitHub response did not include a valid star count"
       );
-      throw new Error("GitHub stars response missing stargazers_count");
-    }
-
-    return stars;
-  } catch (error) {
-    if (process.env.NEXT_PHASE === "phase-production-build") {
-      cacheLife({ stale: 60, revalidate: 60, expire: 300 });
+      setFallbackCacheLife();
       return 0;
     }
-    throw error;
+
+    cacheLife("days");
+    return stars;
+  } catch (error) {
+    githubStarsLogger.warn("Unexpected error fetching GitHub stars", { error });
+    setFallbackCacheLife();
+    return 0;
   }
 }

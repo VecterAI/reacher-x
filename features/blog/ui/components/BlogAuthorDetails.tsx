@@ -64,8 +64,22 @@ function BlogAuthorAvatar({
   );
 }
 
+function authorLinkLabel(name: string, url: string) {
+  try {
+    const hostname = new URL(url).hostname.replace(/^www\./, "");
+    if (hostname === "x.com" || hostname === "twitter.com") {
+      return `View ${name} on X`;
+    }
+  } catch {
+    // Fall back to a neutral label when the URL cannot be parsed.
+  }
+  return `View ${name}'s profile`;
+}
+
 function SingleBlogAuthor({ profile }: { profile: BlogAuthorProfile }) {
-  const role = profile.role ?? BLOG_AUTHOR.role;
+  const role =
+    profile.role ??
+    (profile.url === BLOG_AUTHOR.url ? BLOG_AUTHOR.role : undefined);
   return (
     <div
       className="text-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-sm leading-5"
@@ -75,7 +89,7 @@ function SingleBlogAuthor({ profile }: { profile: BlogAuthorProfile }) {
         href={profile.url}
         target="_blank"
         rel="noopener noreferrer"
-        aria-label={`View ${profile.name} on X`}
+        aria-label={authorLinkLabel(profile.name, profile.url)}
         className="focus-visible:outline-ring relative z-10 inline-flex min-w-0 items-center gap-2 rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-4"
       >
         <BlogAuthorAvatar key={profile.image} src={profile.image} />
@@ -100,10 +114,12 @@ function SingleBlogAuthor({ profile }: { profile: BlogAuthorProfile }) {
           </span>
         </span>
       </a>
-      <span className="text-muted-foreground inline-flex items-center gap-2">
-        <span aria-hidden="true">·</span>
-        <span>{role}</span>
-      </span>
+      {role ? (
+        <span className="text-muted-foreground inline-flex items-center gap-2">
+          <span aria-hidden="true">·</span>
+          <span>{role}</span>
+        </span>
+      ) : null}
     </div>
   );
 }

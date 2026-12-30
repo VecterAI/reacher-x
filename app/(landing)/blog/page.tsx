@@ -1,5 +1,8 @@
 import type { ReactNode } from "react";
-import { BlogAuthor } from "@/features/blog/ui/components/BlogAuthor";
+import {
+  BlogAuthor,
+  buildBlogAuthorBySlug,
+} from "@/features/blog/ui/components/BlogAuthor";
 import { getPublishedBlogCategories } from "@/features/blog/lib/blogHelpers";
 import { Suspense } from "react";
 import { cacheLife, cacheTag } from "next/cache";
@@ -25,14 +28,7 @@ async function BlogPageContent({ author }: { author: ReactNode }) {
   cacheTag("blog-posts");
   const posts = (await getBlogPosts()).map(summarizeBlogPost);
   const categories = getPublishedBlogCategories(posts).map(({ slug }) => slug);
-  const authorBySlug: Record<string, ReactNode> = Object.fromEntries(
-    posts
-      .filter((post) => post.authors && post.authors.length > 0)
-      .map((post) => [
-        post.slug,
-        <BlogAuthor key={post.slug} authors={post.authors} compact />,
-      ])
-  );
+  const authorBySlug = buildBlogAuthorBySlug(posts);
   // This boundary handles nuqs/useSearchParams, not content I/O. Resolving the
   // local posts first keeps real article links in the prerendered fallback.
   return (
