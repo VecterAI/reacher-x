@@ -30,7 +30,10 @@ export type ProspectExportScanPage = {
  */
 export const PROSPECT_EXPORT_SCAN_PAGE_SIZE = 50;
 
-/** Counting reads summaries only, so its pages can be bigger. */
+/**
+ * Counting reads summaries only, so its pages can be bigger. The exception is
+ * `actionable_only`: older summaries without the flag read the prospect doc.
+ */
 const PROSPECT_EXPORT_COUNT_PAGE_SIZE = 500;
 
 type ProspectTypeValue = Doc<"prospectSummaries">["prospectType"];
@@ -295,7 +298,9 @@ export async function countProspectExportPage(
     db,
     filters,
     position,
-    PROSPECT_EXPORT_COUNT_PAGE_SIZE
+    filters.visibilityMode === "actionable_only"
+      ? PROSPECT_EXPORT_SCAN_PAGE_SIZE
+      : PROSPECT_EXPORT_COUNT_PAGE_SIZE
   );
   return { count: rows.length, next };
 }

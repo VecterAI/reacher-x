@@ -65,6 +65,8 @@ export const PROSPECT_EXPORT_CHUNK_ROWS = 2_000;
 /** Hard cap per export; keeps the chunk list and the cost bounded. */
 export const MAX_PROSPECT_EXPORT_ROWS = 200_000;
 export const PROSPECT_EXPORT_TTL_MS = 24 * 60 * 60 * 1000;
+/** A replaced export keeps its files this long, so a download can finish. */
+const PROSPECT_EXPORT_REPLACED_GRACE_MS = 10 * 60 * 1000;
 /**
  * A step that made no progress for this long crashed without reporting it
  * (steps take seconds).
@@ -80,6 +82,8 @@ const PROSPECT_EXPORT_COUNT_LIMIT = 5_000;
  * background step) carries on from the cursor.
  */
 const PROSPECT_EXPORT_MAX_PAGES_PER_CALL = 60;
+/** Enough of the smallest count pages to reach PROSPECT_EXPORT_COUNT_LIMIT. */
+const PROSPECT_EXPORT_MAX_COUNT_PAGES = 100;
 
 const scanPositionValidator = v.object({
   phase: v.number(),
@@ -313,7 +317,7 @@ export const countProspectExport = action({
       let pages = 0;
       next &&
       count < PROSPECT_EXPORT_COUNT_LIMIT &&
-      pages < PROSPECT_EXPORT_MAX_PAGES_PER_CALL;
+      pages < PROSPECT_EXPORT_MAX_COUNT_PAGES;
       pages += 1
     ) {
       const page: { count: number; next: ProspectExportScanPosition | null } =
@@ -448,9 +452,20 @@ export const startProspectExportInternal = internalMutation({
     if (previous.some((job) => job.status === "running")) {
       return null;
     }
-    // Only the latest export can be downloaded, so older files are dead weight.
+    // Only the latest export is offered, so older files are dead weight. A
+    // finished one may be downloading right now, so the sweep deletes it later.
     for (const job of previous) {
-      await deleteProspectExportWithFiles(ctx, job);
+      if (job.status !== "ready") {
+        await deleteProspectExportWithFiles(ctx, job);
+      } else if (!job.isReplaced) {
+        await ctx.db.patch(job._id, {
+          isReplaced: true,
+          expiresAt: Math.min(
+            job.expiresAt,
+            nowMs + PROSPECT_EXPORT_REPLACED_GRACE_MS
+          ),
+        });
+      }
     }
 
     const exportId = await ctx.db.insert("prospectExports", {
@@ -672,7 +687,7 @@ export const getLatestProspectExport = query({
       args.workspaceId,
       user._id
     );
-    if (!job) {
+    if (!job || job.isReplaced) {
       return null;
     }
 

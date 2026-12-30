@@ -430,7 +430,7 @@ test("all tabs export stage by stage, and the count matches the file", async () 
   ).toEqual({ count: 2, isPartial: false });
 });
 
-test("a new export replaces the finished one and its files", async () => {
+test("a new export replaces the finished one, whose files go shortly after", async () => {
   const { t, owner, workspaceId } = await seedWorkspace(
     Array.from({ length: PROSPECT_EXPORT_INLINE_ROWS + 10 }, (_, index) => ({
       name: `Person ${index}`,
@@ -445,11 +445,29 @@ test("a new export replaces the finished one and its files", async () => {
     await runBackgroundSteps(t);
   }
 
-  const stored = await t.run(async (ctx) => ({
-    exports: (await ctx.db.query("prospectExports").collect()).length,
-    files: (await ctx.db.system.query("_storage").collect()).length,
-  }));
-  expect(stored).toEqual({ exports: 1, files: 2 });
+  const countStored = () =>
+    t.run(async (ctx) => ({
+      exports: (await ctx.db.query("prospectExports").collect()).length,
+      files: (await ctx.db.system.query("_storage").collect()).length,
+    }));
+  const getLatest = () =>
+    owner.query(api.prospectExports.getLatestProspectExport, { workspaceId });
+  // A download of the first one may still be running.
+  expect(await countStored()).toEqual({ exports: 2, files: 4 });
+
+  const latest = await getLatest();
+  await owner.mutation(api.prospectExports.dismissProspectExport, {
+    exportId: latest!.exportId,
+  });
+  // The replaced one is never offered again.
+  expect(await getLatest()).toBeNull();
+
+  vi.advanceTimersByTime(11 * 60 * 1000);
+  await t.mutation(
+    internal.prospectExports.deleteExpiredProspectExportsInternal,
+    {}
+  );
+  expect(await countStored()).toEqual({ exports: 0, files: 0 });
 });
 
 test("1 person exports with the same columns, for the owner only", async () => {

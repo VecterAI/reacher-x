@@ -2204,6 +2204,8 @@ export default defineSchema({
     /** Last progress; the stall check fails a running export that stops here. */
     updatedAt: v.number(),
     finishedAt: v.optional(v.number()),
+    /** A newer export took over; kept briefly so a download can finish. */
+    isReplaced: v.optional(v.boolean()),
     expiresAt: v.number(),
   })
     .index("by_workspace_and_user", ["workspaceId", "userId"])
