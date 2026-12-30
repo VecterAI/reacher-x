@@ -1,17 +1,33 @@
 ---
 title: "A developer's guide to the ReacherX codebase"
-description: "Follow one person from a search result to a conversation, and learn where every step of the system lives in the code."
+description: "Run ReacherX first, then follow one person from a search result to a conversation and learn where every step lives in the code."
 category: engineering
 date: "2026-09-08"
-updated: "2026-11-13"
-related: ["how-reacherx-discovery-works", "how-reacherx-adapts-to-use-cases"]
-
+updated: "2026-12-30"
+related: ["run-reacherx-yourself", "how-reacherx-discovery-works"]
 tags: ["architecture", "codebase", "developers", "contributing", "Convex"]
 ---
 
-Pick one person shown in the app and ask how they got there.
+If you want to contribute to ReacherX, do not start by reading the whole repository. Start the app, pick one person it shows you, and ask how they got there.
 
-Who searched for them? Why were they considered a match? Where did the details on their profile come from? Answering those three questions takes you through the entire system, and it is a much better first trip through the code than reading every file.
+Who searched for them? Why were they considered a match? Where did the details on their profile come from? Answering those three questions takes you through most of the system, and it is a much better first trip through the code than opening folders at random.
+
+## Run it before you read it
+
+You need Node.js 22 or newer and pnpm 11. Fork the repository, clone your fork, then:
+
+```bash
+corepack enable pnpm
+pnpm install
+cp .env.example .env.local
+npx convex dev --once
+```
+
+Once the one-time Convex validation passes, keep two terminals running: `npx convex dev` for the backend watcher, and `pnpm dev` for the Next.js frontend. Then open `http://localhost:3000`.
+
+Convex runs the backend and WorkOS handles sign-in. Beyond that, only connect the services for the area you are working on: a model provider for AI features, X/Twitter or LinkedIn connections for those paths, and so on. Some values belong in `.env.local`; Convex backend variables belong in your Convex deployment settings. Never commit either, and do not upload your whole `.env.local` to Convex.
+
+The full walkthrough, including how to unlock the dashboard on a cheap model instead of burning production credits while you test, is in [Set up ReacherX and start contributing](/blog/run-reacherx-yourself). If setup itself trips you up, that is useful information too. Note the exact step and error before you ask for help, because a setup problem you hit is probably one the next contributor will hit as well.
 
 ## Follow a person from search to conversation
 
@@ -29,30 +45,38 @@ One more thing you will see everywhere: events. Every meaningful step records on
 
 ReacherX is a Next.js and React app with Convex for backend functions and data. Keep this map open while you read:
 
-| Location                                      | What belongs here                                                  |
-| --------------------------------------------- | ------------------------------------------------------------------ |
-| `app/`                                        | Next.js routes and page composition                                |
-| `features/`                                   | Feature-specific interfaces, hooks, and supporting code            |
-| `shared/`                                     | Components and utilities used across features                      |
-| `convex/agents/tools/`                        | Tool inputs, context resolution, and calls to shared operations    |
-| `convex/workflows/`                           | Multi-step orchestration, waits, retries, and state checks         |
-| `convex/lib/`                                 | Shared business rules, normalization, scoring, and context helpers |
-| `convex/schema.ts` and `convex/validators.ts` | Stored data shape and shared validators                            |
+| Location | What belongs here |
+| --- | --- |
+| `app/` | Next.js routes and page composition |
+| `features/` | Feature-specific interfaces, hooks, and supporting code |
+| `shared/` | Components and utilities used across features |
+| `convex/agents/tools/` | Tool inputs, context resolution, and calls to shared logic |
+| `convex/workflows/` | Multi-step orchestration, waits, retries, and state |
+| `convex/lib/` | Shared business rules, normalization, scoring, and helpers |
+| `convex/schema.ts` and `convex/validators.ts` | Stored data shape and shared validators |
 
-Here is the pattern in one example. An agent tool can ask to qualify someone, but the qualification rules do not live in the tool. The tool calls a workflow, and the workflow calls shared core functions. If another caller needs the same behavior, the fix belongs in the core, not in the tool.
+Here is the pattern in one example. An agent tool can ask to qualify someone, but the qualification rules themselves live in shared backend logic. The tool resolves who and what the request refers to, then calls that logic. That split is what keeps the agent layer thin and the rules testable without a model in the loop.
 
-Before you add a helper, search for an existing one. The project already has shared time utilities and validators for most of this, and the links in these walkthroughs point at the current main branch so they stay fresh as the code moves.
+Before you add a helper, search for an existing one. The project already has shared time utilities and other common helpers, and a second copy is the kind of small duplication that quietly grows.
+
+## Working with a coding agent
+
+A coding agent can move fast in this codebase, but only if you give it the map instead of a destination. Think of it as a boat: you still steer, and it still needs to know where the rocks are.
+
+Point it at the setup post above for installation, at `CONTRIBUTING.md` for the contributor flow, and at `agents.md` in the repository root before it makes architectural assumptions. Then give it one narrow job at a time: trace how one person got into a workspace, find where a profile field is written, or explain which workflow runs after qualification. Ask it to name the files it relied on, and check at least one of them yourself before you build on its answer.
+
+The same goes for your own changes. Work on a branch in your fork, keep the change to one concern, and open a pull request against the main repository. A small pull request that a maintainer can review in one sitting beats a large one that mixes a fix, a refactor, and a new feature.
 
 ## Pick the part you want to understand
 
-Each walkthrough follows the same shape. It explains what the step does, shows where it lives, and leaves you with something specific to check.
+Each walkthrough follows the same shape. It explains what the step does, shows where it lives, and links onward when you want more depth.
 
 - Strange search result? Start with [discovery](/blog/how-reacherx-discovery-works), then follow it into [qualification](/blog/how-reacherx-qualification-works).
 - Missing or incorrect profile detail? Read [enrichment](/blog/how-reacherx-enrichment-works).
-- Plan or message you didn't expect? Read [planning](/blog/how-reacherx-planning-works) and [outreach execution](/blog/how-reacherx-outreach-runs).
+- Plan or message you did not expect? Read [planning](/blog/how-reacherx-planning-works) and [outreach](/blog/how-reacherx-outreach-runs).
 - Instruction △ Agent seems to remember? Follow [memory](/blog/how-reacherx-memory-works).
-- Dashboard number you can't explain? Read [reporting](/blog/how-reacherx-reporting-works).
+- Dashboard number you cannot explain? Read [reporting](/blog/how-reacherx-reporting-works).
 
-Keep the workspace ID in view as you trace a record. When you are checking whether a message actually sent, follow the saved task state and the provider result. A generated draft alone won't tell you that.
+Keep the workspace ID in view as you trace a record. When you are checking whether a message actually went out, the outreach walkthrough explains which records and events prove it.
 
-You don't need to understand the whole application before your first contribution. [Run it locally](/blog/run-reacherx-yourself), reproduce one problem, and follow the relevant path. If you get stuck, ask in [Discord](https://discord.gg/BQttyr8jY). Questions help me see where the explanation is missing.
+You do not need to understand the whole application before your first contribution. Run it, follow one person, and fix the first thing that confuses you. That confusion, written down clearly, is often the most useful contribution a new contributor can make.
