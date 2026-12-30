@@ -1,8 +1,12 @@
+import {
+  downloadBlob,
+  sanitizeDownloadFileName,
+  triggerBrowserDownload,
+} from "../../../shared/lib/utils/files/browserDownload";
 import { inferFileVisualKind } from "../../../shared/lib/utils/media/inferFileVisualKind";
 import type { ConversationAttachment } from "../ui/components/conversation-message/types";
 
 const MAX_CONVERSATION_ATTACHMENT_DOWNLOAD_BYTES = 100 * 1024 * 1024;
-const OBJECT_URL_REVOKE_DELAY_MS = 30_000;
 
 const NON_DOWNLOADABLE_ATTACHMENT_TYPES = new Set([
   "link",
@@ -68,21 +72,6 @@ function getFileExtensionFromUrl(url: string | undefined): string | undefined {
   } catch {
     return undefined;
   }
-}
-
-function sanitizeDownloadFileName(value: string): string {
-  const normalized = value
-    .trim()
-    .replaceAll("\\", "_")
-    .replaceAll("/", "_")
-    .split("")
-    .filter((character) => {
-      const codePoint = character.codePointAt(0);
-      return codePoint !== undefined && codePoint > 31 && codePoint !== 127;
-    })
-    .join("")
-    .slice(0, 255);
-  return normalized || "attachment";
 }
 
 function getAttachmentDownloadExtension(
@@ -219,17 +208,6 @@ function assertSupportedDownloadUrl(sourceUrl: string): void {
   }
 }
 
-function triggerBrowserDownload(sourceUrl: string, fileName: string): void {
-  const link = document.createElement("a");
-  link.href = sourceUrl;
-  link.download = sanitizeDownloadFileName(fileName);
-  link.rel = "noopener noreferrer";
-  link.style.display = "none";
-  document.body.append(link);
-  link.click();
-  link.remove();
-}
-
 export async function downloadConversationAttachment(args: {
   fileName: string;
   sourceUrl: string;
@@ -270,13 +248,5 @@ export async function downloadConversationAttachment(args: {
     throw new Error("Attachment exceeds the supported download limit.");
   }
 
-  const objectUrl = URL.createObjectURL(blob);
-  try {
-    triggerBrowserDownload(objectUrl, args.fileName);
-  } finally {
-    window.setTimeout(
-      () => URL.revokeObjectURL(objectUrl),
-      OBJECT_URL_REVOKE_DELAY_MS
-    );
-  }
+  downloadBlob(blob, args.fileName);
 }

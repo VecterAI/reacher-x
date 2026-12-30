@@ -39,6 +39,7 @@ import {
   ProspectCard,
   ProspectCardSkeleton,
   ProspectListEmptyState,
+  ProspectListExportPanel,
   ProspectListFilterPanel,
   ProspectListSortPanel,
   ProspectWaitingState,
@@ -287,13 +288,25 @@ export default function ProspectsPage() {
     canReset: canResetSort,
     isActive: isSortActive,
   } = useProspectListSort(DEFAULT_PROSPECT_LIST_SORT);
+  const [isExportPanelOpen, setIsExportPanelOpen] = useState(false);
+  // Null until the workspace has loaded, so the page never makes room for a
+  // panel that cannot show yet.
+  const exportWorkspaceId = isExportPanelOpen ? workspaceId : null;
+  const closeExportPanel = useCallback(() => setIsExportPanelOpen(false), []);
   const openFilterPanelWithState = () => {
     closeSortPanel();
+    closeExportPanel();
     openFilterPanel();
   };
   const openSortPanel = () => {
     closeFilterPanel();
+    closeExportPanel();
     openSortPanelRaw();
+  };
+  const openExportPanel = () => {
+    closeFilterPanel();
+    closeSortPanel();
+    setIsExportPanelOpen(true);
   };
   const appliedFilterArgs = useMemo(
     () => getProspectListFilterArgs(appliedFilters),
@@ -912,10 +925,16 @@ export default function ProspectsPage() {
   const showFilterAsPrimaryPanel = isFilterPanelOpen;
   const showSortAsPrimaryPanel = isSortPanelOpen;
   const showProspectPanel =
-    hasOpenPanel && !showFilterAsPrimaryPanel && !showSortAsPrimaryPanel;
+    hasOpenPanel &&
+    !showFilterAsPrimaryPanel &&
+    !showSortAsPrimaryPanel &&
+    !exportWorkspaceId;
   const hideMainContentOnMobile =
     isMobile &&
-    (showProspectPanel || showFilterAsPrimaryPanel || showSortAsPrimaryPanel);
+    (showProspectPanel ||
+      showFilterAsPrimaryPanel ||
+      showSortAsPrimaryPanel ||
+      exportWorkspaceId !== null);
   const showEmptyState =
     isWorkspaceReady &&
     browseMode &&
@@ -942,7 +961,9 @@ export default function ProspectsPage() {
     if (isSortPanelOpen) {
       closeSortPanel();
     }
+    closeExportPanel();
   }, [
+    closeExportPanel,
     closeFilterPanel,
     closeSortPanel,
     isFilterPanelOpen,
@@ -955,6 +976,25 @@ export default function ProspectsPage() {
     !browseMode &&
     !isSearchLoading &&
     displayProspects.length === 0;
+  const exportKnownCounts = useMemo<
+    Partial<Record<TabType, number>> | undefined
+  >(() => {
+    if (browseMode) {
+      return stageCounts;
+    }
+    if (!isSearchLoading && !hasMore) {
+      return { [activeTabStatus]: displayProspects.length };
+    }
+    return undefined;
+  }, [
+    activeTabStatus,
+    browseMode,
+    displayProspects.length,
+    hasMore,
+    isSearchLoading,
+    stageCounts,
+  ]);
+  const exportDisabled = isLoading || showEmptyState || showSearchNoMatch;
   const emptyStateCopy = useMemo(
     () =>
       getProspectPipelineEmptyStateCopy({
@@ -1013,6 +1053,8 @@ export default function ProspectsPage() {
                   sortActive={isSortActive}
                   onOpenFilters={openFilterPanelWithState}
                   onOpenSort={openSortPanel}
+                  onOpenExport={openExportPanel}
+                  exportDisabled={exportDisabled}
                   disabled={showWaitingState}
                   className="px-4 pt-4"
                 />
@@ -1136,6 +1178,32 @@ export default function ProspectsPage() {
         onDraftSortChange={setDraftSort}
         className={DESKTOP_PANEL_BORDER_CLASS_NAME}
       />
+      {exportWorkspaceId ? (
+        <ProspectListExportPanel
+          onClose={closeExportPanel}
+          workspaceId={exportWorkspaceId}
+          stages={tabs}
+          activeStatus={activeTabStatus}
+          filters={appliedFilters}
+          defaultFilters={defaultFilters}
+          filterArgs={appliedFilterArgs}
+          sortBy={appliedSort}
+          searchQuery={searchQuery}
+          visibilityMode={visibilityMode}
+          knownCounts={exportKnownCounts}
+          canResetFiltersAndSort={
+            searchQuery.trim().length > 0 ||
+            activeFilterCount > 0 ||
+            isSortActive
+          }
+          onResetFiltersAndSort={() => {
+            setSearchQuery("");
+            resetFilters();
+            resetSort();
+          }}
+          className={DESKTOP_PANEL_BORDER_CLASS_NAME}
+        />
+      ) : null}
     </div>
   );
 }

@@ -14,6 +14,7 @@ import {
 } from "./ProspectCardMenuView";
 import { usePanelStack } from "@/features/prospects/contexts/PanelStackContext";
 import { useProspectProfile } from "@/features/prospects/contexts/ProspectProfileContext";
+import { useExportProspect } from "@/features/prospects/hooks/useExportProspect";
 import { useProspectDmState } from "@/features/prospects/hooks/useProspectDmState";
 import { getProspectStatusMenuOptions } from "@/features/prospects/lib/statusMenuOptions";
 import { extractTwitterUsername } from "@/shared/lib/utils/url/socialProfiles";
@@ -69,6 +70,7 @@ function LiveProspectCardMenu({
   const { pushPanel } = usePanelStack();
   const { openProspect } = useProspectProfile();
   const updateStatus = useMutation(api.prospects.updateProspectStatus);
+  const exportProspect = useExportProspect();
   const {
     activeUseCaseKey,
     entityPlural,
@@ -128,6 +130,11 @@ function LiveProspectCardMenu({
         }),
       () => toast.error("Error!", { description: "Unable to copy." })
     );
+  };
+
+  const handleExport = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    exportProspect(prospectId);
   };
 
   const handleStatusChange = (
@@ -243,6 +250,7 @@ function LiveProspectCardMenu({
       handleOpenAgentPanel={handleOpenAgentPanel}
       handleViewProfile={handleViewProfile}
       handleShareProfile={handleShareProfile}
+      handleExport={handleExport}
       handleStatusChange={handleStatusChange}
       handleViewPlatformProfile={handleViewPlatformProfile}
       handleCopyProfileLink={handleCopyProfileLink}

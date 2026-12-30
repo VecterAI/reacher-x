@@ -202,6 +202,9 @@ import type * as lib_preferredShellContext from "../lib/preferredShellContext.js
 import type * as lib_previewBatchLimits from "../lib/previewBatchLimits.js";
 import type * as lib_previewQualificationPool from "../lib/previewQualificationPool.js";
 import type * as lib_prospectAnalyticsCore from "../lib/prospectAnalyticsCore.js";
+import type * as lib_prospectExportCleanup from "../lib/prospectExportCleanup.js";
+import type * as lib_prospectExportCsv from "../lib/prospectExportCsv.js";
+import type * as lib_prospectExportScan from "../lib/prospectExportScan.js";
 import type * as lib_prospectFitScoreAggregate from "../lib/prospectFitScoreAggregate.js";
 import type * as lib_prospectIdentityCore from "../lib/prospectIdentityCore.js";
 import type * as lib_prospectInteractionHistoryCore from "../lib/prospectInteractionHistoryCore.js";
@@ -344,6 +347,7 @@ import type * as platformConversationMedia from "../platformConversationMedia.js
 import type * as platformConversations from "../platformConversations.js";
 import type * as polar from "../polar.js";
 import type * as promo from "../promo.js";
+import type * as prospectExports from "../prospectExports.js";
 import type * as prospectFitScoreAggregateMigration from "../prospectFitScoreAggregateMigration.js";
 import type * as prospectListFeed from "../prospectListFeed.js";
 import type * as prospectMonitors from "../prospectMonitors.js";
@@ -619,6 +623,9 @@ declare const fullApi: ApiFromModules<{
   "lib/previewBatchLimits": typeof lib_previewBatchLimits;
   "lib/previewQualificationPool": typeof lib_previewQualificationPool;
   "lib/prospectAnalyticsCore": typeof lib_prospectAnalyticsCore;
+  "lib/prospectExportCleanup": typeof lib_prospectExportCleanup;
+  "lib/prospectExportCsv": typeof lib_prospectExportCsv;
+  "lib/prospectExportScan": typeof lib_prospectExportScan;
   "lib/prospectFitScoreAggregate": typeof lib_prospectFitScoreAggregate;
   "lib/prospectIdentityCore": typeof lib_prospectIdentityCore;
   "lib/prospectInteractionHistoryCore": typeof lib_prospectInteractionHistoryCore;
@@ -761,6 +768,7 @@ declare const fullApi: ApiFromModules<{
   platformConversations: typeof platformConversations;
   polar: typeof polar;
   promo: typeof promo;
+  prospectExports: typeof prospectExports;
   prospectFitScoreAggregateMigration: typeof prospectFitScoreAggregateMigration;
   prospectListFeed: typeof prospectListFeed;
   prospectMonitors: typeof prospectMonitors;

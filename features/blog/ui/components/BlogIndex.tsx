@@ -80,11 +80,13 @@ function parseCategoryFromPathname(
 
 export function BlogIndex({
   author,
+  authorBySlug,
   posts,
   categories,
   category,
 }: {
   author?: ReactNode;
+  authorBySlug?: Record<string, ReactNode>;
   posts: BlogPostSummary[];
   categories: readonly BlogCategory[];
   category?: BlogCategory;
@@ -197,7 +199,12 @@ export function BlogIndex({
           className="grid gap-x-8 gap-y-8 md:grid-cols-2 lg:grid-cols-3"
         >
           {visiblePosts.map((post) => (
-            <BlogCard author={author} key={post.slug} post={post} featured />
+            <BlogCard
+              author={authorBySlug?.[post.slug] ?? author}
+              key={post.slug}
+              post={post}
+              featured
+            />
           ))}
         </motion.div>
         <InfiniteScrollTrigger

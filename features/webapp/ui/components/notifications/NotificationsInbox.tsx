@@ -26,6 +26,7 @@ import {
   Bell,
   CheckCircle2,
   CircleHelp,
+  FileOutput,
   MessageCircle,
   Repeat,
   TriangleAlert,
@@ -40,6 +41,7 @@ export type NotificationItem = Omit<
     | "actionLabel"
     | "actionRequestId"
     | "eventUpdatedAt"
+    | "exportId"
     | "message"
     | "prospectAvatarUrl"
     | "prospectDisplayName"
@@ -54,10 +56,11 @@ export type NotificationItem = Omit<
     | "title"
     | "type"
   >,
-  "actionRequestId" | "prospectId" | "taskId"
+  "actionRequestId" | "exportId" | "prospectId" | "taskId"
 > & {
   _id: string;
   actionRequestId?: string;
+  exportId?: string;
   prospectId?: string;
   taskId?: string;
 };
@@ -134,8 +137,11 @@ function getNotificationIcon(type: NotificationItem["type"]) {
     case "social_action_failed":
     case "plan_batch_partial":
     case "plan_batch_failed":
+    case "prospect_export_failed":
     case "error":
       return <TriangleAlert className="size-4" />;
+    case "prospect_export_ready":
+      return <FileOutput className="size-4" />;
     case "plan_completed":
     case "plan_batch_completed":
       return <CheckCircle2 className="size-4" />;

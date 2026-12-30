@@ -34,7 +34,7 @@ export function BlogMetadata({
           {getBlogCategory(post.category)?.label}
         </span>
       )}
-      {readingTime && post.updated && (
+      {readingTime && post.updated && post.updated !== post.date && (
         <>
           <span
             aria-hidden="true"

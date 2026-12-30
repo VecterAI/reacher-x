@@ -11,6 +11,7 @@ import {
 } from "./functionBuilders";
 import { reconcilePlanUsageForUser } from "./planUsageCore";
 import { deleteWorkspaceAgentMemoryBatch } from "./agentMemoryCore";
+import { deleteProspectExportWithFiles } from "./prospectExportCleanup";
 import { getCurrentUTCTimestamp } from "../../shared/lib/utils/time/timeUtils";
 import { clearWorkspaceReportingAggregate } from "./workspaceReportingAggregate";
 
@@ -284,6 +285,7 @@ export const sweepWorkspaceRowsInternal = internalMutation({
       interactionEvents,
       planRevisions,
       benchmarkDecidedMatches,
+      prospectExports,
     ] = await Promise.all([
       ctx.db
         .query("workspaceProfileChangeRequests")
@@ -475,6 +477,10 @@ export const sweepWorkspaceRowsInternal = internalMutation({
           q.eq("workspaceId", w)
         )
         .take(n),
+      ctx.db
+        .query("prospectExports")
+        .withIndex("by_workspace_and_user", (q) => q.eq("workspaceId", w))
+        .take(n),
     ]);
 
     let deleted = 0;
@@ -528,6 +534,10 @@ export const sweepWorkspaceRowsInternal = internalMutation({
     deleted += await deleteDocuments(ctx, interactionEvents);
     deleted += await deleteDocuments(ctx, planRevisions);
     deleted += await deleteDocuments(ctx, benchmarkDecidedMatches);
+    for (const job of prospectExports) {
+      await deleteProspectExportWithFiles(ctx, job);
+      deleted += 1;
+    }
     return { deleted };
   },
 });

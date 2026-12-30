@@ -8,6 +8,8 @@ import {
   planTierValidator,
   complimentaryPlanGrantValidator,
   pendingComplimentaryPlanGrantValidator,
+  prospectExportFiltersValidator,
+  prospectExportStatusValidator,
   prospectListSortValidator,
   prospectPlatformValidator,
   qualificationSourceValidator,
@@ -2180,6 +2182,36 @@ export default defineSchema({
     ]),
 
   /**
+   * Background CSV exports of a prospect list. Small lists download straight
+   * from the action and never get a row here. Each step stores one chunk file;
+   * the browser joins the chunks when the user downloads. Rows and files are
+   * deleted when the user downloads or dismisses, or once `expiresAt` passes
+   * (hourly sweep).
+   */
+  prospectExports: defineTable({
+    workspaceId: v.id("workspaces"),
+    userId: v.id("users"),
+    filters: prospectExportFiltersValidator,
+    fileName: v.string(),
+    status: prospectExportStatusValidator,
+    rowCount: v.number(),
+    /** True when the list was larger than the export row cap. */
+    truncated: v.optional(v.boolean()),
+    /** Bounded by MAX_PROSPECT_EXPORT_ROWS / PROSPECT_EXPORT_CHUNK_ROWS. */
+    chunkStorageIds: v.array(v.id("_storage")),
+    scanPhase: v.number(),
+    scanCursor: v.union(v.string(), v.null()),
+    /** Last progress; the stall check fails a running export that stops here. */
+    updatedAt: v.number(),
+    finishedAt: v.optional(v.number()),
+    /** A newer export took over; kept briefly so a download can finish. */
+    isReplaced: v.optional(v.boolean()),
+    expiresAt: v.number(),
+  })
+    .index("by_workspace_and_user", ["workspaceId", "userId"])
+    .index("by_expires_at", ["expiresAt"]),
+
+  /**
    * Per-user feed snapshot for prospect list tabs. The watermark keeps "new
    * ready" prospects out of the list until the user merges them, while staying
    * global across sort changes for the same filter scope.
@@ -3593,6 +3625,7 @@ export default defineSchema({
     planId: v.optional(v.id("outreachPlans")),
     taskId: v.optional(v.id("outreachTasks")),
     actionRequestId: v.optional(v.id("agentActionRequests")),
+    exportId: v.optional(v.id("prospectExports")),
     // Denormalized prospect data for efficient display
     prospectAvatarUrl: v.optional(v.string()),
     prospectDisplayName: v.optional(v.string()),

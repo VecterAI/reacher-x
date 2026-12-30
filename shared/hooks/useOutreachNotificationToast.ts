@@ -88,12 +88,14 @@ function getNotificationToastVariant(
     case "setup_preview_ready":
     case "plan_completed":
     case "plan_batch_completed":
+    case "prospect_export_ready":
       return "success";
     case "plan_limit_reached":
     case "plan_batch_partial":
       return "warning";
     case "social_action_failed":
     case "plan_batch_failed":
+    case "prospect_export_failed":
     case "error":
       return "error";
   }
@@ -207,9 +209,13 @@ export function useOutreachNotificationToast() {
       return;
     }
 
-    // Only show toasts for new pending notifications
+    // Only show toasts for new pending notifications; background exports have
+    // their own persistent toast managed by `useProspectExportToast`.
     const pending = notifications.filter(
-      (n: OutreachNotificationSummary) => n.status === "pending"
+      (n: OutreachNotificationSummary) =>
+        n.status === "pending" &&
+        n.type !== "prospect_export_ready" &&
+        n.type !== "prospect_export_failed"
     );
 
     if (!baselineInitializedRef.current) {

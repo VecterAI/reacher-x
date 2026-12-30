@@ -58,6 +58,8 @@ export { ProspectListEmptyState } from "./ProspectListEmptyState";
 export type { ProspectListEmptyStateProps } from "./ProspectListEmptyState";
 export { ProspectWaitingState } from "./ProspectWaitingState";
 export type { ProspectWaitingStateProps } from "./ProspectWaitingState";
+export { ProspectListExportPanel } from "./ProspectListExportPanel";
+export { ProspectStatusListToolbar } from "./ProspectStatusListToolbar";
 export { ProspectListFilterPanel } from "./ProspectListFilterPanel";
 export { ProspectListSortPanel } from "./ProspectListSortPanel";
 export { VirtualProspectGrid } from "./VirtualProspectGrid";

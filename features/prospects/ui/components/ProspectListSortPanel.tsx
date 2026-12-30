@@ -12,13 +12,17 @@ import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/components/Button";
 import { RadioGroup, RadioGroupItem } from "@/shared/ui/components/RadioGroup";
 import { ScrollArea } from "@/shared/ui/components/ScrollArea";
-import { Separator } from "@/shared/ui/components/Separator";
 
 import {
   getProspectListSortLabel,
   getProspectListSortSummary,
   type ProspectListSortOption,
 } from "../../lib/prospectListSort";
+
+import {
+  ProspectListPanelDivider,
+  ProspectListPanelSection,
+} from "./ProspectListPanelSection";
 
 interface ProspectListSortPanelProps {
   open: boolean;
@@ -30,30 +34,6 @@ interface ProspectListSortPanelProps {
   draftSort: ProspectListSortOption;
   onDraftSortChange: (sort: ProspectListSortOption) => void;
   className?: string;
-}
-
-function Section({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="space-y-3 px-4 text-left">
-      <div>
-        <h3 className="text-sm font-medium">{title}</h3>
-        <p className="text-muted-foreground mt-1.5 text-xs">↳ {description}</p>
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function SectionDivider() {
-  return <Separator className="my-4" />;
 }
 
 type SortOptionConfig = {
@@ -172,7 +152,7 @@ export function ProspectListSortPanel({
               onValueChange={handleValueChange}
               className="gap-0 space-y-0"
             >
-              <Section
+              <ProspectListPanelSection
                 title="Match score"
                 description={`Sort by how closely each ${entitySingularLower} matches your target.`}
               >
@@ -194,11 +174,11 @@ export function ProspectListSortPanel({
                     onChange={onDraftSortChange}
                   />
                 </div>
-              </Section>
+              </ProspectListPanelSection>
 
-              <SectionDivider />
+              <ProspectListPanelDivider />
 
-              <Section
+              <ProspectListPanelSection
                 title="Date/Time"
                 description={`Sort by when each ${entitySingularLower} was found.`}
               >
@@ -214,11 +194,11 @@ export function ProspectListSortPanel({
                     onChange={onDraftSortChange}
                   />
                 </div>
-              </Section>
+              </ProspectListPanelSection>
 
-              <SectionDivider />
+              <ProspectListPanelDivider />
 
-              <Section
+              <ProspectListPanelSection
                 title="Type"
                 description="Choose whether individual or organization profiles appear first."
               >
@@ -240,7 +220,7 @@ export function ProspectListSortPanel({
                     onChange={onDraftSortChange}
                   />
                 </div>
-              </Section>
+              </ProspectListPanelSection>
             </RadioGroup>
           </PageContent>
         </ScrollArea>

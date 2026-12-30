@@ -3,6 +3,7 @@
 import { ReactNode } from "react";
 import { useOutreachNotificationToast } from "@/shared/hooks/useOutreachNotificationToast";
 import { useOnboardingStatusToast } from "@/shared/hooks/useOnboardingStatusToast";
+import { useProspectExportToast } from "@/shared/hooks/useProspectExportToast";
 import { useWorkspaceDeletionToast } from "@/shared/hooks/useWorkspaceDeletionToast";
 
 /**
@@ -21,6 +22,8 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   useOnboardingStatusToast();
   // Track durable workspace deletion through loading, success, and retry states.
   useWorkspaceDeletionToast();
+  // Follow a background list export until it is downloaded.
+  useProspectExportToast();
 
   return <>{children}</>;
 }

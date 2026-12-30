@@ -142,7 +142,9 @@ function formatCompactDate(date: Date | undefined): string | null {
   return format(date, "yyyy-MM-dd");
 }
 
-function getDateSummary(filters: ProspectListFilters): string | null {
+export function getProspectListDateSummary(
+  filters: ProspectListFilters
+): string | null {
   switch (filters.datePreset) {
     case "all_time":
       return null;
@@ -182,7 +184,7 @@ export function getProspectListFilterSummaryTokens(
     );
   }
 
-  const dateSummary = getDateSummary(filters);
+  const dateSummary = getProspectListDateSummary(filters);
   if (dateSummary && isDateFilterActive(filters, defaults)) {
     tokens.push(dateSummary);
   }

@@ -25,6 +25,14 @@ async function BlogPageContent({ author }: { author: ReactNode }) {
   cacheTag("blog-posts");
   const posts = (await getBlogPosts()).map(summarizeBlogPost);
   const categories = getPublishedBlogCategories(posts).map(({ slug }) => slug);
+  const authorBySlug: Record<string, ReactNode> = Object.fromEntries(
+    posts
+      .filter((post) => post.authors && post.authors.length > 0)
+      .map((post) => [
+        post.slug,
+        <BlogAuthor key={post.slug} authors={post.authors} compact />,
+      ])
+  );
   // This boundary handles nuqs/useSearchParams, not content I/O. Resolving the
   // local posts first keeps real article links in the prerendered fallback.
   return (
@@ -32,12 +40,18 @@ async function BlogPageContent({ author }: { author: ReactNode }) {
       fallback={
         <BlogIndexSkeleton
           author={author}
+          authorBySlug={authorBySlug}
           posts={posts}
           categories={categories}
         />
       }
     >
-      <BlogIndex author={author} posts={posts} categories={categories} />
+      <BlogIndex
+        author={author}
+        authorBySlug={authorBySlug}
+        posts={posts}
+        categories={categories}
+      />
     </Suspense>
   );
 }

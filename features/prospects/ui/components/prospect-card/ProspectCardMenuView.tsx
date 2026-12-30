@@ -19,6 +19,7 @@ import {
   ArchiveRestore,
   Copy,
   ExternalLink,
+  FileOutput,
   Mail,
   MoreHorizontal,
   Share,
@@ -42,6 +43,8 @@ interface ProspectCardMenuViewProps {
   handleOpenAgentPanel: React.MouseEventHandler;
   handleViewProfile: React.MouseEventHandler;
   handleShareProfile: React.MouseEventHandler;
+  /** Leave out where exporting makes no sense, such as previews. */
+  handleExport?: React.MouseEventHandler;
   handleStatusChange: (event: React.MouseEvent, status: ProspectStatus) => void;
   handleViewPlatformProfile: React.MouseEventHandler;
   handleCopyProfileLink: React.MouseEventHandler;
@@ -77,6 +80,7 @@ export function ProspectCardMenuView({
   handleOpenAgentPanel,
   handleViewProfile,
   handleShareProfile,
+  handleExport,
   handleStatusChange,
   handleViewPlatformProfile,
   handleCopyProfileLink,
@@ -129,6 +133,12 @@ export function ProspectCardMenuView({
           <DropdownMenuItem onClick={handleShareProfile}>
             <Share className="size-4" aria-hidden />
             Share profile
+          </DropdownMenuItem>
+        ) : null}
+        {!isPreviewMode && handleExport ? (
+          <DropdownMenuItem onClick={handleExport}>
+            <FileOutput className="size-4" aria-hidden />
+            Export profile
           </DropdownMenuItem>
         ) : null}
 

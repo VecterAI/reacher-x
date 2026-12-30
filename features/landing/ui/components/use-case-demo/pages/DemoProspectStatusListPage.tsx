@@ -7,7 +7,6 @@ import {
 
 import * as React from "react";
 import type { Doc } from "@/convex/_generated/dataModel";
-import { SearchInput } from "@/features/search/ui/components/SearchInput";
 import { DemoProspectPanel } from "./DemoProspectPanel";
 import {
   useDemoProspectActions,
@@ -15,10 +14,12 @@ import {
 } from "./useDemoProspectActions";
 import { useDemoShell } from "../demoShellContext";
 import type { DemoEditorialScenario } from "../demoEditorialHelpers";
-import { ProspectCard, ProspectListEmptyState } from "@/features/prospects";
-import { IconButtonWithIndicator } from "@/shared/ui/components/IconButtonWithIndicator";
+import {
+  ProspectCard,
+  ProspectListEmptyState,
+  ProspectStatusListToolbar,
+} from "@/features/prospects";
 import { ScrollArea } from "@/shared/ui/components/ScrollArea";
-import { ArrowUpDown, Filter } from "lucide-react";
 import {
   PageContent,
   PageHeader,
@@ -88,82 +89,21 @@ export function DemoProspectStatusListPage({
         <PageHeader title={title} />
         <PageContent className="flex min-h-0 flex-1 flex-col p-0">
           <ScrollArea className="min-w-0 flex-1">
-            <div className="mb-0 px-4 pt-4">
-              <div className="md:hidden">
-                <SearchInput
-                  defaultValue={searchQuery}
-                  onQueryChange={setSearchQuery}
-                  placeholder={searchPlaceholder}
-                  showExactMatch={false}
-                />
-              </div>
-              <div className="hidden items-center justify-between gap-3 md:flex">
-                <div className="w-72 lg:w-80">
-                  <SearchInput
-                    defaultValue={searchQuery}
-                    onQueryChange={setSearchQuery}
-                    placeholder={searchPlaceholder}
-                    showExactMatch={false}
-                  />
-                </div>
-                <div className="flex items-center gap-2">
-                  <IconButtonWithIndicator
-                    aria-label="Open filters"
-                    showIndicator={list.activeFilterCount > 0}
-                    onClick={() => {
-                      setSelectedId(null);
-                      list.openFilters();
-                    }}
-                    type="button"
-                    className="h-9 w-9"
-                  >
-                    <Filter className="size-4" />
-                  </IconButtonWithIndicator>
-                  <IconButtonWithIndicator
-                    aria-label="Open sort"
-                    showIndicator={list.sortActive}
-                    onClick={() => {
-                      setSelectedId(null);
-                      list.openSort();
-                    }}
-                    type="button"
-                    className="h-9 w-9"
-                  >
-                    <ArrowUpDown className="h-4 w-4" />
-                  </IconButtonWithIndicator>
-                </div>
-              </div>
-              <div className="mt-3 grid grid-cols-2 gap-2 md:hidden">
-                <IconButtonWithIndicator
-                  aria-label="Open filters"
-                  showIndicator={list.activeFilterCount > 0}
-                  onClick={() => {
-                    setSelectedId(null);
-                    list.openFilters();
-                  }}
-                  type="button"
-                  size="xs"
-                  className="w-full justify-center gap-1.5"
-                >
-                  <Filter className="size-4" />
-                  <span>Filter</span>
-                </IconButtonWithIndicator>
-                <IconButtonWithIndicator
-                  aria-label="Open sort"
-                  showIndicator={list.sortActive}
-                  onClick={() => {
-                    setSelectedId(null);
-                    list.openSort();
-                  }}
-                  type="button"
-                  size="xs"
-                  className="w-full justify-center gap-1.5"
-                >
-                  <ArrowUpDown className="h-4 w-4" />
-                  <span>Sort</span>
-                </IconButtonWithIndicator>
-              </div>
-            </div>
+            <ProspectStatusListToolbar
+              searchQuery={searchQuery}
+              onSearchChange={setSearchQuery}
+              searchPlaceholder={searchPlaceholder}
+              filterActiveCount={list.activeFilterCount}
+              sortActive={list.sortActive}
+              onOpenFilters={() => {
+                setSelectedId(null);
+                list.openFilters();
+              }}
+              onOpenSort={() => {
+                setSelectedId(null);
+                list.openSort();
+              }}
+            />
 
             <div className="px-4 pt-4 pb-4">
               {showEmptyState ? (

@@ -24,6 +24,7 @@ export const BLOG_DEMO_IDS = [
   "write-with-autocomplete",
   "find-candidates",
   "manage-people-with-reacherx",
+  "export-people-to-csv",
   "workspaces-explained",
   ...AUDIENCE_DEMO_IDS,
   "what-reacherx-does-automatically",

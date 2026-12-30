@@ -21,21 +21,39 @@ export async function generateMetadata({ params }: Props) {
   return blogPostMetadata(article.post);
 }
 export default function BlogPostPage({ params }: Props) {
-  return <BlogPostContent params={params} author={<BlogAuthor />} />;
+  return <BlogPostContent params={params} />;
 }
 
-async function BlogPostContent({
-  params,
-  author,
-}: Props & { author: ReactNode }) {
+async function BlogPostContent({ params }: Props) {
   const article = await getBlogArticleData((await params).slug);
   if (!article) notFound();
   const { post, related } = article;
+  const defaultAuthor = <BlogAuthor />;
+  const author = post.authors ? (
+    <BlogAuthor authors={post.authors} />
+  ) : (
+    defaultAuthor
+  );
+  const relatedAuthorBySlug: Record<string, ReactNode> = Object.fromEntries(
+    related.map((item) => [
+      item.slug,
+      item.authors ? (
+        <BlogAuthor key={item.slug} authors={item.authors} compact />
+      ) : (
+        defaultAuthor
+      ),
+    ])
+  );
   // Load MDX outside the cache so restored data never references client modules
   // that have not been registered in a fresh server process.
   const { default: Content } = await import(`@/content/blog/${post.slug}.mdx`);
   return (
-    <BlogArticle author={author} post={post} related={related}>
+    <BlogArticle
+      author={author}
+      relatedAuthorBySlug={relatedAuthorBySlug}
+      post={post}
+      related={related}
+    >
       <Content />
     </BlogArticle>
   );

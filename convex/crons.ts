@@ -113,4 +113,11 @@ crons.interval(
   {}
 );
 
+crons.interval(
+  "delete expired prospect exports",
+  { hours: 1 },
+  internal.prospectExports.deleteExpiredProspectExportsInternal,
+  {}
+);
+
 export default crons;

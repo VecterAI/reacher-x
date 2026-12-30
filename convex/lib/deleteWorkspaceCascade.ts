@@ -5,6 +5,7 @@
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { getCurrentUTCTimestamp } from "../../shared/lib/utils/time/timeUtils";
+import { deleteProspectExportWithFiles } from "./prospectExportCleanup";
 
 export async function deleteWorkspaceCascade(
   ctx: MutationCtx,
@@ -73,6 +74,14 @@ export async function deleteWorkspaceCascade(
       await ctx.db.delete(cached._id);
     }
     await ctx.db.delete(intent._id);
+  }
+
+  const prospectExports = await ctx.db
+    .query("prospectExports")
+    .withIndex("by_workspace_and_user", (q) => q.eq("workspaceId", workspaceId))
+    .collect();
+  for (const job of prospectExports) {
+    await deleteProspectExportWithFiles(ctx, job);
   }
 
   for (const prospectId of prospectIds) {

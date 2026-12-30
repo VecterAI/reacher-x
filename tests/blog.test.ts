@@ -467,3 +467,40 @@ test("task labels preserve inline formatting and exclude nested task lists", () 
     assert.equal(JSON.stringify(tree), once);
   }
 });
+
+test("multi-author metadata and structured data credit every author", () => {
+  const post = parseBlogPost(
+    source("## Heading", {
+      authors: [
+        {
+          name: "Salman",
+          role: "Founder, ReacherX",
+          xUsername: "ReacherXfounder",
+          url: "https://x.com/ReacherXfounder",
+        },
+        {
+          name: "Khalid Ahammed",
+          role: "Contributor",
+          xUsername: "khalid999devs",
+          url: "https://x.com/khalid999devs",
+          image: "https://avatars.githubusercontent.com/u/103299531?v=4",
+        },
+      ],
+    }),
+    "multi-author-post"
+  );
+  const metadata = blogPostMetadata(post);
+  assert.deepEqual(metadata.authors, [
+    { name: "Salman", url: "https://x.com/ReacherXfounder" },
+    { name: "Khalid Ahammed", url: "https://x.com/khalid999devs" },
+  ]);
+  const structured = blogPostStructuredData(post);
+  assert.deepEqual(structured.author, [
+    { "@type": "Person", name: "Salman", url: "https://x.com/ReacherXfounder" },
+    {
+      "@type": "Person",
+      name: "Khalid Ahammed",
+      url: "https://x.com/khalid999devs",
+    },
+  ]);
+});

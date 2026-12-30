@@ -8,6 +8,7 @@ import { captureClientErrorMessage } from "@/shared/lib/errors";
 import Link from "next/link";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
+import { useExportProspect } from "@/features/prospects/hooks/useExportProspect";
 import { useOptionalPanelStack } from "@/features/prospects/contexts/PanelStackContext";
 import { PageContent } from "@/features/webapp/ui/components/page/PageContent";
 import { PageHeader } from "@/features/webapp/ui/components/page/PageHeader";
@@ -51,6 +52,7 @@ import {
   AtSign,
   CheckCircle2,
   ExternalLink,
+  FileOutput,
   Link2,
   Mail,
   MoreHorizontal,
@@ -375,6 +377,7 @@ export function LinkedInProfilePanel({
   const isMobile = useIsMobile();
   const { push } = useRouter();
   const panelStack = useOptionalPanelStack();
+  const exportProspect = useExportProspect();
   const getLinkedInProfile = useAction(
     (api as any).linkedin.getLinkedInProfile
   );
@@ -1113,6 +1116,12 @@ export function LinkedInProfilePanel({
                 >
                   <AtSign className="size-4" />
                   Copy email address
+                </DropdownMenuItem>
+              ) : null}
+              {prospectId && !localActions ? (
+                <DropdownMenuItem onClick={() => exportProspect(prospectId)}>
+                  <FileOutput className="size-4" />
+                  Export profile
                 </DropdownMenuItem>
               ) : null}
             </DropdownMenuContent>

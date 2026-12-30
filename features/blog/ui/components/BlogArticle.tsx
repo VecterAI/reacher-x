@@ -30,12 +30,14 @@ import type { getBlogPosts } from "../../lib/blogPosts";
 type Post = Awaited<ReturnType<typeof getBlogPosts>>[number];
 export function BlogArticle({
   author,
+  relatedAuthorBySlug,
   post,
   children,
   related = [],
   preview = false,
 }: {
   author?: ReactNode;
+  relatedAuthorBySlug?: Record<string, ReactNode>;
   post: Post;
   children: ReactNode;
   related?: Post[];
@@ -120,7 +122,7 @@ export function BlogArticle({
           <div className="grid gap-8 md:grid-cols-2">
             {related.map((item) => (
               <BlogCard
-                author={author}
+                author={relatedAuthorBySlug?.[item.slug] ?? author}
                 key={item.slug}
                 post={summarizeBlogPost(item)}
                 showImage

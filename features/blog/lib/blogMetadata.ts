@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import {
-  BLOG_AUTHOR,
   BLOG_DESCRIPTION,
   BLOG_ORIGIN,
   blogHref,
   blogImageUrl,
+  getBlogPostAuthors,
   type BlogPostSummary,
 } from "./blogHelpers";
 
@@ -44,11 +44,12 @@ export function blogListingMetadata(
 
 export function blogPostMetadata(post: BlogPostSummary): Metadata {
   const url = `${BLOG_ORIGIN}${blogHref(post.slug)}`;
+  const authors = getBlogPostAuthors(post);
   return {
     metadataBase: new URL(BLOG_ORIGIN),
     title: post.title,
     description: post.description,
-    authors: [{ name: BLOG_AUTHOR.name, url: BLOG_AUTHOR.url }],
+    authors: authors.map((author) => ({ name: author.name, url: author.url })),
     alternates: {
       canonical: url,
       types: {
@@ -64,7 +65,7 @@ export function blogPostMetadata(post: BlogPostSummary): Metadata {
       siteName: "ReacherX",
       publishedTime: `${post.date}T00:00:00Z`,
       modifiedTime: `${post.updated ?? post.date}T00:00:00Z`,
-      authors: [BLOG_AUTHOR.url],
+      authors: authors.map((author) => author.url),
       tags: post.tags,
       images: [
         { url: blogImageUrl(post), width: 1200, height: 630, alt: post.title },
@@ -81,6 +82,11 @@ export function blogPostMetadata(post: BlogPostSummary): Metadata {
 
 export function blogPostStructuredData(post: BlogPostSummary) {
   const url = `${BLOG_ORIGIN}${blogHref(post.slug)}`;
+  const authors = getBlogPostAuthors(post).map((author) => ({
+    "@type": "Person" as const,
+    name: author.name,
+    url: author.url,
+  }));
   return {
     "@context": "https://schema.org",
     "@type": "BlogPosting",
@@ -91,7 +97,7 @@ export function blogPostStructuredData(post: BlogPostSummary) {
     dateModified: `${post.updated ?? post.date}T00:00:00Z`,
     mainEntityOfPage: url,
     url,
-    author: { "@type": "Person", name: BLOG_AUTHOR.name, url: BLOG_AUTHOR.url },
+    author: authors.length === 1 ? authors[0] : authors,
     publisher: { "@type": "Organization", name: "ReacherX", url: BLOG_ORIGIN },
   };
 }

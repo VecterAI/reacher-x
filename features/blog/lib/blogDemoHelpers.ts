@@ -188,6 +188,90 @@ export const BLOG_DEMO_SHOTS: Record<BlogDemoId, readonly BlogDemoShot[]> = {
     { label: "Research in context", duration: 2600, camera: wide },
   ],
   "find-candidates": buildUseCaseWalkthroughShots("find-candidates"),
+  "export-people-to-csv": [
+    {
+      label: "Your filtered list",
+      duration: 2200,
+      camera: wide,
+    },
+    {
+      label: "Open the export panel",
+      duration: CLICK_SHOT_DURATION_MS,
+      camera: { x: 1120, y: 120, zoom: 1.6, mobileZoom: 2.3 },
+      action: { selector: "button", text: "Export" },
+    },
+    {
+      label: "Review the live count and filters",
+      duration: 2400,
+      camera: profile,
+      focus: { selector: "aside" },
+    },
+    {
+      label: "Include all tabs",
+      duration: CLICK_SHOT_DURATION_MS,
+      camera: profile,
+      action: { selector: 'label[for="export-scope-all"]' },
+    },
+    {
+      label: "The count updates across every tab",
+      duration: 2200,
+      camera: profile,
+      focus: { selector: "aside" },
+    },
+    {
+      label: "Choose which CSV columns to include",
+      duration: CLICK_SHOT_DURATION_MS,
+      camera: profile,
+      action: { selector: 'label[for="export-group-links"]' },
+    },
+    {
+      label: "Columns update in place",
+      duration: 2200,
+      camera: profile,
+      focus: { selector: "aside" },
+    },
+    {
+      label: "Close the export panel",
+      duration: CLICK_SHOT_DURATION_MS,
+      camera: profile,
+      action: { selector: 'aside button[aria-label="Go back"]' },
+    },
+    {
+      label: "Open a profile for a single export",
+      duration: CLICK_SHOT_DURATION_MS,
+      camera: { ...wide, zoom: 1.5, mobileZoom: 2.4 },
+      action: firstPerson,
+    },
+    {
+      label: "Open the profile menu",
+      duration: CLICK_SHOT_DURATION_MS,
+      camera: profile,
+      action: profileMenu,
+    },
+    {
+      label: "Export profile creates a one-person CSV",
+      duration: 2400,
+      camera: profile,
+      focus: { selector: '[role="menu"]' },
+    },
+    {
+      label: "Close the menu",
+      duration: CLICK_SHOT_DURATION_MS,
+      camera: profile,
+      action: { selector: '[role="menu"]', key: "Escape" },
+    },
+    {
+      label: "Return to your list",
+      duration: CLICK_SHOT_DURATION_MS,
+      camera: profile,
+      action: { selector: 'aside button[aria-label="Go back"]' },
+    },
+    {
+      label: "Your list stays right where you left it",
+      duration: 2600,
+      camera: wide,
+    },
+  ],
   "manage-people-with-reacherx": [
     {
       label: "Your candidates",

@@ -1,7 +1,8 @@
 "use client";
 
 import Image from "next/image";
-import { useState, useSyncExternalStore } from "react";
+import { Fragment, useState, useSyncExternalStore } from "react";
+import { cn } from "@/shared/lib/utils";
 import { Skeleton } from "@/shared/ui/components/Skeleton";
 import { BadgeCheck } from "lucide-react";
 import { BLOG_AUTHOR } from "../../lib/blogHelpers";
@@ -20,7 +21,13 @@ const subscribeToImages = (listener: () => void) => {
 };
 const imageServerSnapshot = () => false;
 
-function BlogAuthorAvatar({ src }: { src: string }) {
+function BlogAuthorAvatar({
+  src,
+  className,
+}: {
+  src: string;
+  className?: string;
+}) {
   const loaded = useSyncExternalStore(
     subscribeToImages,
     () => loadedAuthorImages.has(src),
@@ -34,7 +41,7 @@ function BlogAuthorAvatar({ src }: { src: string }) {
   };
 
   return (
-    <div className="relative size-4 shrink-0">
+    <div className={cn("relative size-4 shrink-0 rounded-full", className)}>
       {!loaded && (
         <Skeleton className="size-4 rounded-full" aria-hidden="true" />
       )}
@@ -57,11 +64,8 @@ function BlogAuthorAvatar({ src }: { src: string }) {
   );
 }
 
-export function BlogAuthorDetails({
-  profile = BLOG_AUTHOR_FALLBACK,
-}: {
-  profile?: BlogAuthorProfile;
-}) {
+function SingleBlogAuthor({ profile }: { profile: BlogAuthorProfile }) {
+  const role = profile.role ?? BLOG_AUTHOR.role;
   return (
     <div
       className="text-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-sm leading-5"
@@ -75,9 +79,17 @@ export function BlogAuthorDetails({
         className="focus-visible:outline-ring relative z-10 inline-flex min-w-0 items-center gap-2 rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-4"
       >
         <BlogAuthorAvatar key={profile.image} src={profile.image} />
-        <span className="inline-flex min-w-0 items-center gap-0.5">
+        <span
+          className={cn(
+            "inline-flex min-w-0 items-center",
+            profile.verified && "gap-0.5"
+          )}
+        >
           <span className="min-w-0 break-words">{profile.name}</span>
-          <span className="size-3.5 shrink-0" data-blog-author-badge>
+          <span
+            className={cn(profile.verified && "size-3.5 shrink-0")}
+            data-blog-author-badge
+          >
             {profile.verified && (
               <BadgeCheck
                 className="size-full"
@@ -90,8 +102,93 @@ export function BlogAuthorDetails({
       </a>
       <span className="text-muted-foreground inline-flex items-center gap-2">
         <span aria-hidden="true">·</span>
-        <span>{BLOG_AUTHOR.role}</span>
+        <span>{role}</span>
       </span>
     </div>
+  );
+}
+
+function CompactBlogAuthors({
+  list,
+  className,
+}: {
+  list: readonly BlogAuthorProfile[];
+  className?: string;
+}) {
+  return (
+    <div
+      className={cn(
+        "text-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-sm leading-5",
+        className
+      )}
+      data-blog-author
+    >
+      <div className="flex shrink-0 items-center -space-x-1.5">
+        {list.map((item) => (
+          <BlogAuthorAvatar
+            key={`${item.url}:${item.image}`}
+            src={item.image}
+            className="ring-background ring-2"
+          />
+        ))}
+      </div>
+      <div className="flex min-w-0 flex-wrap items-center">
+        {list.map((item, index) => (
+          <Fragment key={item.url}>
+            {index > 0 ? (
+              <span className="text-muted-foreground mr-1">,</span>
+            ) : null}
+            <a
+              href={item.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="focus-visible:outline-ring relative z-10 inline-flex min-w-0 items-center gap-0.5 rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-4"
+            >
+              <span className="min-w-0 break-words">{item.name}</span>
+              {item.verified ? (
+                <BadgeCheck
+                  className="size-3.5 shrink-0"
+                  role="img"
+                  aria-label="Verified on X"
+                />
+              ) : null}
+            </a>
+          </Fragment>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function BlogAuthorDetails({
+  profile = BLOG_AUTHOR_FALLBACK,
+  profiles,
+  compact = false,
+}: {
+  profile?: BlogAuthorProfile;
+  profiles?: readonly BlogAuthorProfile[];
+  compact?: boolean;
+}) {
+  const list = profiles && profiles.length > 0 ? profiles : [profile];
+  if (list.length === 1) {
+    return <SingleBlogAuthor profile={list[0]} />;
+  }
+
+  if (compact) {
+    return <CompactBlogAuthors list={list} />;
+  }
+
+  return (
+    <>
+      <CompactBlogAuthors list={list} className="sm:hidden" />
+      <div
+        className="text-foreground hidden flex-wrap items-center gap-x-5 gap-y-2 text-sm leading-5 sm:flex"
+        data-blog-author
+      >
+        {list.map((item) => (
+          <SingleBlogAuthor key={item.url} profile={item} />
+        ))}
+      </div>
+    </>
   );
 }

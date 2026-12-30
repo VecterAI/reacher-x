@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getClientErrorMessage } from "@/shared/lib/errors";
 import { usePaginatedQuery } from "convex/react";
@@ -19,18 +19,18 @@ import {
   PageHeader,
   PageContent,
 } from "@/features/webapp/ui/components";
-import { SearchInput } from "@/features/search/ui/components/SearchInput";
 import { Button } from "@/shared/ui/components/Button";
-import { IconButtonWithIndicator } from "@/shared/ui/components/IconButtonWithIndicator";
 import { ScrollArea } from "@/shared/ui/components/ScrollArea";
 import { InfiniteScrollTrigger } from "@/shared/ui/components/InfiniteScrollTrigger";
 import {
   ProspectCard,
   ProspectCardSkeleton,
   ProspectListEmptyState,
+  ProspectListExportPanel,
   ProspectListFilterPanel,
   ProspectListSortPanel,
   ProspectPanelRenderer,
+  ProspectStatusListToolbar,
   usePanelStack,
   useProspectProfile,
 } from "@/features/prospects";
@@ -42,7 +42,7 @@ import { useProspectListFilters } from "@/features/prospects/hooks/useProspectLi
 import { useProspectListSort } from "@/features/prospects/hooks/useProspectListSort";
 import { cn } from "@/shared/lib/utils";
 import { useIsMobile } from "@/shared/ui/hooks/useMobile";
-import { ArrowUpDown, Filter, UserCheck } from "lucide-react";
+import { UserCheck } from "lucide-react";
 import {
   createDefaultProspectListFilters,
   getProspectListFilterArgs,
@@ -164,14 +164,30 @@ export function UseCaseSuccessPage({ slug }: UseCaseSuccessPageProps) {
     canReset: canResetSort,
     isActive: isSortActive,
   } = useProspectListSort(DEFAULT_PROSPECT_LIST_SORT);
+  const [isExportPanelOpen, setIsExportPanelOpen] = useState(false);
+  // Null until the workspace has loaded, so the page never makes room for a
+  // panel that cannot show yet.
+  const exportWorkspaceId = isExportPanelOpen ? workspaceId : null;
+  const closeExportPanel = useCallback(() => setIsExportPanelOpen(false), []);
   const openFilterPanelWithState = () => {
     closeSortPanel();
+    closeExportPanel();
     openFilterPanel();
   };
   const openSortPanel = () => {
     closeFilterPanel();
+    closeExportPanel();
     openSortPanelRaw();
   };
+  const openExportPanel = () => {
+    closeFilterPanel();
+    closeSortPanel();
+    setIsExportPanelOpen(true);
+  };
+  const exportStages = useMemo(
+    () => [{ status: "converted" as const, label: stageLabels.converted }],
+    [stageLabels]
+  );
   const appliedFilterArgs = useMemo(
     () => getProspectListFilterArgs(appliedFilters),
     [appliedFilters]
@@ -238,7 +254,10 @@ export function UseCaseSuccessPage({ slug }: UseCaseSuccessPageProps) {
   const showFilterAsPrimaryPanel = isFilterPanelOpen;
   const showSortAsPrimaryPanel = isSortPanelOpen;
   const showProspectPanel =
-    hasOpenPanel && !showFilterAsPrimaryPanel && !showSortAsPrimaryPanel;
+    hasOpenPanel &&
+    !showFilterAsPrimaryPanel &&
+    !showSortAsPrimaryPanel &&
+    !exportWorkspaceId;
   const showEmptyState =
     isWorkspaceReady &&
     browseMode &&
@@ -249,6 +268,25 @@ export function UseCaseSuccessPage({ slug }: UseCaseSuccessPageProps) {
     !browseMode &&
     !isSearchLoading &&
     displayProspects.length === 0;
+  const exportKnownCounts = useMemo<
+    Partial<Record<"converted", number>> | undefined
+  >(() => {
+    if (browseMode && browseStatus === "Exhausted") {
+      return { converted: convertedProspects.length };
+    }
+    if (!browseMode && !isSearchLoading && !hasMore) {
+      return { converted: displayProspects.length };
+    }
+    return undefined;
+  }, [
+    browseMode,
+    browseStatus,
+    convertedProspects.length,
+    displayProspects.length,
+    hasMore,
+    isSearchLoading,
+  ]);
+  const exportDisabled = isLoading || showEmptyState || showSearchNoMatch;
 
   if (!isWorkspaceLoading && !isCanonicalRoute) {
     return null;
@@ -262,7 +300,8 @@ export function UseCaseSuccessPage({ slug }: UseCaseSuccessPageProps) {
           isMobile &&
             (showProspectPanel ||
               showFilterAsPrimaryPanel ||
-              showSortAsPrimaryPanel) &&
+              showSortAsPrimaryPanel ||
+              exportWorkspaceId !== null) &&
             "hidden md:flex"
         )}
       >
@@ -293,70 +332,17 @@ export function UseCaseSuccessPage({ slug }: UseCaseSuccessPageProps) {
               </div>
             ) : (
               <>
-                <div className="mb-0 px-4 pt-4">
-                  <div className="md:hidden">
-                    <SearchInput
-                      defaultValue={searchQuery}
-                      onQueryChange={setSearchQuery}
-                      placeholder={`Search ${successLabelLower}...`}
-                      showExactMatch={false}
-                    />
-                  </div>
-                  <div className="hidden items-center justify-between gap-3 md:flex">
-                    <div className="w-72 lg:w-80">
-                      <SearchInput
-                        defaultValue={searchQuery}
-                        onQueryChange={setSearchQuery}
-                        placeholder={`Search ${successLabelLower}...`}
-                        showExactMatch={false}
-                      />
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <IconButtonWithIndicator
-                        aria-label="Open filters"
-                        showIndicator={activeFilterCount > 0}
-                        onClick={openFilterPanelWithState}
-                        type="button"
-                        className="h-9 w-9"
-                      >
-                        <Filter className="size-4" />
-                      </IconButtonWithIndicator>
-                      <IconButtonWithIndicator
-                        aria-label="Open sort"
-                        showIndicator={isSortActive}
-                        onClick={openSortPanel}
-                        type="button"
-                        className="h-9 w-9"
-                      >
-                        <ArrowUpDown className="h-4 w-4" />
-                      </IconButtonWithIndicator>
-                    </div>
-                  </div>
-                  <div className="mt-3 grid grid-cols-2 gap-2 md:hidden">
-                    <IconButtonWithIndicator
-                      aria-label="Open filters"
-                      showIndicator={activeFilterCount > 0}
-                      onClick={openFilterPanelWithState}
-                      type="button"
-                      size="xs"
-                      className="w-full justify-center gap-1.5"
-                    >
-                      <Filter className="size-4" />
-                      <span>Filter</span>
-                    </IconButtonWithIndicator>
-                    <IconButtonWithIndicator
-                      aria-label="Open sort"
-                      showIndicator={isSortActive}
-                      onClick={openSortPanel}
-                      type="button"
-                      size="xs"
-                      className="w-full justify-center gap-1.5"
-                    >
-                      <ArrowUpDown className="h-4 w-4" />
-                      <span>Sort</span>
-                    </IconButtonWithIndicator>
-                  </div>
-                </div>
+                <ProspectStatusListToolbar
+                  searchQuery={searchQuery}
+                  onSearchChange={setSearchQuery}
+                  searchPlaceholder={`Search ${successLabelLower}...`}
+                  filterActiveCount={activeFilterCount}
+                  sortActive={isSortActive}
+                  onOpenFilters={openFilterPanelWithState}
+                  onOpenSort={openSortPanel}
+                  onOpenExport={openExportPanel}
+                  exportDisabled={exportDisabled}
+                />
 
                 <div className="px-4 pt-4 pb-4">
                   {isLoading ? (
@@ -451,6 +437,31 @@ export function UseCaseSuccessPage({ slug }: UseCaseSuccessPageProps) {
         onDraftSortChange={setDraftSort}
         className={DESKTOP_PANEL_BORDER_CLASS_NAME}
       />
+      {exportWorkspaceId ? (
+        <ProspectListExportPanel
+          onClose={closeExportPanel}
+          workspaceId={exportWorkspaceId}
+          stages={exportStages}
+          activeStatus="converted"
+          filters={appliedFilters}
+          defaultFilters={defaultFilters}
+          filterArgs={appliedFilterArgs}
+          sortBy={appliedSort}
+          searchQuery={searchQuery}
+          knownCounts={exportKnownCounts}
+          canResetFiltersAndSort={
+            searchQuery.trim().length > 0 ||
+            activeFilterCount > 0 ||
+            isSortActive
+          }
+          onResetFiltersAndSort={() => {
+            setSearchQuery("");
+            resetFilters();
+            resetSort();
+          }}
+          className={DESKTOP_PANEL_BORDER_CLASS_NAME}
+        />
+      ) : null}
     </div>
   );
 }
