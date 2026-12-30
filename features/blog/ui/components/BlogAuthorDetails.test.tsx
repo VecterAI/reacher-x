@@ -191,3 +191,22 @@ test("multi-author compact mode renders overlapping avatars and independent link
   expect(headerHtml).toContain("Founder, ReacherX");
   expect(headerHtml).toContain("Contributor");
 });
+
+test("single guest author without role omits founder title and uses neutral label for non-X URLs", () => {
+  const guestHtml = renderToStaticMarkup(
+    <BlogAuthorDetails
+      profile={{
+        name: "Guest Author",
+        image: "",
+        url: "https://github.com/guest",
+        verified: false,
+      }}
+    />
+  );
+  expect(guestHtml).not.toContain("Founder, ReacherX");
+  expect(guestHtml).toContain('aria-label="View Guest Author&#x27;s profile"');
+
+  const xHtml = renderToStaticMarkup(<BlogAuthorDetails profile={profile} />);
+  expect(xHtml).toContain(`aria-label="View ${profile.name} on X"`);
+  expect(xHtml).toContain("Founder, ReacherX");
+});

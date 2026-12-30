@@ -45,7 +45,7 @@ import { GitHubButton } from "./Header";
 test("renders formatted count and accessible label when starsCount is positive", () => {
   const html = renderToStaticMarkup(<GitHubButton starsCount={65} />);
   expect(html).toContain('aria-label="View ReacherX on GitHub (65 stars)"');
-  expect(html).toContain("65");
+  expect(html).toContain("<span>65</span>");
 });
 
 test("hides count and omits zero label when starsCount is 0", () => {
