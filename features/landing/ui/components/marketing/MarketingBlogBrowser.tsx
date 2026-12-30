@@ -27,10 +27,12 @@ export function MarketingBlogBrowser({
   posts,
   categories,
   author,
+  authorBySlug,
 }: {
   posts: BlogPostSummary[];
   categories: CategoryTab[];
   author: ReactNode;
+  authorBySlug?: Record<string, ReactNode>;
 }) {
   const [active, setActive] = useState(ALL_TAB);
   const [api, setApi] = useState<CarouselApi>();
@@ -90,7 +92,11 @@ export function MarketingBlogBrowser({
                     key={post.slug}
                     className="basis-[86%] pl-6 sm:basis-[380px] lg:basis-[420px]"
                   >
-                    <BlogCard author={author} post={post} featured />
+                    <BlogCard
+                      author={authorBySlug?.[post.slug] ?? author}
+                      post={post}
+                      featured
+                    />
                   </CarouselItem>
                 ))}
               </CarouselContent>

@@ -1,6 +1,9 @@
 import type { ReactNode } from "react";
 import { cacheLife, cacheTag } from "next/cache";
-import { BlogAuthor } from "@/features/blog/ui/components/BlogAuthor";
+import {
+  BlogAuthor,
+  buildBlogAuthorBySlug,
+} from "@/features/blog/ui/components/BlogAuthor";
 import { getPublishedBlogCategories } from "@/features/blog/lib/blogHelpers";
 import { getBlogPosts, summarizeBlogPost } from "@/features/blog/lib/blogPosts";
 import { MarketingSection } from "./MarketingLayout";
@@ -24,6 +27,7 @@ async function MarketingBlogContent({ author }: { author: ReactNode }) {
       label,
     })
   );
+  const authorBySlug = buildBlogAuthorBySlug(posts);
 
   return (
     <MarketingSection id="blog" labelledBy="marketing-blog-heading">
@@ -31,6 +35,7 @@ async function MarketingBlogContent({ author }: { author: ReactNode }) {
         posts={posts}
         categories={categories}
         author={author}
+        authorBySlug={authorBySlug}
       />
     </MarketingSection>
   );

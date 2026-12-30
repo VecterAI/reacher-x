@@ -1,5 +1,7 @@
-import type { ReactNode } from "react";
-import { BlogAuthor } from "@/features/blog/ui/components/BlogAuthor";
+import {
+  BlogAuthor,
+  buildBlogAuthorBySlug,
+} from "@/features/blog/ui/components/BlogAuthor";
 import { Suspense } from "react";
 import { cacheLife, cacheTag } from "next/cache";
 import { notFound } from "next/navigation";
@@ -38,14 +40,7 @@ export default async function CategoryPage({ params }: Props) {
   if (!data) notFound();
   const { category, categories, allPosts, categoryPosts } = data;
   const author = <BlogAuthor />;
-  const authorBySlug: Record<string, ReactNode> = Object.fromEntries(
-    allPosts
-      .filter((post) => post.authors && post.authors.length > 0)
-      .map((post) => [
-        post.slug,
-        <BlogAuthor key={post.slug} authors={post.authors} compact />,
-      ])
-  );
+  const authorBySlug = buildBlogAuthorBySlug(allPosts);
   // Resolve content first so the nuqs/useSearchParams fallback contains real
   // links for crawlers. Passing allPosts to BlogIndex lets category tab clicks
   // filter client-side in 0ms with zero extra network requests.

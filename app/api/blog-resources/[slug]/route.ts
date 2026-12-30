@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getBlogPost, summarizeBlogPost } from "@/features/blog/lib/blogPosts";
-import { getBlogAuthor } from "@/features/blog/lib/getBlogAuthor";
+import { getBlogAuthors } from "@/features/blog/lib/getBlogAuthor";
 
 export async function GET(
   _request: Request,
@@ -11,12 +11,13 @@ export async function GET(
     return NextResponse.json({ error: "Blog post not found" }, { status: 404 });
   }
 
-  const author = await getBlogAuthor();
+  const authors = await getBlogAuthors(post.authors);
 
   return NextResponse.json(
     {
       post: summarizeBlogPost(post),
-      author,
+      author: authors[0],
+      authors,
     },
     {
       headers: {

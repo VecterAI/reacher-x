@@ -847,6 +847,7 @@ function BlogCardArtifactCard({
   const [resource, setResource] = React.useState<{
     post: BlogPostSummary;
     author: BlogAuthorProfile;
+    authors?: BlogAuthorProfile[];
   } | null>(null);
   const [loaded, setLoaded] = React.useState(false);
 
@@ -865,6 +866,7 @@ function BlogCardArtifactCard({
           value: {
             post: BlogPostSummary;
             author: BlogAuthorProfile;
+            authors?: BlogAuthorProfile[];
           } | null
         ) => {
           if (!controller.signal.aborted) {
@@ -892,7 +894,13 @@ function BlogCardArtifactCard({
 
   return (
     <BlogCard
-      author={<BlogAuthorDetails profile={resource.author} />}
+      author={
+        <BlogAuthorDetails
+          profile={resource.author}
+          profiles={resource.authors}
+          compact
+        />
+      }
       post={resource.post}
       featured
     />

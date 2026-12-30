@@ -155,25 +155,32 @@ function isLinkActive(href: string, pathname: string): boolean {
 /*  GitHub Button                                                             */
 /* -------------------------------------------------------------------------- */
 
-function GitHubButton({ starsCount }: { starsCount: number }) {
+export function GitHubButton({ starsCount }: { starsCount: number }) {
+  const hasStars = Number.isFinite(starsCount) && starsCount > 0;
   return (
     <a
       href={GITHUB_REPO_URL}
       target="_blank"
       rel="noopener noreferrer"
-      aria-label={`View ReacherX on GitHub (${starsCount} stars)`}
+      aria-label={
+        hasStars
+          ? `View ReacherX on GitHub (${starsCount} stars)`
+          : "View ReacherX on GitHub"
+      }
       className={cn(
         marketingButton({ variant: "ghost", size: "sm" }),
-        "gap-1.5"
+        hasStars && "gap-1.5"
       )}
     >
       <GitHubIcon className="fill-current" />
-      <AnimatedNumber
-        value={starsCount}
-        animateOnMount
-        format={{ useGrouping: true }}
-        className="text-sm"
-      />
+      {hasStars ? (
+        <AnimatedNumber
+          value={starsCount}
+          animateOnMount
+          format={{ useGrouping: true }}
+          className="text-sm"
+        />
+      ) : null}
     </a>
   );
 }
