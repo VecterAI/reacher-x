@@ -499,6 +499,15 @@ export function sanitizeLinkedInProfileForWorkflow(
     summary: asString(value.summary),
     description: asString(value.description),
     website: asString(value.website),
+    // Omit false/undefined: an inactive public badge is not counterevidence.
+    isOpenToWork:
+      (asBoolean(value.isOpenToWork) ?? asBoolean(value.openToWork)) === true
+        ? true
+        : undefined,
+    isHiring:
+      (asBoolean(value.isHiring) ?? asBoolean(value.hiring)) === true
+        ? true
+        : undefined,
     profilePictureURL:
       asString(value.profilePictureURL) ??
       asString(value.profilePicture) ??

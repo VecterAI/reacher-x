@@ -461,4 +461,59 @@ describe("LinkedIn role dates and experience summary (#161)", () => {
     expect(areLinkedInProfileUrnsEquivalent("12345", "12345")).toBe(true);
     expect(areLinkedInProfileUrnsEquivalent("12345", "99999")).toBe(false);
   });
+
+  test("preserves affirmative openToWork and hiring badges and omits false or absent ones", async () => {
+    const sanitizedActive = sanitizeLinkedInProfileForWorkflow({
+      username: "candidate",
+      isOpenToWork: true,
+      isHiring: true,
+    });
+    expect(sanitizedActive.isOpenToWork).toBe(true);
+    expect(sanitizedActive.isHiring).toBe(true);
+
+    const sanitizedInactive = sanitizeLinkedInProfileForWorkflow({
+      username: "candidate",
+      isOpenToWork: false,
+      hiring: false,
+    });
+    expect("isOpenToWork" in sanitizedInactive).toBe(false);
+    expect("isHiring" in sanitizedInactive).toBe(false);
+
+    const activeText = getQualificationProfileText({
+      headline: "Engineer",
+      isOpenToWork: true,
+      isHiring: true,
+    });
+    expect(activeText).toContain("LinkedIn profile badge: Open to work");
+    expect(activeText).toContain("LinkedIn profile badge: Hiring");
+
+    const inactiveText = getQualificationProfileText({
+      headline: "Engineer",
+      isOpenToWork: false,
+      isHiring: false,
+    });
+    expect(inactiveText).not.toContain("Open to work");
+    expect(inactiveText).not.toContain("Hiring");
+
+    const mock = context();
+    mock.runAction
+      .mockReset()
+      .mockResolvedValueOnce({
+        success: true,
+        profile: { ...profile, isOpenToWork: true, isHiring: true },
+      })
+      .mockResolvedValueOnce({ posts: [] });
+    const collected = await collectQualificationDiscoveryEvidence(
+      mock.ctx,
+      prospect
+    );
+    expect(collected?.profileData.isOpenToWork).toBe(true);
+    expect(collected?.profileData.isHiring).toBe(true);
+    expect(getQualificationProfileText(collected!.profileData)).toContain(
+      "LinkedIn profile badge: Open to work"
+    );
+    expect(getQualificationProfileText(collected!.profileData)).toContain(
+      "LinkedIn profile badge: Hiring"
+    );
+  });
 });

@@ -1074,4 +1074,34 @@ describe("appendJevProfileCandidate and profile projection", () => {
     expect(positions[1].title).toBe("Cloud Security Engineer");
     expect(JSON.stringify(positions).length).toBeLessThanOrEqual(12_000);
   });
+
+  test("projects and formats affirmative openToWork and hiring badges without negative lines", () => {
+    const activeProfile = {
+      ...liProfile,
+      isOpenToWork: true,
+      isHiring: true,
+    };
+    const bundle = buildJevQualificationState({
+      icpDescription: "Find senior engineers.",
+      targetingSpec: spec,
+      profileData: activeProfile,
+      candidates: [],
+      currentUtcDate: CURRENT_DATE,
+    });
+    const projected = bundle.state.prospect_profile as Record<string, unknown>;
+    expect(projected.isOpenToWork).toBe(true);
+    expect(projected.isHiring).toBe(true);
+
+    const activeText = buildJevProfileText(activeProfile);
+    expect(activeText).toContain("LinkedIn profile badge: Open to work");
+    expect(activeText).toContain("LinkedIn profile badge: Hiring");
+
+    const inactiveText = buildJevProfileText({
+      ...liProfile,
+      isOpenToWork: false,
+      isHiring: false,
+    });
+    expect(inactiveText).not.toContain("Open to work");
+    expect(inactiveText).not.toContain("Hiring");
+  });
 });
