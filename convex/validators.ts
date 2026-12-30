@@ -2223,6 +2223,8 @@ export const outreachNotificationTypeValidator = v.union(
   v.literal("plan_batch_completed"),
   v.literal("plan_batch_partial"),
   v.literal("plan_batch_failed"),
+  v.literal("prospect_export_ready"),
+  v.literal("prospect_export_failed"),
   v.literal("error")
 );
 
@@ -2585,6 +2587,24 @@ export const prospectTypeValidator = v.union(
   v.literal("unknown")
 );
 
+export const prospectExportColumnValidator = v.union(
+  v.literal("name"),
+  v.literal("title"),
+  v.literal("location"),
+  v.literal("platform"),
+  v.literal("type"),
+  v.literal("profileUrl"),
+  v.literal("linkedInUsername"),
+  v.literal("xUsername"),
+  v.literal("website"),
+  v.literal("fitScore"),
+  v.literal("whyTheyMatch"),
+  v.literal("stage"),
+  v.literal("added"),
+  v.literal("email"),
+  v.literal("phone")
+);
+
 /**
  * List filters frozen when an export starts. `createdBeforeMs` is always set
  * (to the click time at the latest) so people added mid-export are left out.
@@ -2601,6 +2621,8 @@ export const prospectExportFiltersValidator = v.object({
   fitScoreMax: v.number(),
   createdAfterMs: v.optional(v.number()),
   createdBeforeMs: v.number(),
+  /** Optional so exports created before column selection remain valid. */
+  columns: v.optional(v.array(prospectExportColumnValidator)),
 });
 
 export const prospectExportStatusValidator = v.union(

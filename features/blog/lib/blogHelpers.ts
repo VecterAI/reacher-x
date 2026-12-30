@@ -61,6 +61,41 @@ const localImageSchema = z
     /^\/(?!\/)[a-zA-Z0-9/_-]+\.(png|jpe?g|webp|avif)$/,
     "Use a local image in public/"
   );
+const authorImageSchema = z.union([
+  localImageSchema,
+  z
+    .string()
+    .url()
+    .refine((value) => {
+      try {
+        const url = new URL(value);
+        return (
+          url.protocol === "https:" &&
+          (url.hostname === "avatars.githubusercontent.com" ||
+            url.hostname === "pbs.twimg.com") &&
+          !url.username &&
+          !url.password &&
+          !url.port
+        );
+      } catch {
+        return false;
+      }
+    }, "Use a local image or trusted avatar URL"),
+]);
+export const blogAuthorMetadataSchema = z
+  .object({
+    name: z.string().trim().min(1).max(80),
+    role: z.string().trim().min(1).max(80).optional(),
+    url: z.string().url(),
+    xUsername: z
+      .string()
+      .regex(/^[a-zA-Z0-9_]{1,15}$/)
+      .optional(),
+    image: authorImageSchema.optional(),
+  })
+  .strict();
+export type BlogAuthorMetadata = z.infer<typeof blogAuthorMetadataSchema>;
+
 export const blogMetadataSchema = z
   .object({
     title: z.string().trim().min(1).max(150),
@@ -75,6 +110,7 @@ export const blogMetadataSchema = z
     ]),
     date: dateSchema,
     updated: dateSchema.optional(),
+    authors: z.array(blogAuthorMetadataSchema).min(1).max(5).optional(),
     related: z
       .array(z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/))
       .max(2)
@@ -101,6 +137,12 @@ export type BlogPostSummary = BlogMetadata & {
   readingMinutes: number;
 };
 export type BlogHeading = { id: string; text: string; depth: number };
+
+export function getBlogPostAuthors(
+  post: Pick<BlogPostSummary, "authors">
+): readonly BlogAuthorMetadata[] {
+  return post.authors ?? [BLOG_AUTHOR];
+}
 
 export function getBlogCategory(slug: string) {
   return BLOG_CATEGORIES.find((category) => category.slug === slug);

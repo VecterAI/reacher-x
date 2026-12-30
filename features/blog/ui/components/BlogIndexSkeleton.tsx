@@ -14,11 +14,13 @@ import { BlogCard } from "./BlogCard";
 // toolbar, card geometry, and real links in the prerendered HTML.
 export function BlogIndexSkeleton({
   author,
+  authorBySlug,
   posts,
   categories,
   title = "Blog",
 }: {
   author?: ReactNode;
+  authorBySlug?: Record<string, ReactNode>;
   posts: BlogPostSummary[];
   categories: readonly BlogCategory[];
   title?: string;
@@ -37,7 +39,12 @@ export function BlogIndexSkeleton({
         className="grid gap-x-8 gap-y-8 md:grid-cols-2 lg:grid-cols-3"
       >
         {posts.slice(0, BLOG_PAGE_SIZE).map((post) => (
-          <BlogCard author={author} post={post} key={post.slug} featured />
+          <BlogCard
+            author={authorBySlug?.[post.slug] ?? author}
+            post={post}
+            key={post.slug}
+            featured
+          />
         ))}
       </section>
     </div>

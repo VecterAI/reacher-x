@@ -1,10 +1,17 @@
 "use client";
 
-import { ArrowUpDown, Download, Filter } from "lucide-react";
+import { ArrowUpDown, FileOutput, Filter, MoreHorizontal } from "lucide-react";
 
 import { SearchInput } from "@/features/search/ui/components/SearchInput";
-import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/components/Button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/shared/ui/components/DropdownMenu";
 import { IconButtonWithIndicator } from "@/shared/ui/components/IconButtonWithIndicator";
 
 export interface ProspectStatusListToolbarProps {
@@ -17,6 +24,8 @@ export interface ProspectStatusListToolbarProps {
   onOpenSort: () => void;
   /** Leave out where exporting makes no sense, such as previews. */
   onOpenExport?: () => void;
+  /** Disable exporting when there are no matching people or data is loading. */
+  exportDisabled?: boolean;
 }
 
 /** Search, filter, sort and export for lists of 1 stage (archives, success). */
@@ -29,7 +38,9 @@ export function ProspectStatusListToolbar({
   onOpenFilters,
   onOpenSort,
   onOpenExport,
+  exportDisabled = false,
 }: ProspectStatusListToolbarProps) {
+  const hasActiveListControls = filterActiveCount > 0 || sortActive;
   const searchInput = (
     <SearchInput
       defaultValue={searchQuery}
@@ -41,7 +52,57 @@ export function ProspectStatusListToolbar({
 
   return (
     <div className="mb-0 px-4 pt-4">
-      <div className="md:hidden">{searchInput}</div>
+      <div className="flex items-center gap-2 md:hidden">
+        <div className="min-w-0 flex-1">{searchInput}</div>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <IconButtonWithIndicator
+              aria-label="List options"
+              showIndicator={hasActiveListControls}
+              type="button"
+              size="smIcon"
+              className="shrink-0"
+            >
+              <MoreHorizontal className="size-4" />
+            </IconButtonWithIndicator>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuLabel>↳ Menu</DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={onOpenFilters}>
+              <Filter className="size-4" />
+              <span className="flex-1">Filter</span>
+              {filterActiveCount > 0 ? (
+                <span className="text-muted-foreground text-xs tabular-nums">
+                  {filterActiveCount}
+                </span>
+              ) : null}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={onOpenSort}>
+              <ArrowUpDown className="size-4" />
+              <span className="flex-1">Sort</span>
+              {sortActive ? (
+                <span
+                  aria-hidden="true"
+                  className="bg-foreground size-1.5 rounded-full"
+                />
+              ) : null}
+            </DropdownMenuItem>
+            {onOpenExport ? (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={onOpenExport}
+                  disabled={exportDisabled}
+                >
+                  <FileOutput className="size-4" />
+                  Export
+                </DropdownMenuItem>
+              </>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
       <div className="hidden items-center justify-between gap-3 md:flex">
         <div className="w-72 lg:w-80">{searchInput}</div>
         <div className="flex items-center gap-2">
@@ -50,7 +111,7 @@ export function ProspectStatusListToolbar({
             showIndicator={filterActiveCount > 0}
             onClick={onOpenFilters}
             type="button"
-            className="h-9 w-9"
+            size="smIcon"
           >
             <Filter className="size-4" />
           </IconButtonWithIndicator>
@@ -59,52 +120,22 @@ export function ProspectStatusListToolbar({
             showIndicator={sortActive}
             onClick={onOpenSort}
             type="button"
-            className="h-9 w-9"
+            size="smIcon"
           >
             <ArrowUpDown className="h-4 w-4" />
           </IconButtonWithIndicator>
           {onOpenExport ? (
-            <Button size="sm" type="button" onClick={onOpenExport}>
-              <Download />
+            <Button
+              size="sm"
+              type="button"
+              onClick={onOpenExport}
+              disabled={exportDisabled}
+            >
+              <FileOutput className="size-4" />
               Export
             </Button>
           ) : null}
         </div>
-      </div>
-      <div
-        className={cn(
-          "mt-3 grid gap-2 md:hidden",
-          onOpenExport ? "grid-cols-3" : "grid-cols-2"
-        )}
-      >
-        <IconButtonWithIndicator
-          aria-label="Open filters"
-          showIndicator={filterActiveCount > 0}
-          onClick={onOpenFilters}
-          type="button"
-          size="xs"
-          className="w-full justify-center gap-1.5"
-        >
-          <Filter className="size-4" />
-          <span>Filter</span>
-        </IconButtonWithIndicator>
-        <IconButtonWithIndicator
-          aria-label="Open sort"
-          showIndicator={sortActive}
-          onClick={onOpenSort}
-          type="button"
-          size="xs"
-          className="w-full justify-center gap-1.5"
-        >
-          <ArrowUpDown className="h-4 w-4" />
-          <span>Sort</span>
-        </IconButtonWithIndicator>
-        {onOpenExport ? (
-          <Button size="xs" type="button" onClick={onOpenExport}>
-            <Download />
-            Export
-          </Button>
-        ) : null}
       </div>
     </div>
   );

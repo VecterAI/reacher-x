@@ -91,6 +91,11 @@ const nextConfig = {
         protocol: "https",
         hostname: "*.convex.cloud",
       },
+      {
+        // GitHub avatars (blog contributor author portraits)
+        protocol: "https",
+        hostname: "avatars.githubusercontent.com",
+      },
     ],
   },
 

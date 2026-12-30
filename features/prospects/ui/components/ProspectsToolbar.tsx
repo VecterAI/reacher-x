@@ -8,9 +8,17 @@
 import { SearchInput } from "@/features/search/ui/components/SearchInput";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/components/Button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/shared/ui/components/DropdownMenu";
 import { IconButtonWithIndicator } from "@/shared/ui/components/IconButtonWithIndicator";
 import { Tabs, TabsList, TabsTrigger } from "@/shared/ui/components/Tabs";
-import { ArrowUpDown, Download, Filter } from "lucide-react";
+import { ArrowUpDown, FileOutput, Filter, MoreHorizontal } from "lucide-react";
 
 export type ProspectsToolbarTab = "new" | "contacted" | "in_progress";
 export type ProspectsToolbarStageCounts = Record<ProspectsToolbarTab, number>;
@@ -31,6 +39,8 @@ export interface ProspectsToolbarProps {
   onOpenSort: () => void;
   /** Leave out where exporting makes no sense, such as previews. */
   onOpenExport?: () => void;
+  /** Disable exporting when there are no matching people or data is loading. */
+  exportDisabled?: boolean;
   disabled: boolean;
   className?: string;
 }
@@ -49,9 +59,12 @@ export function ProspectsToolbar({
   onOpenFilters,
   onOpenSort,
   onOpenExport,
+  exportDisabled = false,
   disabled,
   className,
 }: ProspectsToolbarProps) {
+  const hasActiveListControls = filterActiveCount > 0 || sortActive;
+
   return (
     <div className={cn("@container", className)}>
       <nav className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-3 md:gap-y-2 @[760px]:grid-cols-[auto_minmax(0,1fr)_auto] @[760px]:gap-y-0">
@@ -119,52 +132,93 @@ export function ProspectsToolbar({
         </Tabs>
 
         <div className="col-start-2 row-start-2 flex shrink-0 items-center gap-2 md:row-start-1 @[760px]:col-start-3">
-          <IconButtonWithIndicator
-            aria-label="Open filters"
-            showIndicator={filterActiveCount > 0}
-            onClick={onOpenFilters}
-            disabled={disabled}
-            type="button"
-            size="xsIcon"
-            className="shrink-0 md:h-9 md:w-9"
-          >
-            <Filter className="size-4" />
-          </IconButtonWithIndicator>
-          <IconButtonWithIndicator
-            aria-label="Open sort"
-            showIndicator={sortActive}
-            onClick={onOpenSort}
-            disabled={disabled}
-            type="button"
-            size="xsIcon"
-            className="shrink-0 md:h-9 md:w-9"
-          >
-            <ArrowUpDown className="h-4 w-4" />
-          </IconButtonWithIndicator>
-          {onOpenExport ? (
-            <>
-              <Button
-                aria-label="Export"
-                size="xsIcon"
-                type="button"
-                className="md:hidden"
-                onClick={onOpenExport}
-                disabled={disabled}
-              >
-                <Download />
-              </Button>
+          <div className="md:hidden">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <IconButtonWithIndicator
+                  aria-label="List options"
+                  showIndicator={hasActiveListControls}
+                  disabled={disabled}
+                  type="button"
+                  size="smIcon"
+                  className="shrink-0"
+                >
+                  <MoreHorizontal className="size-4" />
+                </IconButtonWithIndicator>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuLabel>↳ Menu</DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={onOpenFilters}>
+                  <Filter className="size-4" />
+                  <span className="flex-1">Filter</span>
+                  {filterActiveCount > 0 ? (
+                    <span className="text-muted-foreground text-xs tabular-nums">
+                      {filterActiveCount}
+                    </span>
+                  ) : null}
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={onOpenSort}>
+                  <ArrowUpDown className="size-4" />
+                  <span className="flex-1">Sort</span>
+                  {sortActive ? (
+                    <span
+                      aria-hidden="true"
+                      className="bg-foreground size-1.5 rounded-full"
+                    />
+                  ) : null}
+                </DropdownMenuItem>
+                {onOpenExport ? (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onClick={onOpenExport}
+                      disabled={disabled || exportDisabled}
+                    >
+                      <FileOutput className="size-4" />
+                      Export
+                    </DropdownMenuItem>
+                  </>
+                ) : null}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+
+          <div className="hidden items-center gap-2 md:flex">
+            <IconButtonWithIndicator
+              aria-label="Open filters"
+              showIndicator={filterActiveCount > 0}
+              onClick={onOpenFilters}
+              disabled={disabled}
+              type="button"
+              size="smIcon"
+              className="shrink-0"
+            >
+              <Filter className="size-4" />
+            </IconButtonWithIndicator>
+            <IconButtonWithIndicator
+              aria-label="Open sort"
+              showIndicator={sortActive}
+              onClick={onOpenSort}
+              disabled={disabled}
+              type="button"
+              size="smIcon"
+              className="shrink-0"
+            >
+              <ArrowUpDown className="h-4 w-4" />
+            </IconButtonWithIndicator>
+            {onOpenExport ? (
               <Button
                 size="sm"
                 type="button"
-                className="hidden md:inline-flex"
                 onClick={onOpenExport}
-                disabled={disabled}
+                disabled={disabled || exportDisabled}
               >
-                <Download />
+                <FileOutput className="size-4" />
                 Export
               </Button>
-            </>
-          ) : null}
+            ) : null}
+          </div>
         </div>
       </nav>
     </div>

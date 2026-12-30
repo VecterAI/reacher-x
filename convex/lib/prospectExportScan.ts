@@ -5,6 +5,11 @@ import {
   matchesProspectSummaryRowFilters,
   resolveProspectSummaryActionableReady,
 } from "../prospectSummaries";
+import {
+  needsProspectContactRead,
+  normalizeProspectExportColumns,
+  type ProspectExportColumnKey,
+} from "../../shared/lib/prospectExportColumns";
 import type { prospectExportFiltersValidator } from "../validators";
 import { toProspectExportCsvLine } from "./prospectExportCsv";
 
@@ -252,19 +257,26 @@ async function readProspectExportRows(
 }
 
 /**
- * CSV lines for summary rows, in order. Reads each person's whole prospect
- * doc, so callers pass at most PROSPECT_EXPORT_SCAN_PAGE_SIZE rows.
+ * CSV lines for summary rows, in order. Only reads each person's whole
+ * prospect doc when email or phone columns are selected.
  */
 export async function renderProspectExportLines(
   db: QueryCtx["db"],
   rows: Doc<"prospectSummaries">[],
-  useCaseKey: Doc<"workspaces">["useCaseKey"]
+  useCaseKey: Doc<"workspaces">["useCaseKey"],
+  columns?: readonly ProspectExportColumnKey[]
 ): Promise<string[]> {
-  const prospects = await Promise.all(
-    rows.map((row) => db.get(row.prospectId))
-  );
+  const selectedColumns = normalizeProspectExportColumns(columns);
+  const prospects = needsProspectContactRead(selectedColumns)
+    ? await Promise.all(rows.map((row) => db.get(row.prospectId)))
+    : null;
   return rows.map((row, index) =>
-    toProspectExportCsvLine(row, prospects[index], useCaseKey)
+    toProspectExportCsvLine(
+      row,
+      prospects ? prospects[index] : null,
+      useCaseKey,
+      selectedColumns
+    )
   );
 }
 
@@ -285,7 +297,15 @@ export async function scanProspectExportPage(
     position,
     PROSPECT_EXPORT_SCAN_PAGE_SIZE
   );
-  return { lines: await renderProspectExportLines(db, rows, useCaseKey), next };
+  return {
+    lines: await renderProspectExportLines(
+      db,
+      rows,
+      useCaseKey,
+      filters.columns
+    ),
+    next,
+  };
 }
 
 /** Same walk as `scanProspectExportPage`, but only counts the matches. */

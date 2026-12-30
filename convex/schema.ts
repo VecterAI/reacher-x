@@ -3625,6 +3625,7 @@ export default defineSchema({
     planId: v.optional(v.id("outreachPlans")),
     taskId: v.optional(v.id("outreachTasks")),
     actionRequestId: v.optional(v.id("agentActionRequests")),
+    exportId: v.optional(v.id("prospectExports")),
     // Denormalized prospect data for efficient display
     prospectAvatarUrl: v.optional(v.string()),
     prospectDisplayName: v.optional(v.string()),

@@ -122,7 +122,8 @@ export function registerProspectListServices(
     statuses.flatMap((status) => selectRows({ ...args, status }));
   const toExportFile = (
     rows: Doc<"prospectSummaries">[],
-    fileName: string
+    fileName: string,
+    columns?: ExportArgs["columns"]
   ): ProspectExportFileResult => {
     const prospects = new Map(state.prospects.map((item) => [item._id, item]));
     const lines = rows.map((row) =>
@@ -130,13 +131,14 @@ export function registerProspectListServices(
         row,
         prospects.get(row.prospectId) ?? null,
         state.workspaces.find((item) => item._id === row.workspaceId)
-          ?.useCaseKey
+          ?.useCaseKey,
+        columns
       )
     );
     return {
       kind: "file",
       fileName,
-      csv: renderProspectExportChunk(lines, { isFirstChunk: true }),
+      csv: renderProspectExportChunk(lines, { isFirstChunk: true, columns }),
       rowCount: rows.length,
     };
   };
@@ -155,7 +157,8 @@ export function registerProspectListServices(
             ? getWorkspaceStageLabel(workspace?.useCaseKey, args.statuses[0])
             : null,
         exportedAtMs: getCurrentUTCTimestamp(),
-      })
+      }),
+      args.columns
     );
   };
   const countExport = (

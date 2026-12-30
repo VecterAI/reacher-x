@@ -6,6 +6,7 @@ export type BlogAuthorProfile = {
   image: string;
   url: string;
   verified: boolean;
+  role?: string;
 };
 
 export const BLOG_AUTHOR_USERNAME = "ReacherXfounder";
@@ -17,14 +18,17 @@ export const BLOG_AUTHOR_FALLBACK: BlogAuthorProfile = {
 };
 
 /** Only trust provider fields that can safely be rendered as public identity. */
-export function resolveBlogAuthorProfile(profile: unknown): BlogAuthorProfile {
+export function resolveBlogAuthorProfile(
+  profile: unknown,
+  fallback: BlogAuthorProfile = BLOG_AUTHOR_FALLBACK
+): BlogAuthorProfile {
   const name = getStringProperty(profile, "name")?.trim();
   const handle = getStringProperty(profile, "screen_name")?.trim();
   if (!name || !handle || !/^[a-zA-Z0-9_]{1,15}$/.test(handle)) {
-    return BLOG_AUTHOR_FALLBACK;
+    return fallback;
   }
   const rawImage = getStringProperty(profile, "profile_image_url_https");
-  let image = BLOG_AUTHOR_FALLBACK.image;
+  let image = fallback.image;
   try {
     const url = new URL(rawImage ?? "");
     if (
@@ -37,7 +41,7 @@ export function resolveBlogAuthorProfile(profile: unknown): BlogAuthorProfile {
       image = url.href;
     }
   } catch {
-    // Keep the skeleton placeholder when the provider omits or corrupts the image.
+    // Keep the fallback portrait when the provider omits or corrupts the image.
   }
   return {
     name,
@@ -45,5 +49,6 @@ export function resolveBlogAuthorProfile(profile: unknown): BlogAuthorProfile {
     url: `https://x.com/${handle}`,
     // SocialAPI's profile contract exposes verified, not a subscription tier.
     verified: isRecord(profile) && profile.verified === true,
+    ...(fallback.role ? { role: fallback.role } : {}),
   };
 }

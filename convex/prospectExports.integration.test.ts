@@ -548,3 +548,93 @@ test("a stalled export fails, and a retry carries on to a complete file", async 
   await t.finishInProgressScheduledFunctions();
   expect((await t.run((ctx) => ctx.db.get(exportId)))?.status).toBe("ready");
 });
+
+test("selected columns filter CSV header and rows and reject empty lists", async () => {
+  const { owner, workspaceId } = await seedWorkspace([
+    { name: "Ada", score: 95, email: "ada@example.com", phone: "+1-555-0100" },
+  ]);
+  const result = await owner.action(api.prospectExports.exportProspects, {
+    workspaceId,
+    statuses: ["new"],
+    columns: ["fitScore", "name"],
+  });
+  if (result.kind !== "file") throw new Error("expected file");
+  const lines = result.csv
+    .replace(/^\uFEFF/, "")
+    .split("\r\n")
+    .filter((line) => line.length > 0);
+  // Ordered canonically regardless of input order, with contact fields omitted.
+  expect(lines).toEqual(["Name,Fit score", "Ada,95"]);
+
+  await expect(
+    owner.action(api.prospectExports.exportProspects, {
+      workspaceId,
+      statuses: ["new"],
+      columns: [],
+    })
+  ).rejects.toThrow("Choose at least one column to export");
+});
+
+test("background exports notify on ready and failed, and clear on retry or dismiss", async () => {
+  const total = PROSPECT_EXPORT_INLINE_ROWS + 50;
+  const { t, owner, stranger, workspaceId } = await seedWorkspace(
+    Array.from({ length: total }, (_, index) => ({ name: `Person ${index}` }))
+  );
+  const result = await owner.action(api.prospectExports.exportProspects, {
+    workspaceId,
+    statuses: ["new"],
+  });
+  if (result.kind !== "background") throw new Error("expected background");
+  const { exportId } = result;
+  const job = (await t.run((ctx) => ctx.db.get(exportId)))!;
+
+  await t.mutation(internal.prospectExports.failProspectExportInternal, {
+    exportId,
+    ifUpdatedAt: job.updatedAt,
+  });
+  const failedNotifications = await owner.query(
+    api.outreach.listPendingNotifications,
+    { workspaceId }
+  );
+  expect(failedNotifications).toHaveLength(1);
+  expect(failedNotifications[0]).toMatchObject({
+    type: "prospect_export_failed",
+    exportId,
+    actionLabel: "Try again",
+  });
+
+  vi.advanceTimersByTime(1000);
+  await owner.mutation(api.prospectExports.retryProspectExport, { exportId });
+  expect(
+    await owner.query(api.outreach.listPendingNotifications, { workspaceId })
+  ).toHaveLength(0);
+
+  await runBackgroundSteps(t);
+  const readyNotifications = await owner.query(
+    api.outreach.listPendingNotifications,
+    { workspaceId }
+  );
+  expect(readyNotifications).toHaveLength(1);
+  expect(readyNotifications[0]).toMatchObject({
+    type: "prospect_export_ready",
+    exportId,
+    actionLabel: "Download",
+  });
+
+  expect(
+    await stranger.query(api.prospectExports.getProspectExportDownload, {
+      exportId,
+    })
+  ).toBeNull();
+  const download = await owner.query(
+    api.prospectExports.getProspectExportDownload,
+    { exportId }
+  );
+  expect(download).toMatchObject({ exportId, rowCount: total });
+  expect(download?.downloadUrls.length).toBeGreaterThan(0);
+
+  await owner.mutation(api.prospectExports.dismissProspectExport, { exportId });
+  expect(
+    await owner.query(api.outreach.listPendingNotifications, { workspaceId })
+  ).toHaveLength(0);
+});

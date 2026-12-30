@@ -1,11 +1,24 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { getClientErrorMessage } from "@/shared/lib/errors";
 import { useConvex, useMutation, usePaginatedQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { useNotificationWorkspace } from "@/shared/hooks";
+import {
+  useActiveUseCaseLabels,
+  useNotificationWorkspace,
+} from "@/shared/hooks";
+import { CSV_MIME_TYPE } from "@/shared/lib/csv/csv";
+import {
+  formatExportCount,
+  PROSPECT_EXPORT_TOAST_COPY,
+} from "@/shared/lib/prospectExportToast";
+import {
+  downloadBlob,
+  fetchFileParts,
+} from "@/shared/lib/utils/files/browserDownload";
 import {
   PageContent,
   PageHeader,
@@ -41,6 +54,9 @@ export default function NotificationsPage() {
   const notifications = notificationsQuery.results as NotificationItem[];
   const markSeen = useMutation(api.outreach.markNotificationSeen);
   const dismissNotification = useMutation(api.outreach.dismissNotification);
+  const dismissExport = useMutation(api.prospectExports.dismissProspectExport);
+  const retryExport = useMutation(api.prospectExports.retryProspectExport);
+  const { entityPlural, entitySingular } = useActiveUseCaseLabels();
 
   const isLoading =
     isNotificationWorkspaceLoading ||
@@ -67,6 +83,72 @@ export default function NotificationsPage() {
         notificationId: item._id as Id<"outreachNotifications">,
         workspaceId: workspaceId as Id<"workspaces">,
       });
+    }
+
+    if (
+      notification.type === "prospect_export_ready" &&
+      notification.exportId
+    ) {
+      const exportData = await convex.query(
+        api.prospectExports.getProspectExportDownload,
+        { exportId: notification.exportId as Id<"prospectExports"> }
+      );
+      if (!exportData) {
+        toast.info("This export is no longer available.");
+        await dismissNotification({
+          notificationId: notification._id as Id<"outreachNotifications">,
+          workspaceId: workspaceId as Id<"workspaces">,
+        });
+        return;
+      }
+      const loadingToastId = toast.loading(
+        PROSPECT_EXPORT_TOAST_COPY.downloading,
+        {
+          description: formatExportCount(exportData.rowCount, {
+            entityPlural,
+            entitySingular,
+          }),
+        }
+      );
+      try {
+        downloadBlob(
+          await fetchFileParts(exportData.downloadUrls, CSV_MIME_TYPE),
+          exportData.fileName
+        );
+        const count = formatExportCount(exportData.rowCount, {
+          entityPlural,
+          entitySingular,
+        });
+        toast.success(`Exported ${count}`, {
+          id: loadingToastId,
+          duration: 4000,
+          description: exportData.fileName,
+        });
+        dismissExport({ exportId: exportData.exportId }).catch(() => {
+          // Hourly cleanup deletes it if this didn't.
+        });
+      } catch {
+        toast.error(PROSPECT_EXPORT_TOAST_COPY.downloadFailed, {
+          id: loadingToastId,
+        });
+      }
+      return;
+    }
+
+    if (
+      notification.type === "prospect_export_failed" &&
+      notification.exportId
+    ) {
+      try {
+        await retryExport({
+          exportId: notification.exportId as Id<"prospectExports">,
+        });
+      } catch {
+        toast.error(PROSPECT_EXPORT_TOAST_COPY.failed, {
+          description: PROSPECT_EXPORT_TOAST_COPY.failedDescription,
+        });
+      }
+      return;
     }
 
     const resolvedTargetHref = await convex.query(

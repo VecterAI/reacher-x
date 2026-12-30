@@ -1,9 +1,9 @@
 import {
-  BLOG_AUTHOR,
   BLOG_DESCRIPTION,
   BLOG_ORIGIN,
   blogHref,
   escapeBlogXml,
+  getBlogPostAuthors,
   type BlogPostSummary,
 } from "./blogHelpers";
 
@@ -16,5 +16,8 @@ export function buildBlogMarkdownIndex(posts: BlogPostSummary[]) {
   return `# ReacherX Blog\n\n${BLOG_DESCRIPTION}\n\n${posts.map((post) => `- [${post.title}](${BLOG_ORIGIN}${blogHref(post.slug)}/markdown): ${post.description}`).join("\n")}\n`;
 }
 export function markdownPostHeader(post: BlogPostSummary) {
-  return `# ${post.title}\n\n${post.description}\n\nBy ${BLOG_AUTHOR.name} · ${post.date} · ${post.category}\n\nCanonical: ${BLOG_ORIGIN}${blogHref(post.slug)}\n\n`;
+  const byline = getBlogPostAuthors(post)
+    .map((author) => author.name)
+    .join(", ");
+  return `# ${post.title}\n\n${post.description}\n\nBy ${byline} · ${post.date} · ${post.category}\n\nCanonical: ${BLOG_ORIGIN}${blogHref(post.slug)}\n\n`;
 }

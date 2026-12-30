@@ -18,8 +18,8 @@ import {
   Archive,
   ArchiveRestore,
   Copy,
-  Download,
   ExternalLink,
+  FileOutput,
   Mail,
   MoreHorizontal,
   Share,
@@ -137,8 +137,8 @@ export function ProspectCardMenuView({
         ) : null}
         {!isPreviewMode && handleExport ? (
           <DropdownMenuItem onClick={handleExport}>
-            <Download className="size-4" aria-hidden />
-            Export
+            <FileOutput className="size-4" aria-hidden />
+            Export profile
           </DropdownMenuItem>
         ) : null}
 

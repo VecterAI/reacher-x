@@ -25,6 +25,10 @@ import {
   query,
 } from "./lib/functionBuilders";
 import { requireOwnedWorkspace, requireUser } from "./lib/accessHelpers";
+import {
+  dismissNotificationsByKey,
+  upsertNotificationByKey,
+} from "./lib/notificationHelpers";
 import { deleteProspectExportWithFiles } from "./lib/prospectExportCleanup";
 import {
   buildProspectExportFileName,
@@ -47,6 +51,7 @@ import {
   resolveWorkspaceFitRange,
 } from "./prospectSummaries";
 import {
+  prospectExportColumnValidator,
   prospectExportFiltersValidator,
   prospectListSortValidator,
   prospectPlatformValidator,
@@ -55,7 +60,16 @@ import {
   prospectVisibilityModeValidator,
 } from "./validators";
 import { CSV_MIME_TYPE } from "../shared/lib/csv/csv";
-import { getWorkspaceStageLabel } from "../shared/lib/workspaceUseCases";
+import { normalizeProspectExportColumns } from "../shared/lib/prospectExportColumns";
+import {
+  formatExportCount,
+  getProspectExportToastId,
+  PROSPECT_EXPORT_TOAST_COPY,
+} from "../shared/lib/prospectExportToast";
+import {
+  getWorkspaceStageLabel,
+  getWorkspaceUseCase,
+} from "../shared/lib/workspaceUseCases";
 import { getCurrentUTCTimestamp } from "../shared/lib/utils/time/timeUtils";
 
 /** Lists up to this size download straight away with nothing stored. */
@@ -102,6 +116,7 @@ export const prospectExportListArgs = {
   fitScoreMax: v.optional(v.number()),
   createdAfterMs: v.optional(v.number()),
   createdBeforeMs: v.optional(v.number()),
+  columns: v.optional(v.array(prospectExportColumnValidator)),
 };
 
 export type PreparedProspectExport = {
@@ -176,6 +191,13 @@ export const prepareProspectExportInternal = internalQuery({
     if (statuses.length === 0) {
       throw new Error("Choose at least one stage to export");
     }
+    const columns =
+      args.columns !== undefined
+        ? normalizeProspectExportColumns(args.columns)
+        : undefined;
+    if (columns && columns.length === 0) {
+      throw new Error("Choose at least one column to export");
+    }
     const { fitScoreMin, fitScoreMax } = await resolveWorkspaceFitRange({
       db: ctx.db,
       workspaceId: args.workspaceId,
@@ -204,6 +226,7 @@ export const prepareProspectExportInternal = internalQuery({
           args.createdBeforeMs ?? args.nowMs,
           args.nowMs
         ),
+        columns,
       },
       fileName: buildProspectExportFileName({
         workspaceName: workspace.name,
@@ -247,6 +270,7 @@ export const getProspectExportLinesInternal = internalQuery({
   args: {
     workspaceId: v.id("workspaces"),
     prospectIds: v.array(v.id("prospects")),
+    columns: v.optional(v.array(prospectExportColumnValidator)),
   },
   handler: async (ctx, args): Promise<string[]> => {
     const workspace = await ctx.db.get(args.workspaceId);
@@ -257,7 +281,8 @@ export const getProspectExportLinesInternal = internalQuery({
     return await renderProspectExportLines(
       ctx.db,
       summaries,
-      workspace.useCaseKey
+      workspace.useCaseKey,
+      args.columns
     );
   },
 });
@@ -384,6 +409,7 @@ export const exportProspects = action({
     );
     const firstChunk = renderProspectExportChunk(firstPage.lines, {
       isFirstChunk: true,
+      columns: prepared.filters.columns,
     });
 
     if (!firstPage.next) {
@@ -464,6 +490,11 @@ export const startProspectExportInternal = internalMutation({
             job.expiresAt,
             nowMs + PROSPECT_EXPORT_REPLACED_GRACE_MS
           ),
+        });
+        await dismissNotificationsByKey(ctx, {
+          userId: job.userId,
+          workspaceId: job.workspaceId,
+          notificationKey: getProspectExportToastId(job._id),
         });
       }
     }
@@ -588,6 +619,24 @@ export const recordProspectExportChunkInternal = internalMutation({
         finishedAt: nowMs,
         expiresAt: nowMs + PROSPECT_EXPORT_TTL_MS,
       });
+      const workspace = await ctx.db.get(job.workspaceId);
+      const useCase = getWorkspaceUseCase(workspace?.useCaseKey);
+      const countText = formatExportCount(rowCount, {
+        entitySingular: useCase.entitySingular,
+        entityPlural: useCase.entityPlural,
+      });
+      await upsertNotificationByKey(ctx, {
+        userId: job.userId,
+        workspaceId: job.workspaceId,
+        notificationKey: getProspectExportToastId(job._id),
+        exportId: job._id,
+        type: "prospect_export_ready",
+        title: PROSPECT_EXPORT_TOAST_COPY.ready,
+        message: args.truncated
+          ? `The first ${countText} (${job.fileName}). Use filters to export the rest.`
+          : `${countText} ready to download (${job.fileName}).`,
+        actionLabel: PROSPECT_EXPORT_TOAST_COPY.download,
+      });
       return true;
     }
 
@@ -636,6 +685,16 @@ export const failProspectExportInternal = internalMutation({
       finishedAt: nowMs,
       expiresAt: nowMs + PROSPECT_EXPORT_TTL_MS,
     });
+    await upsertNotificationByKey(ctx, {
+      userId: job.userId,
+      workspaceId: job.workspaceId,
+      notificationKey: getProspectExportToastId(job._id),
+      exportId: job._id,
+      type: "prospect_export_failed",
+      title: PROSPECT_EXPORT_TOAST_COPY.failed,
+      message: PROSPECT_EXPORT_TOAST_COPY.stoppedDescription,
+      actionLabel: PROSPECT_EXPORT_TOAST_COPY.retry,
+    });
     return null;
   },
 });
@@ -663,6 +722,11 @@ export const retryProspectExport = mutation({
       updatedAt: nowMs,
       finishedAt: undefined,
       expiresAt: nowMs + PROSPECT_EXPORT_TTL_MS,
+    });
+    await dismissNotificationsByKey(ctx, {
+      userId: job.userId,
+      workspaceId: job.workspaceId,
+      notificationKey: getProspectExportToastId(job._id),
     });
     await scheduleExportStep(ctx, job._id, nowMs);
     return null;
@@ -711,6 +775,44 @@ export const getLatestProspectExport = query({
       fileName: job.fileName,
       rowCount: job.rowCount,
       truncated: job.truncated === true,
+      downloadUrls,
+    };
+  },
+});
+
+/**
+ * Signed download URLs for a finished background export, used when
+ * downloading from the Notifications inbox.
+ */
+export const getProspectExportDownload = query({
+  args: { exportId: v.id("prospectExports") },
+  handler: async (ctx, args) => {
+    const user = await requireUser(ctx, { notFoundMessage: "User not found" });
+    const job = await ctx.db.get(args.exportId);
+    if (!job || job.userId !== user._id) {
+      return null;
+    }
+    await requireOwnedWorkspace(ctx, job.workspaceId, {
+      user,
+      notFoundMessage: "Workspace not found",
+      notAuthorizedMessage: "Not authorized to view this workspace",
+    });
+    if (job.status !== "ready" || job.isReplaced) {
+      return null;
+    }
+
+    const chunkUrls = await Promise.all(
+      job.chunkStorageIds.map((storageId) => ctx.storage.getUrl(storageId))
+    );
+    const downloadUrls = chunkUrls.filter((url): url is string => url !== null);
+    if (downloadUrls.length !== chunkUrls.length) {
+      return null;
+    }
+
+    return {
+      exportId: job._id,
+      fileName: job.fileName,
+      rowCount: job.rowCount,
       downloadUrls,
     };
   },

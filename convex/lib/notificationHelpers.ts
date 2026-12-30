@@ -73,6 +73,7 @@ export type NotificationCreateInput = {
   planId?: Id<"outreachPlans">;
   taskId?: Id<"outreachTasks">;
   actionRequestId?: Id<"agentActionRequests">;
+  exportId?: Id<"prospectExports">;
   toolCallId?: string;
   threadId?: string;
   prospectAvatarUrl?: string;

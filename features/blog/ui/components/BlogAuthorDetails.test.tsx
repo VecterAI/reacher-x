@@ -144,3 +144,50 @@ test("a loaded author portrait survives tab/page remounts without a new skeleton
   expect(host.querySelector("img")!.className).toContain("opacity-100");
   await act(async () => root.unmount());
 });
+
+test("multi-author compact mode renders overlapping avatars and independent links", () => {
+  const authors = [
+    {
+      name: "Salman",
+      image: "https://pbs.twimg.com/salman.jpg",
+      url: "https://x.com/ReacherXfounder",
+      verified: true,
+      role: "Founder, ReacherX",
+    },
+    {
+      name: "Khalid Ahammed",
+      image: "https://avatars.githubusercontent.com/u/103299531?v=4",
+      url: "https://x.com/khalid999devs",
+      verified: false,
+      role: "Contributor",
+    },
+  ];
+  const html = renderToStaticMarkup(
+    <BlogCard
+      post={{
+        slug: "export-people-to-csv",
+        title: "Export your people to CSV",
+        description: "Description",
+        date: "2026-12-30",
+        category: "announcements",
+        tags: [],
+        related: [],
+        draft: false,
+        featured: false,
+        readingMinutes: 3,
+      }}
+      author={<BlogAuthorDetails profiles={authors} compact />}
+      featured
+    />
+  );
+  expect(html).toContain("-space-x-1.5");
+  expect(html).toContain('href="https://x.com/ReacherXfounder"');
+  expect(html).toContain('href="https://x.com/khalid999devs"');
+  expect(html).not.toMatch(/<a[ >][^>]*>(?:(?!<\/a>)[\s\S])*<a[ >]/);
+
+  const headerHtml = renderToStaticMarkup(
+    <BlogAuthorDetails profiles={authors} />
+  );
+  expect(headerHtml).toContain("Founder, ReacherX");
+  expect(headerHtml).toContain("Contributor");
+});

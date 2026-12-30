@@ -5,25 +5,17 @@ import {
   toCsvRow,
   type CsvCellValue,
 } from "../../shared/lib/csv/csv";
+import {
+  getProspectExportColumnLabel,
+  normalizeProspectExportColumns,
+  PROSPECT_EXPORT_COLUMNS,
+  type ProspectExportColumnKey,
+} from "../../shared/lib/prospectExportColumns";
 import { getWorkspaceStageLabel } from "../../shared/lib/workspaceUseCases";
 
-export const PROSPECT_EXPORT_HEADER = [
-  "Name",
-  "Title",
-  "Location",
-  "Platform",
-  "Type",
-  "Profile URL",
-  "LinkedIn username",
-  "X username",
-  "Website",
-  "Fit score",
-  "Why they match",
-  "Stage",
-  "Added",
-  "Email",
-  "Phone",
-] as const;
+export const PROSPECT_EXPORT_HEADER = PROSPECT_EXPORT_COLUMNS.map(
+  (column) => column.label
+);
 
 const PLATFORM_LABELS: Record<Doc<"prospectSummaries">["platform"], string> = {
   linkedin: "LinkedIn",
@@ -59,30 +51,60 @@ type ProspectExportSummary = Pick<
 
 type ProspectExportContact = Pick<Doc<"prospects">, "email" | "phone"> | null;
 
-/** One CSV line (no line ending) for a person, in `PROSPECT_EXPORT_HEADER` order. */
-export function toProspectExportCsvLine(
+function getProspectExportCellValue(
+  key: ProspectExportColumnKey,
   summary: ProspectExportSummary,
   contact: ProspectExportContact,
   useCaseKey: Doc<"workspaces">["useCaseKey"]
+): CsvCellValue {
+  switch (key) {
+    case "name":
+      return summary.displayName;
+    case "title":
+      return summary.title;
+    case "location":
+      return summary.location;
+    case "platform":
+      return PLATFORM_LABELS[summary.platform];
+    case "type":
+      return summary.prospectType
+        ? PROSPECT_TYPE_LABELS[summary.prospectType]
+        : "";
+    case "profileUrl":
+      return summary.profileUrl;
+    case "linkedInUsername":
+      return summary.linkedInUsername;
+    case "xUsername":
+      return summary.twitterUsername;
+    case "website":
+      return summary.websiteHref ?? summary.websiteUrl;
+    case "fitScore":
+      return summary.qualificationScore;
+    case "whyTheyMatch":
+      return summary.qualificationReasoning;
+    case "stage":
+      return getWorkspaceStageLabel(useCaseKey, summary.status);
+    case "added":
+      return new Date(summary.prospectCreatedAt).toISOString().slice(0, 10);
+    case "email":
+      return contact?.email;
+    case "phone":
+      // Spreadsheets would work out "+1-555-010" as a sum; spaces are safe.
+      return contact?.phone?.replaceAll("-", " ");
+  }
+}
+
+/** One CSV line (no line ending) for a person, in canonical column order. */
+export function toProspectExportCsvLine(
+  summary: ProspectExportSummary,
+  contact: ProspectExportContact,
+  useCaseKey: Doc<"workspaces">["useCaseKey"],
+  columns?: readonly ProspectExportColumnKey[]
 ): string {
-  const cells: CsvCellValue[] = [
-    summary.displayName,
-    summary.title,
-    summary.location,
-    PLATFORM_LABELS[summary.platform],
-    summary.prospectType ? PROSPECT_TYPE_LABELS[summary.prospectType] : "",
-    summary.profileUrl,
-    summary.linkedInUsername,
-    summary.twitterUsername,
-    summary.websiteHref ?? summary.websiteUrl,
-    summary.qualificationScore,
-    summary.qualificationReasoning,
-    getWorkspaceStageLabel(useCaseKey, summary.status),
-    new Date(summary.prospectCreatedAt).toISOString().slice(0, 10),
-    contact?.email,
-    // Spreadsheets would work out "+1-555-010" as a sum; spaces are safe.
-    contact?.phone?.replaceAll("-", " "),
-  ];
+  const selectedColumns = normalizeProspectExportColumns(columns);
+  const cells = selectedColumns.map((key) =>
+    getProspectExportCellValue(key, summary, contact, useCaseKey)
+  );
   return toCsvRow(cells);
 }
 
@@ -92,13 +114,19 @@ export function toProspectExportCsvLine(
  */
 export function renderProspectExportChunk(
   lines: readonly string[],
-  options: { isFirstChunk: boolean }
+  options: {
+    isFirstChunk: boolean;
+    columns?: readonly ProspectExportColumnKey[];
+  }
 ): string {
   const body = lines.map((line) => `${line}${CSV_LINE_ENDING}`).join("");
   if (!options.isFirstChunk) {
     return body;
   }
-  return `${CSV_UTF8_BOM}${toCsvRow(PROSPECT_EXPORT_HEADER)}${CSV_LINE_ENDING}${body}`;
+  const header = normalizeProspectExportColumns(options.columns).map(
+    getProspectExportColumnLabel
+  );
+  return `${CSV_UTF8_BOM}${toCsvRow(header)}${CSV_LINE_ENDING}${body}`;
 }
 
 /** Keeps letters of every script, so names outside Latin survive. */

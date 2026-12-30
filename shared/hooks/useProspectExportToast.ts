@@ -101,12 +101,14 @@ export function useProspectExportToast() {
         return;
       }
       // Done with this toast: let it close by itself, even if cleanup fails.
-      if (shownToastIdRef.current === toastId) shownToastIdRef.current = null;
-      toast.success(`Exported ${count}`, {
-        id: toastId,
-        duration: 4000,
-        description: job.fileName,
-      });
+      if (shownToastIdRef.current === toastId) {
+        shownToastIdRef.current = null;
+        toast.success(`Exported ${count}`, {
+          id: toastId,
+          duration: 4000,
+          description: job.fileName,
+        });
+      }
       remove().catch(() => {
         // The hourly cleanup deletes it if this didn't.
       });

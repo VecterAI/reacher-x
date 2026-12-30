@@ -398,6 +398,7 @@ export const exportProspectSearchResults = action({
             start,
             start + PROSPECT_EXPORT_SCAN_PAGE_SIZE
           ),
+          columns: prepared.filters.columns,
         }
       );
       lines.push(...batch);
@@ -406,7 +407,10 @@ export const exportProspectSearchResults = action({
     return {
       kind: "file",
       fileName: prepared.fileName,
-      csv: renderProspectExportChunk(lines, { isFirstChunk: true }),
+      csv: renderProspectExportChunk(lines, {
+        isFirstChunk: true,
+        columns: prepared.filters.columns,
+      }),
       rowCount: lines.length,
     };
   },

@@ -976,6 +976,25 @@ export default function ProspectsPage() {
     !browseMode &&
     !isSearchLoading &&
     displayProspects.length === 0;
+  const exportKnownCounts = useMemo<
+    Partial<Record<TabType, number>> | undefined
+  >(() => {
+    if (browseMode) {
+      return stageCounts;
+    }
+    if (!isSearchLoading && !hasMore) {
+      return { [activeTabStatus]: displayProspects.length };
+    }
+    return undefined;
+  }, [
+    activeTabStatus,
+    browseMode,
+    displayProspects.length,
+    hasMore,
+    isSearchLoading,
+    stageCounts,
+  ]);
+  const exportDisabled = isLoading || showEmptyState || showSearchNoMatch;
   const emptyStateCopy = useMemo(
     () =>
       getProspectPipelineEmptyStateCopy({
@@ -1035,6 +1054,7 @@ export default function ProspectsPage() {
                   onOpenFilters={openFilterPanelWithState}
                   onOpenSort={openSortPanel}
                   onOpenExport={openExportPanel}
+                  exportDisabled={exportDisabled}
                   disabled={showWaitingState}
                   className="px-4 pt-4"
                 />
@@ -1170,7 +1190,17 @@ export default function ProspectsPage() {
           sortBy={appliedSort}
           searchQuery={searchQuery}
           visibilityMode={visibilityMode}
-          knownCounts={browseMode ? stageCounts : undefined}
+          knownCounts={exportKnownCounts}
+          canResetFiltersAndSort={
+            searchQuery.trim().length > 0 ||
+            activeFilterCount > 0 ||
+            isSortActive
+          }
+          onResetFiltersAndSort={() => {
+            setSearchQuery("");
+            resetFilters();
+            resetSort();
+          }}
           className={DESKTOP_PANEL_BORDER_CLASS_NAME}
         />
       ) : null}

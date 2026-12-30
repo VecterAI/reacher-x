@@ -1,7 +1,12 @@
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
+import { getProspectExportToastId } from "../../shared/lib/prospectExportToast";
+import { dismissNotificationsByKey } from "./notificationHelpers";
 
-/** Deletes an export's chunk files, then its row. Safe if files are already gone. */
+/**
+ * Deletes an export's chunk files, its row, and any matching inbox
+ * notification. Safe if files or notifications are already gone.
+ */
 export async function deleteProspectExportWithFiles(
   ctx: MutationCtx,
   job: Doc<"prospectExports">
@@ -11,5 +16,10 @@ export async function deleteProspectExportWithFiles(
       await ctx.storage.delete(storageId);
     }
   }
+  await dismissNotificationsByKey(ctx, {
+    userId: job.userId,
+    workspaceId: job.workspaceId,
+    notificationKey: getProspectExportToastId(job._id),
+  });
   await ctx.db.delete(job._id);
 }

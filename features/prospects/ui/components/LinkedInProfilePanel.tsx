@@ -51,8 +51,8 @@ import {
 import {
   AtSign,
   CheckCircle2,
-  Download,
   ExternalLink,
+  FileOutput,
   Link2,
   Mail,
   MoreHorizontal,
@@ -1120,8 +1120,8 @@ export function LinkedInProfilePanel({
               ) : null}
               {prospectId && !localActions ? (
                 <DropdownMenuItem onClick={() => exportProspect(prospectId)}>
-                  <Download className="size-4" />
-                  Export
+                  <FileOutput className="size-4" />
+                  Export profile
                 </DropdownMenuItem>
               ) : null}
             </DropdownMenuContent>

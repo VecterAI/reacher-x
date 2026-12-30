@@ -15,7 +15,7 @@ export const CSV_LINE_ENDING = "\r\n";
 export const CSV_MIME_TYPE = "text/csv;charset=utf-8";
 
 // Spreadsheet apps run a cell as a formula when it starts with one of these.
-const FORMULA_TRIGGER_PATTERN = /^[=+\-@\t\r]/;
+const FORMULA_TRIGGER_PATTERN = /^[=+\-@\t\r\n]/;
 
 // Signed numbers and phone numbers such as "-12.5" or "+1 (555) 010 2000"
 // start with a trigger but calculate nothing, so they stay as written. A sign

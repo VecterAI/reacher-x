@@ -246,6 +246,25 @@ export default function ArchivesPage() {
     !browseMode &&
     !isSearchLoading &&
     displayProspects.length === 0;
+  const exportKnownCounts = useMemo<
+    Partial<Record<"archived", number>> | undefined
+  >(() => {
+    if (browseMode && browseStatus === "Exhausted") {
+      return { archived: archivedProspects.length };
+    }
+    if (!browseMode && !isSearchLoading && !hasMore) {
+      return { archived: displayProspects.length };
+    }
+    return undefined;
+  }, [
+    archivedProspects.length,
+    browseMode,
+    browseStatus,
+    displayProspects.length,
+    hasMore,
+    isSearchLoading,
+  ]);
+  const exportDisabled = isLoading || showEmptyState || showSearchNoMatch;
 
   return (
     <div className="flex h-full min-h-0 w-full min-w-0 flex-1 md:flex-row md:items-stretch">
@@ -294,6 +313,7 @@ export default function ArchivesPage() {
                   onOpenFilters={openFilterPanelWithState}
                   onOpenSort={openSortPanel}
                   onOpenExport={openExportPanel}
+                  exportDisabled={exportDisabled}
                 />
 
                 <div className="px-4 pt-4 pb-4">
@@ -399,6 +419,17 @@ export default function ArchivesPage() {
           filterArgs={appliedFilterArgs}
           sortBy={appliedSort}
           searchQuery={searchQuery}
+          knownCounts={exportKnownCounts}
+          canResetFiltersAndSort={
+            searchQuery.trim().length > 0 ||
+            activeFilterCount > 0 ||
+            isSortActive
+          }
+          onResetFiltersAndSort={() => {
+            setSearchQuery("");
+            resetFilters();
+            resetSort();
+          }}
           className={DESKTOP_PANEL_BORDER_CLASS_NAME}
         />
       ) : null}

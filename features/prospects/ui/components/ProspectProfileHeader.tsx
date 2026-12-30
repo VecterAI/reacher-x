@@ -32,8 +32,8 @@ import {
   ArchiveRestore,
   BadgeCheck,
   Copy,
-  Download,
   ExternalLink,
+  FileOutput,
   Mail,
   MoreHorizontal,
   Share,
@@ -375,8 +375,8 @@ export function ProspectProfileHeader({
                 </DropdownMenuItem>
                 {!isPreviewMode && prospectId ? (
                   <DropdownMenuItem onClick={() => exportProspect(prospectId)}>
-                    <Download className="size-4" />
-                    Export
+                    <FileOutput className="size-4" />
+                    Export profile
                   </DropdownMenuItem>
                 ) : null}
 

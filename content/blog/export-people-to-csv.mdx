@@ -1,0 +1,65 @@
+---
+title: "Export your people to CSV"
+description: "Download any filtered list or individual profile as a spreadsheet-ready CSV, pick your columns, and get notified when large exports finish."
+category: announcements
+date: "2026-12-30"
+updated: "2026-12-30"
+related: ["manage-people-with-reacherx", "help-build-reacherx"]
+tags: ["csv", "export", "crm", "open source", "release"]
+authors:
+  - name: "Salman"
+    role: "Founder, ReacherX"
+    xUsername: "ReacherXfounder"
+    url: "https://x.com/ReacherXfounder"
+  - name: "Khalid Ahammed"
+    role: "Contributor"
+    xUsername: "khalid999devs"
+    url: "https://x.com/khalid999devs"
+    image: "https://avatars.githubusercontent.com/u/103299531?v=4"
+---
+
+Sometimes you want to move the people you found into a spreadsheet, a CRM, or a quick sheet you share with your team. Until now, getting your matches out of ReacherX meant copying them one by one.
+
+Today you can export any filtered list or individual profile as a clean CSV, right from the pages you already use.
+
+## Export what is on your screen
+
+You will find the **Export** button next to Filter and Sort on your main list, archives, and success pages. On mobile, all three live inside a tidy `...` menu so your tabs stay easy to read and scroll.
+
+Opening the export panel shows exactly what will go into your file before you download it:
+
+- **Live count:** Shows how many people match your current view, animating smoothly without flashing placeholder text.
+- **Current tab or all tabs:** Export just the tab you are looking at, or combine every tab in the list while keeping your search and filters applied.
+- **Search and filters summary:** Lists your active search or sort, match score range, date window, type, and platform, with a one-click **Reset** button when you want to clear them.
+- **Selectable columns:** Pick exactly which fields to include using a grouped checkbox tree for Profile, Links & handles, Match & pipeline, and Contact info. If you leave Contact info unchecked, the export even skips reading full profile records to stay faster and lighter.
+
+When a filter or search returns zero results, the Export button disables automatically so you never download an empty file by mistake.
+
+For a single person, open the card menu, profile menu, or LinkedIn profile panel and choose **Export profile**. It uses the same CSV columns and formatting as a list export, with a clean file name based on their name.
+
+<BlogAppDemo
+  scenario="export-people-to-csv"
+  title="Export a filtered list or pick your columns"
+  caption="Check the live count, switch between the current tab and all tabs, and pick the exact CSV columns to include."
+/>
+
+## Built to stay fast from 10 people to 200,000
+
+Small and large lists share the same filters, search code, and CSV safety rules, while taking the fastest path for each size:
+
+- **Small lists (up to 1,000 people):** Download right away in the browser with nothing stored on the server.
+- **Large lists (up to 200,000 people):** Build in the background in 2,000-row chunks while you keep working. A persistent toast shows progress, and once finished (or if something fails), an entry appears in your **Notifications** inbox so you can download or retry even if you closed the tab or switched workspaces.
+- **Automatic cleanup:** Finished export files are joined into a single CSV in your browser and deleted right after download, or automatically after 24 hours.
+- **Safe in spreadsheets:** Quotes, commas, and line breaks are escaped properly, non-Latin names open cleanly in Excel, formula-like values are neutralized, and dashes in phone numbers become spaces so spreadsheets do not treat them as math.
+
+If a background export stops partway through, completed chunks are kept so **Try again** resumes where it left off instead of starting over.
+
+## Built in the open by Khalid Ahammed
+
+This feature was contributed by [Khalid Ahammed](https://github.com/khalid999devs), who proposed the architecture in [issue #244](https://github.com/VecterAI/reacher-x/issues/244), built it in [pull request #292](https://github.com/VecterAI/reacher-x/pull/292), and load-tested it against 100,100 rows on a real Convex dev deployment (finishing in about 105 seconds with verified resumable retries and full row accuracy).
+
+Thank you, Khalid, for shipping a thoughtful, reliable feature that keeps infrastructure costs low.
+
+You can follow Khalid's work on [GitHub](https://github.com/khalid999devs), [X/Twitter](https://x.com/khalid999devs), and [LinkedIn](https://www.linkedin.com/in/khalid-ahammed/).
+
+Want to help build what comes next in ReacherX? Read [Help build ReacherX](/blog/help-build-reacherx) or check [open issues on GitHub](https://github.com/VecterAI/reacher-x/issues).
