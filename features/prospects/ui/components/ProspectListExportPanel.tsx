@@ -58,6 +58,10 @@ interface ProspectListExportPanelProps {
 
 type Scope = "current" | "all";
 
+function normalizeSearch(value: string): string {
+  return value.trim().slice(0, QUERY_CHAR_LIMIT);
+}
+
 /** Shows exactly what an export will hold before it starts. */
 export function ProspectListExportPanel({
   onClose,
@@ -78,9 +82,8 @@ export function ProspectListExportPanel({
   const startExport = useStartProspectExport();
   const [scope, setScope] = useState<Scope>("current");
   // The list debounces search the same way, so both show the same people.
-  const effectiveSearch = useDebouncedValue(searchQuery, 300)
-    .trim()
-    .slice(0, QUERY_CHAR_LIMIT);
+  const effectiveSearch = normalizeSearch(useDebouncedValue(searchQuery, 300));
+  const isSearchPending = normalizeSearch(searchQuery) !== effectiveSearch;
 
   const activeLabel =
     stages.find((stage) => stage.status === activeStatus)?.label ?? "";
@@ -113,7 +116,9 @@ export function ProspectListExportPanel({
     0
   );
   const counted = useProspectExportCount(request, knownCount);
-  const isEmpty = counted.status === "ready" && counted.count === 0;
+  const isLoading = isSearchPending || counted.status === "loading";
+  const isEmpty =
+    !isLoading && counted.status === "ready" && counted.count === 0;
 
   const [fitScoreMin, fitScoreMax] = filters.fitScoreRange;
   const details = [
@@ -131,16 +136,15 @@ export function ProspectListExportPanel({
     },
   ];
 
-  const countText =
-    counted.status === "ready"
+  const countText = isLoading
+    ? "Counting..."
+    : counted.status === "ready"
       ? formatExportCount(
           counted.count,
           { entityPlural, entitySingular },
           counted.isPartial
         )
-      : counted.status === "loading"
-        ? "Counting..."
-        : `Could not count ${entityPluralLower}`;
+      : `Could not count ${entityPluralLower}`;
 
   return (
     <aside
@@ -157,7 +161,7 @@ export function ProspectListExportPanel({
             <Button
               size="xs"
               type="button"
-              disabled={counted.status === "loading" || isEmpty}
+              disabled={isLoading || isEmpty}
               onClick={() => {
                 onClose();
                 void startExport(request);

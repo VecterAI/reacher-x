@@ -9,6 +9,7 @@ import type { ProspectExportRequest } from "./useStartProspectExport";
 type CountState =
   | { status: "loading" }
   | { status: "ready"; count: number; isPartial: boolean }
+  /** The count is unknown; exporting can still work. */
   | { status: "error" };
 
 const LOADING: CountState = { status: "loading" };
@@ -42,7 +43,13 @@ export function useProspectExportCount(
       ? countSearch({ ...listArgs, searchQuery })
       : countList(listArgs);
     counting
-      .then((result): CountState => ({ status: "ready", ...result }))
+      .then(
+        (result): CountState =>
+          // 0 so far, with rows left to read, says nothing about the list.
+          result.count === 0 && result.isPartial
+            ? { status: "error" }
+            : { status: "ready", ...result }
+      )
       .catch((): CountState => ({ status: "error" }))
       .then((state) => {
         if (!cancelled) setCounted({ key: requestKey, state });
