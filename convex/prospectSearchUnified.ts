@@ -116,7 +116,16 @@ const searchFilterArgs = {
 async function searchUnifiedProspectIds(
   ctx: ActionCtx,
   args: ObjectType<typeof searchFilterArgs>,
-  { numItems, cursor }: { numItems: number; cursor: string | undefined }
+  {
+    numItems,
+    cursor,
+    requireSemantic = false,
+  }: {
+    numItems: number;
+    cursor: string | undefined;
+    /** Fail when semantic search is down, instead of matching text only. */
+    requireSemantic?: boolean;
+  }
 ): Promise<UnifiedSearchIdsPage> {
   const q = args.searchQuery.trim();
   if (!q) {
@@ -199,7 +208,7 @@ async function searchUnifiedProspectIds(
       } else {
         semanticOrderedIds = [];
       }
-    } catch {
+    } catch (error) {
       logRagSearch({
         caller: "prospect_search_unified",
         workspaceId: String(args.workspaceId),
@@ -209,6 +218,9 @@ async function searchUnifiedProspectIds(
         durationMs: getCurrentUTCTimestamp() - searchStartedAt,
         outcome: "error",
       });
+      if (requireSemantic) {
+        throw error;
+      }
       semanticOrderedIds = [];
     }
   }
@@ -332,7 +344,8 @@ async function collectSearchExport(
     internal.prospectExports.prepareProspectExportInternal,
     { ...listArgs, nowMs: getCurrentUTCTimestamp() }
   );
-  const prospectIds: Id<"prospects">[] = [];
+  // A set, because someone can change stage between 2 passes.
+  const prospectIds = new Set<Id<"prospects">>();
   for (const status of prepared.filters.statuses) {
     let cursor: string | undefined;
     let isDone = false;
@@ -340,9 +353,9 @@ async function collectSearchExport(
       const result = await searchUnifiedProspectIds(
         ctx,
         { ...prepared.filters, status, searchQuery },
-        { numItems: SEARCH_EXPORT_PAGE_SIZE, cursor }
+        { numItems: SEARCH_EXPORT_PAGE_SIZE, cursor, requireSemantic: true }
       );
-      prospectIds.push(...result.prospectIds);
+      for (const id of result.prospectIds) prospectIds.add(id);
       isDone = result.isDone;
       cursor = result.continueCursor;
     }
@@ -351,7 +364,7 @@ async function collectSearchExport(
       throw new Error("This search has too many results to export");
     }
   }
-  return { prepared, prospectIds };
+  return { prepared, prospectIds: [...prospectIds] };
 }
 
 /** How many people a search export would hold, for the export panel. */

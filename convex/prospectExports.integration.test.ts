@@ -8,6 +8,19 @@ import { buildProspectSummaryRecord } from "./lib/readModelHelpers";
 import { PROSPECT_EXPORT_INLINE_ROWS } from "./prospectExports";
 import schema from "./schema";
 
+const semanticSearch = vi.hoisted(() => ({
+  run: null as null | (() => Promise<void>),
+}));
+vi.mock("./agents/outreach/rag", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./agents/outreach/rag")>()),
+  getAgentMemoryRag: () => ({
+    search: async () => {
+      await semanticSearch.run?.();
+      return { entries: [] };
+    },
+  }),
+}));
+
 const modules = import.meta.glob("./**/*.ts");
 
 type SeedPerson = {
@@ -24,6 +37,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  semanticSearch.run = null;
   vi.useRealTimers();
 });
 
@@ -336,6 +350,49 @@ test("search exports reject people who don't own the workspace", async () => {
   await expect(
     t.action(api.prospectSearchUnified.exportProspectSearchResults, search)
   ).rejects.toThrow("Not authenticated");
+});
+
+test("a search export fails instead of leaving out semantic matches", async () => {
+  const { owner, workspaceId } = await seedWorkspace([{ name: "Ada" }]);
+  semanticSearch.run = async () => {
+    throw new Error("Search is down");
+  };
+  const search = { workspaceId, searchQuery: "Ada" };
+
+  for (const run of [
+    api.prospectSearchUnified.exportProspectSearchResults,
+    api.prospectSearchUnified.countProspectSearchResults,
+  ]) {
+    await expect(
+      owner.action(run, { ...search, statuses: ["new"] })
+    ).rejects.toThrow("Search is down");
+  }
+  // The list itself still falls back to text matches.
+  const list = await owner.action(
+    api.prospectSearchUnified.searchProspectsUnified,
+    { ...search, status: "new", paginationOpts: { numItems: 10, cursor: null } }
+  );
+  expect(list.page).toHaveLength(1);
+});
+
+test("someone who changes stage during a search export comes once", async () => {
+  const { t, owner, workspaceId } = await seedWorkspace([{ name: "Ada" }]);
+  let passes = 0;
+  semanticSearch.run = async () => {
+    passes += 1;
+    if (passes !== 2) return;
+    await t.run(async (ctx) => {
+      const summary = (await ctx.db.query("prospectSummaries").first())!;
+      await ctx.db.patch(summary._id, { status: "contacted" });
+    });
+  };
+
+  const result = await owner.action(
+    api.prospectSearchUnified.exportProspectSearchResults,
+    { workspaceId, searchQuery: "Ada", statuses: ["new", "contacted"] }
+  );
+  expect(passes).toBe(2);
+  expect(result.rowCount).toBe(1);
 });
 
 test("all tabs export stage by stage, and the count matches the file", async () => {
