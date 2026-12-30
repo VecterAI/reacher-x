@@ -252,6 +252,29 @@ describe("fetchTregLinkedInProfilePosts empty-page failover", () => {
     expect(posts).toHaveLength(1);
   });
 
+  test("searchTregLinkedInUserPosts fails over to fetchinio when raw-URN harvestapi returns no posts", async () => {
+    process.env.TREG_API_KEY = "test-token";
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(okResponse({ posts: [] }))
+      .mockResolvedValueOnce(okResponse(onePost));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const posts = await searchTregLinkedInUserPosts(makeMockCtx(), {
+      profileUrn: "urn:li:fsd_profile:ACoAAAAIVvgBxxxxxxxx",
+      maxPosts: 10,
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[0][0])).toContain(
+      "harvestapi.linkedin.user.posts"
+    );
+    expect(String(fetchMock.mock.calls[1][0])).toContain(
+      "fetchinio.linkedin.user.posts"
+    );
+    expect(posts).toHaveLength(1);
+  });
+
   test("searchTregLinkedInUserPosts prefers harvestapi over fetchinio for routed public handles", async () => {
     process.env.TREG_API_KEY = "test-token";
     const fetchMock = vi.fn().mockResolvedValueOnce(okResponse(onePost));

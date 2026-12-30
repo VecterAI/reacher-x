@@ -416,6 +416,7 @@ export async function searchTregLinkedInUserPosts(
         page: 1,
       },
       parse: parseAndFilterFeedPosts,
+      isEmpty: (posts) => posts.length === 0,
     });
   }
 
