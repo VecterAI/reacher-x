@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { ActionCtx } from "../../_generated/server";
-import { fetchTregLinkedInProfilePosts } from "./tregOperations";
+import {
+  fetchTregLinkedInProfilePosts,
+  searchTregLinkedInUserPosts,
+} from "./tregOperations";
 
 describe("fetchTregLinkedInProfilePosts empty-page failover", () => {
   const originalFetch = globalThis.fetch;
@@ -49,6 +52,18 @@ describe("fetchTregLinkedInProfilePosts empty-page failover", () => {
     ],
   };
 
+  function getHeader(init: unknown, name: string): string | undefined {
+    const headers = (init as RequestInit | undefined)?.headers;
+    if (!headers) return undefined;
+    if (headers instanceof Headers) {
+      return headers.get(name) ?? undefined;
+    }
+    const target = name.toLowerCase();
+    const entries = Array.isArray(headers) ? headers : Object.entries(headers);
+    const match = entries.find(([key]) => key.toLowerCase() === target);
+    return match?.[1];
+  }
+
   test("fails over to the next provider when the first page comes back empty", async () => {
     process.env.TREG_API_KEY = "test-token";
     const fetchMock = vi
@@ -66,13 +81,16 @@ describe("fetchTregLinkedInProfilePosts empty-page failover", () => {
     expect(String(fetchMock.mock.calls[0][0])).toContain(
       "treg.linkedin.user.posts"
     );
+    expect(getHeader(fetchMock.mock.calls[0][1], "X-Treg-Route-Prefer")).toBe(
+      "harvestapi,fetchinio"
+    );
     expect(String(fetchMock.mock.calls[1][0])).toContain(
-      "fetchinio.linkedin.user.posts"
+      "harvestapi.linkedin.user.posts"
     );
     expect(result.posts).toHaveLength(1);
   });
 
-  test("skips the url-only provider for a raw profile id and uses the id provider", async () => {
+  test("skips the url-only provider for a raw profile id and uses harvestapi before fetchinio", async () => {
     process.env.TREG_API_KEY = "test-token";
     const fetchMock = vi
       .fn()
@@ -86,11 +104,34 @@ describe("fetchTregLinkedInProfilePosts empty-page failover", () => {
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(String(fetchMock.mock.calls[1][0])).toContain(
+    expect(String(fetchMock.mock.calls[0][0])).toContain(
       "harvestapi.linkedin.user.posts"
     );
-    expect(String(fetchMock.mock.calls[1][0])).not.toContain(
+    expect(String(fetchMock.mock.calls[0][0])).not.toContain(
       "treg.linkedin.user.posts"
+    );
+    expect(String(fetchMock.mock.calls[1][0])).toContain(
+      "fetchinio.linkedin.user.posts"
+    );
+    expect(result.posts).toHaveLength(1);
+  });
+
+  test("returns harvestapi posts in one call for a raw profile URN without hitting fetchinio", async () => {
+    process.env.TREG_API_KEY = "test-token";
+    const fetchMock = vi.fn().mockResolvedValueOnce(okResponse(onePost));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const result = await fetchTregLinkedInProfilePosts(makeMockCtx(), {
+      profileUrn: "urn:li:fsd_profile:ACoAAAAIVvgBxxxxxxxx",
+      maxPosts: 20,
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toContain(
+      "harvestapi.linkedin.user.posts"
+    );
+    expect(String(fetchMock.mock.calls[0][0])).not.toContain(
+      "fetchinio.linkedin.user.posts"
     );
     expect(result.posts).toHaveLength(1);
   });
@@ -186,8 +227,48 @@ describe("fetchTregLinkedInProfilePosts empty-page failover", () => {
       "treg.linkedin.user.posts"
     );
     expect(String(fetchMock.mock.calls[1][0])).toContain(
-      "fetchinio.linkedin.user.posts"
+      "harvestapi.linkedin.user.posts"
     );
     expect(result.posts).toHaveLength(1);
+  });
+
+  test("searchTregLinkedInUserPosts tries harvestapi first for raw profile URNs without hitting fetchinio", async () => {
+    process.env.TREG_API_KEY = "test-token";
+    const fetchMock = vi.fn().mockResolvedValueOnce(okResponse(onePost));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const posts = await searchTregLinkedInUserPosts(makeMockCtx(), {
+      profileUrn: "urn:li:fsd_profile:ACoAAAAIVvgBxxxxxxxx",
+      maxPosts: 10,
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toContain(
+      "harvestapi.linkedin.user.posts"
+    );
+    expect(String(fetchMock.mock.calls[0][0])).not.toContain(
+      "fetchinio.linkedin.user.posts"
+    );
+    expect(posts).toHaveLength(1);
+  });
+
+  test("searchTregLinkedInUserPosts prefers harvestapi over fetchinio for routed public handles", async () => {
+    process.env.TREG_API_KEY = "test-token";
+    const fetchMock = vi.fn().mockResolvedValueOnce(okResponse(onePost));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const posts = await searchTregLinkedInUserPosts(makeMockCtx(), {
+      profileUrn: "asad-malik",
+      maxPosts: 10,
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toContain(
+      "treg.linkedin.user.posts"
+    );
+    expect(getHeader(fetchMock.mock.calls[0][1], "X-Treg-Route-Prefer")).toBe(
+      "harvestapi,fetchinio"
+    );
+    expect(posts).toHaveLength(1);
   });
 });
