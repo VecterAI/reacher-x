@@ -21,6 +21,9 @@ import { useActiveUseCaseLabels } from "./useActiveUseCaseLabels";
 import { useNotificationWorkspace } from "./useNotificationWorkspace";
 import { useQueryWithStatus } from "./useQueryWithStatus";
 
+/** A bit longer than Sonner's exit, which would remove a toast shown sooner. */
+const TOAST_EXIT_MS = 300;
+
 type LatestExport = NonNullable<
   FunctionReturnType<typeof api.prospectExports.getLatestProspectExport>
 >;
@@ -40,6 +43,7 @@ export function useProspectExportToast() {
     workspaceId ? { workspaceId: workspaceId as Id<"workspaces"> } : "skip"
   );
   const shownToastIdRef = useRef<string | null>(null);
+  const showLatestRef = useRef<() => void>(() => undefined);
 
   // Another workspace's export must not stay on screen while this one loads.
   useEffect(
@@ -62,9 +66,16 @@ export function useProspectExportToast() {
 
     const labels = { entityPlural, entitySingular };
     const count = formatExportCount(latest.rowCount, labels);
-    const remove = () => {
-      dismissExport({ exportId: latest.exportId }).catch(() => {
-        // The hourly cleanup deletes it if this didn't.
+    const remove = () => dismissExport({ exportId: latest.exportId });
+    const discard = () => {
+      remove().catch(() => {
+        // The click closes the toast; once it is gone, bring its buttons back.
+        window.setTimeout(() => {
+          if (shownToastIdRef.current === toastId) showLatestRef.current();
+        }, TOAST_EXIT_MS);
+        toast.error(PROSPECT_EXPORT_TOAST_COPY.discardFailed, {
+          description: PROSPECT_EXPORT_TOAST_COPY.failedDescription,
+        });
       });
     };
 
@@ -81,9 +92,11 @@ export function useProspectExportToast() {
           job.fileName
         );
       } catch {
-        // Skip if another export or workspace took over meanwhile.
         if (shownToastIdRef.current === toastId) {
           showReady(PROSPECT_EXPORT_TOAST_COPY.downloadFailed);
+        } else {
+          // Another export or workspace took over, so there is no retry here.
+          toast.error(PROSPECT_EXPORT_TOAST_COPY.downloadFailed);
         }
         return;
       }
@@ -94,7 +107,9 @@ export function useProspectExportToast() {
         duration: 4000,
         description: job.fileName,
       });
-      remove();
+      remove().catch(() => {
+        // The hourly cleanup deletes it if this didn't.
+      });
     };
 
     const showReady = (errorTitle?: string) => {
@@ -113,15 +128,11 @@ export function useProspectExportToast() {
             void download(latest);
           },
         },
-        cancel: { label: PROSPECT_EXPORT_TOAST_COPY.discard, onClick: remove },
+        cancel: { label: PROSPECT_EXPORT_TOAST_COPY.discard, onClick: discard },
       });
     };
 
-    if (latest.status === "ready") {
-      showReady();
-      return;
-    }
-    if (latest.status === "failed") {
+    const showFailed = () => {
       toast.error(PROSPECT_EXPORT_TOAST_COPY.failed, {
         id: toastId,
         duration: Infinity,
@@ -137,16 +148,26 @@ export function useProspectExportToast() {
             });
           },
         },
-        cancel: { label: PROSPECT_EXPORT_TOAST_COPY.discard, onClick: remove },
+        cancel: { label: PROSPECT_EXPORT_TOAST_COPY.discard, onClick: discard },
       });
-      return;
-    }
-    toast.loading(PROSPECT_EXPORT_TOAST_COPY.running, {
-      id: toastId,
-      description: `${count} so far. You can keep working.`,
-      action: undefined,
-      cancel: { label: PROSPECT_EXPORT_TOAST_COPY.cancel, onClick: remove },
-    });
+    };
+
+    const showRunning = () => {
+      toast.loading(PROSPECT_EXPORT_TOAST_COPY.running, {
+        id: toastId,
+        description: `${count} so far. You can keep working.`,
+        action: undefined,
+        cancel: { label: PROSPECT_EXPORT_TOAST_COPY.cancel, onClick: discard },
+      });
+    };
+
+    showLatestRef.current =
+      latest.status === "ready"
+        ? showReady
+        : latest.status === "failed"
+          ? showFailed
+          : showRunning;
+    showLatestRef.current();
   }, [
     dismissExport,
     entityPlural,

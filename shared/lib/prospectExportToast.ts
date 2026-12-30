@@ -13,6 +13,7 @@ export const PROSPECT_EXPORT_TOAST_COPY = {
   retry: "Try again",
   cancel: "Cancel",
   discard: "Discard",
+  discardFailed: "Could not remove your export",
 } as const;
 
 export function getProspectExportToastId(exportId: string): string {
