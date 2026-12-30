@@ -6,7 +6,7 @@ ReacherX is an open-source agent product focused on finding the right people, bu
 
 ReacherX is part of the [Convex for Open Source](https://www.convex.dev/open-source-program) program. Learn more about Convex at [convex.link/coss](https://convex.link/coss).
 
-[README](./README.md) · [Configuration](./docs/configuration.md) · [Roadmap](./ROADMAP.md) · [GitHub Issues](https://github.com/VecterAI/reacher-x/issues) · [Discord](https://discord.gg/BQttyr8jY) · [X/Twitter](https://x.com/ReacherXfounder)
+[README](./README.md) · [Configuration](./docs/configuration.md) · [Roadmap](./ROADMAP.md) · [GitHub Issues](https://github.com/VecterAI/reacher-x/issues) · [Discord](https://discord.gg/vrwnUNCXs) · [X/Twitter](https://x.com/ReacherXfounder)
 
 Supporting repo policies:
 
@@ -30,7 +30,7 @@ That is important here because feature work usually benefits from brainstorming 
 
 Reach out here:
 
-- Discord: [discord.gg/BQttyr8jY](https://discord.gg/BQttyr8jY)
+- Discord: [discord.gg/vrwnUNCXs](https://discord.gg/vrwnUNCXs)
 - X/Twitter DM: [@ReacherXfounder](https://x.com/ReacherXfounder)
 - GitHub Issues: [github.com/VecterAI/reacher-x/issues](https://github.com/VecterAI/reacher-x/issues)
 
@@ -295,7 +295,7 @@ Supported tags: `bug`, `enhancement`, `documentation`, `question`, `backend`, `u
 
 ## Where to ask questions
 
-- Discord: [discord.gg/BQttyr8jY](https://discord.gg/BQttyr8jY)
+- Discord: [discord.gg/vrwnUNCXs](https://discord.gg/vrwnUNCXs)
 - X/Twitter DM: [@ReacherXfounder](https://x.com/ReacherXfounder)
 - GitHub Issues: [github.com/VecterAI/reacher-x/issues](https://github.com/VecterAI/reacher-x/issues)
 

@@ -64,10 +64,10 @@ export const WaitlistConfirmationEmail = () => {
                 <strong>Join the Discord:</strong> I’m sharing early previews
                 and getting feedback from people like you. ⇾{" "}
                 <Link
-                  href="https://discord.gg/APWe9Fvn"
+                  href="https://discord.gg/vrwnUNCXs"
                   className="tracking-custom font-mono text-[1rem] leading-[150%] text-neutral-500 underline underline-offset-4"
                 >
-                  https://discord.gg/APWe9Fvn
+                  https://discord.gg/vrwnUNCXs
                 </Link>
               </li>
             </ul>
@@ -76,7 +76,7 @@ export const WaitlistConfirmationEmail = () => {
             </Text>
             <Text className="mt-2 text-[1rem] leading-[150%]">—Salman</Text>
             <Button
-              href="https://discord.gg/APWe9Fvn"
+              href="https://discord.gg/vrwnUNCXs"
               className="mx-auto mt-6 block w-fit rounded-full bg-neutral-900 px-4 py-2 text-sm font-medium text-neutral-50"
             >
               Join Discord
@@ -119,7 +119,7 @@ export const WaitlistConfirmationEmail = () => {
                 </svg>
               </Link>
               <Link
-                href="https://discord.gg/APWe9Fvn"
+                href="https://discord.gg/vrwnUNCXs"
                 aria-label="ReacherX on Discord"
               >
                 <svg

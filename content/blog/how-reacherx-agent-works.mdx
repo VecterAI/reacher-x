@@ -1,51 +1,93 @@
 ---
 title: "A developer's guide to the ReacherX codebase"
-description: "Follow one person from a search result to a conversation, and learn where every step of the system lives in the code."
+description: "Run ReacherX first, then follow one person from a search result to a conversation and learn where every step lives in the code."
 category: engineering
 date: "2026-09-08"
-updated: "2026-11-13"
-related: ["how-reacherx-discovery-works", "how-reacherx-adapts-to-use-cases"]
-
+updated: "2026-12-30"
+related: ["how-reacherx-discovery-works", "run-reacherx-yourself"]
 tags: ["architecture", "codebase", "developers", "contributing", "Convex"]
+authors:
+  - name: Salman
+    role: Founder, ReacherX
+    xUsername: ReacherXfounder
+    url: https://x.com/ReacherXfounder
+  - name: Bodas Alan
+    role: Contributor
+    xUsername: EmnexAi
+    url: https://github.com/emnex-ai
+    image: https://avatars.githubusercontent.com/u/335909019?v=4
 ---
 
-Pick one person shown in the app and ask how they got there.
+You cloned the repo. Now what?
 
-Who searched for them? Why were they considered a match? Where did the details on their profile come from? Answering those three questions takes you through the entire system, and it is a much better first trip through the code than reading every file.
+If you want to contribute to ReacherX, please do not start by reading the whole repository. You will drown in folders before you understand what any of them are for. Start the app instead, pick one person it shows you, and ask how they got there.
+
+Who searched for them? Why were they considered a match? Where did the details on their profile come from? Answering those three questions takes you through most of the system, and it is a much better first trip through the code than opening folders at random. This is the trick I wish someone had told me on day one: follow one person, not the whole system.
+
+## Run it before you read it
+
+Before you touch the agent code, run the product. Seriously. Ten minutes of clicking around will teach you more than an hour of reading files you do not have context for yet.
+
+You need Node.js 22 or newer and pnpm 11. Fork the repository, clone your fork, then:
+
+```bash
+corepack enable pnpm # on Node.js 25+, run npm install -g corepack first
+pnpm install
+cp .env.example .env.local
+npx convex dev --once
+```
+
+Once the one-time Convex validation passes, keep two terminals running: `npx convex dev` for the backend watcher, and `pnpm dev` for the Next.js frontend. Then open `http://localhost:3000`.
+
+Convex runs the backend and WorkOS handles sign-in. Beyond that, only connect the services for the area you are working on: a model provider for AI features, X/Twitter or LinkedIn connections for those paths, and so on. Some values belong in `.env.local`; Convex backend variables belong in your Convex deployment settings. Never commit either, and do not upload your whole `.env.local` to Convex.
+
+The full walkthrough, including how to unlock the dashboard on a cheap model instead of burning production credits while you test, is in [Set up ReacherX and start contributing](/blog/run-reacherx-yourself). If setup itself trips you up, that is useful information too. Note the exact step and error before you fix it, because a setup problem you hit is probably one the next contributor will hit as well.
+
+Once you are in, make a workspace and write the brief like it matters, because it does. Describe the kind of person you are looking for in plain words. That description is not decoration on a form; it is what the rest of the system reasons from. A vague brief produces a vague search, and no amount of clever code downstream can rescue it. Then run discovery and watch what comes back.
 
 ## Follow a person from search to conversation
 
-A workspace describes who you are looking for. Discovery turns that description into searches on X/Twitter and LinkedIn, and saves the people it finds. Qualification checks each person's evidence against the workspace requirements. Enrichment builds a fuller profile for the people who pass. Planning works out how to approach someone. Outreach runs the plan, including waits, approvals, and responses to incoming replies.
+A workspace describes who you are looking for. Discovery turns that description into searches on X/Twitter and LinkedIn and brings back possible matches. Search results, not answers. Discovery's job is to cast a wide enough net; deciding who actually fits is a different step.
+
+That step is qualification, and it is where a lot of the product's judgment lives. Qualification checks each person against your workspace criteria and records why they passed or did not. When results feel off, start there before you blame the search. Very often the search did its job and the criteria, or the reasoning about them, are what need attention.
+
+Then enrichment fills in the picture: who this person is, what they are working on, and the context that stops outreach from sounding generic. Nobody wants a message that could have been sent to anyone. Enrichment is what makes it possible to write to a person instead of a profile.
+
+Planning turns that context into an outreach approach, and outreach carries it out, with approvals where a human should make the final call. The agent does the legwork; you stay in charge of the decisions that matter. From there the conversation itself is where replies, follow-ups, and everything after lives.
 
 ```text
 workspace -> discovery -> qualification -> enrichment -> planning -> outreach
 ```
 
-That is the normal path, but not everyone follows it. You can add a person by hand, or a setup preview can create one while you are still setting up the workspace. Records carry a `discoverySource` field that tells you how someone arrived, and manual entries may not have one. Check it before you try to follow anything backwards.
+That is the normal path, but not everyone follows it. You can add a person by hand, or a setup preview can introduce someone before the full pipeline runs. When you trace your one person, notice which door they actually came through. Half of understanding this codebase is noticing that there is usually more than one door.
 
-One more thing you will see everywhere: events. Every meaningful step records one. Some events feed Analytics and Agent observability. Some become input for memory, which saves lessons △ Agent can use later.
+One more thing you will see everywhere: events. Every meaningful step records one. Some events feed memory and learning, some drive reporting, and all of them leave a trail you can follow when something looks wrong. Did that message actually send? Do not trust your memory of clicking a button. Check the record. That habit will save you again and again.
+
+If you want the product-level version of this journey before diving into code, [How ReacherX works](/blog/how-reacherx-works) walks through it, and [your first hour with ReacherX](/blog/getting-started-with-reacherx) is a good hands-on companion.
 
 ## Where the code lives
 
-ReacherX is a Next.js and React app with Convex for backend functions and data. Keep this map open while you read:
+ReacherX is a Next.js and React app with Convex for backend functions and data. Keep this map open while you trace your person:
 
-| Location                                      | What belongs here                                                  |
-| --------------------------------------------- | ------------------------------------------------------------------ |
-| `app/`                                        | Next.js routes and page composition                                |
-| `features/`                                   | Feature-specific interfaces, hooks, and supporting code            |
-| `shared/`                                     | Components and utilities used across features                      |
-| `convex/agents/tools/`                        | Tool inputs, context resolution, and calls to shared operations    |
-| `convex/workflows/`                           | Multi-step orchestration, waits, retries, and state checks         |
-| `convex/lib/`                                 | Shared business rules, normalization, scoring, and context helpers |
-| `convex/schema.ts` and `convex/validators.ts` | Stored data shape and shared validators                            |
+| Location | What belongs here |
+| --- | --- |
+| `app/` | Next.js routes and page composition |
+| `features/` | Feature-specific interfaces, hooks, and supporting code |
+| `shared/` | Components and utilities used across features |
+| `convex/agents/tools/` | Tool inputs, context resolution, and calls to shared logic |
+| `convex/workflows/` | Multi-step orchestration, waits, retries, and state |
+| `convex/lib/` | Shared business rules, normalization, scoring, and helpers |
+| `convex/schema.ts` and `convex/validators.ts` | Stored data shape and shared validators |
 
-Here is the pattern in one example. An agent tool can ask to qualify someone, but the qualification rules do not live in the tool. The tool calls a workflow, and the workflow calls shared core functions. If another caller needs the same behavior, the fix belongs in the core, not in the tool.
+Here is the pattern in one example. An agent tool can ask to qualify someone, but the qualification rule itself lives in shared logic, so the dashboard, workflows, and tools all get the same answer. The tool resolves context and calls that logic; it does not invent its own version of the rule. Workflows, meanwhile, own the multi-step parts: waiting, retrying, and keeping state across steps. The dashboard reads the resulting data and events, so what you see on screen traces back to the same records the agent acted on.
 
-Before you add a helper, search for an existing one. The project already has shared time utilities and validators for most of this, and the links in these walkthroughs point at the current main branch so they stay fresh as the code moves.
+Once you see that split, the folders stop looking random. When something behaves strangely, ask which layer owns the behavior before you change anything. Fix the rule where the rule lives, not in whichever place happened to call it. Future you, debugging at midnight, will be grateful.
+
+Before you add a helper, search for an existing one. The project already has shared time utilities and other common helpers, and a second copy of the same logic is how two parts of the product quietly start disagreeing with each other.
 
 ## Pick the part you want to understand
 
-Each walkthrough follows the same shape. It explains what the step does, shows where it lives, and leaves you with something specific to check.
+Each step has its own walkthrough that explains what it does, shows where it lives, and gives you something specific to check:
 
 - Strange search result? Start with [discovery](/blog/how-reacherx-discovery-works), then follow it into [qualification](/blog/how-reacherx-qualification-works).
 - Missing or incorrect profile detail? Read [enrichment](/blog/how-reacherx-enrichment-works).
@@ -53,6 +95,22 @@ Each walkthrough follows the same shape. It explains what the step does, shows w
 - Instruction △ Agent seems to remember? Follow [memory](/blog/how-reacherx-memory-works).
 - Dashboard number you can't explain? Read [reporting](/blog/how-reacherx-reporting-works).
 
-Keep the workspace ID in view as you trace a record. When you are checking whether a message actually sent, follow the saved task state and the provider result. A generated draft alone won't tell you that.
+## Working with a coding agent
 
-You don't need to understand the whole application before your first contribution. [Run it locally](/blog/run-reacherx-yourself), reproduce one problem, and follow the relevant path. If you get stuck, ask in [Discord](https://discord.gg/BQttyr8jY). Questions help me see where the explanation is missing.
+A coding agent can move fast in this codebase, but only if you give it the map instead of a destination. Do not ask it to "explain the project" and hope for the best. You will get a confident summary of everything and an understanding of nothing. Ask it to trace one real thing instead:
+
+> "Trace how a person gets qualified. Start from the agent tool, follow it into the shared logic, and show me where the result is stored. Cite the file and line for every claim."
+
+> "A person I added by hand never went through discovery. Show me which events were recorded for them and where reporting reads them."
+
+Point it at the setup post above for installation, at `CONTRIBUTING.md` for the contributor flow, and at `agents.md` and the guides under `.agents/` for the repository's own rules. Then check its work the way you would check a new teammate's: open the files it cites, confirm the lines say what it claims, and run the checks it says it ran. A coding agent that cannot show its evidence is guessing, and a guess that sounds fluent is still a guess.
+
+Think of it this way. A coding agent is a boat: it can carry you across the codebase far faster than swimming. But you are the one learning to read the map. If you let it steer everywhere while you look at your phone, you will arrive somewhere without knowing how you got there, and the first real bug will strand you. Ride the boat. Learn the coastline as you go.
+
+## Make your first contribution small and real
+
+Your first change does not need to be impressive. It needs to be real: a confusing error message made clear, a setup step that tripped you up documented properly, a small bug you can reproduce and fix. Small, finished, and easy to review beats large and almost done, every time.
+
+Before you open the pull request, run the checks for the area you touched and say plainly in the description what you changed, why, and how you verified it. Screenshots help reviewers a lot for anything visual. If you get stuck, ask in [Discord](https://discord.gg/vrwnUNCXs) with the exact step, the error, and what you already tried. That is not bothering anyone; it is how the next person's first hour gets easier.
+
+And when your change lands, go back to that one person you followed at the start. You will be surprised how much of the system you can now explain without opening a single file. That is the moment the codebase stops being a maze and starts being a place you work. The second contribution is always easier than the first.

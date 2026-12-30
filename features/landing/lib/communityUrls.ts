@@ -1,4 +1,4 @@
-export const DISCORD_INVITE_URL = "https://discord.gg/BQttyr8jY";
+export const DISCORD_INVITE_URL = "https://discord.gg/vrwnUNCXs";
 export const PATREON_URL = "https://www.patreon.com/cw/ReacherX";
 export const X_PROFILE_URL = "https://x.com/ReacherXfounder";
 export const LINKEDIN_PROFILE_URL = "https://www.linkedin.com/in/noobships";

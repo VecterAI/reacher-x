@@ -14,7 +14,7 @@ Open-source `△` Agentic platform and infrastructure that works 24/7 across X/T
 
 </div>
 
-[Configuration](./docs/configuration.md) · [Contributing](./CONTRIBUTING.md) · [Roadmap](./ROADMAP.md) · [GitHub Issues](https://github.com/VecterAI/reacher-x/issues) · [Discord](https://discord.gg/BQttyr8jY) · [X/Twitter](https://x.com/ReacherXfounder)
+[Configuration](./docs/configuration.md) · [Contributing](./CONTRIBUTING.md) · [Roadmap](./ROADMAP.md) · [GitHub Issues](https://github.com/VecterAI/reacher-x/issues) · [Discord](https://discord.gg/vrwnUNCXs) · [X/Twitter](https://x.com/ReacherXfounder)
 
 ## Contribute
 
@@ -104,12 +104,12 @@ I went full time on ReacherX in 2026 and I am funding it myself. If the project 
 <div align="left">
 
 [![Patreon](https://img.shields.io/badge/SUPPORT_THE_PROJECT-000000?style=for-the-badge&logo=patreon&logoColor=white)](https://www.patreon.com/cw/ReacherX)
-[![Discord](https://img.shields.io/badge/JOIN_THE_COMMUNITY-000000?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/BQttyr8jY)
+[![Discord](https://img.shields.io/badge/JOIN_THE_COMMUNITY-000000?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/vrwnUNCXs)
 [![X/Twitter](https://img.shields.io/badge/DM_@REACHERXFOUNDER-000000?style=for-the-badge&logo=x&logoColor=white)](https://x.com/ReacherXfounder)
 
 </div>
 
-Fastest way to reach me is a DM on [X/Twitter](https://x.com/ReacherXfounder) or a message in the [Discord](https://discord.gg/BQttyr8jY).
+Fastest way to reach me is a DM on [X/Twitter](https://x.com/ReacherXfounder) or a message in the [Discord](https://discord.gg/vrwnUNCXs).
 
 ## Contributing
 

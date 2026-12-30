@@ -36,7 +36,7 @@ That is not meant to shut people down. It is part of keeping the project coheren
 If you experience or witness behavior that violates this Code of Conduct, contact me directly:
 
 - Email: [creativecoder.crco@gmail.com](mailto:creativecoder.crco@gmail.com)
-- Discord: [discord.gg/BQttyr8jY](https://discord.gg/BQttyr8jY)
+- Discord: [discord.gg/vrwnUNCXs](https://discord.gg/vrwnUNCXs)
 
 Reports will be reviewed in good faith and handled as carefully as possible.
 

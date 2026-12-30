@@ -14,6 +14,7 @@ import {
 import { WaitlistForm } from "@/features/waitlist/ui/components/WaitlistForm";
 import { AvatarStack } from "@/shared/ui/components/AvatarStack";
 import { useWaitlistUsers } from "@/features/waitlist/hooks/useWaitlistUsers";
+import { DISCORD_INVITE_URL } from "@/features/landing/lib/communityUrls";
 import Link from "next/link";
 import { AvatarStackSkeleton } from "../../../landing/ui/components/AvatarStackSkeleton";
 import {
@@ -72,7 +73,7 @@ export function WaitlistDrawer() {
                     You&apos;re on the wait-list!
                   </DrawerTitle>
                   <Link
-                    href="https://discord.gg/BQttyr8jY"
+                    href={DISCORD_INVITE_URL}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="text-muted-foreground mt-4 inline-block text-xl hover:underline"

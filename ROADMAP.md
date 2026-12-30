@@ -4,7 +4,7 @@ This roadmap is here to make product direction clearer for contributors.
 
 If you want to work on any roadmap item, please talk to me first so ideas, UX, and architecture can be aligned before implementation.
 
-[Discord](https://discord.gg/BQttyr8jY) · [X/Twitter DM](https://x.com/ReacherXfounder) · [GitHub Issues](https://github.com/VecterAI/reacher-x/issues) · [LinkedIn](https://www.linkedin.com/in/noobships)
+[Discord](https://discord.gg/vrwnUNCXs) · [X/Twitter DM](https://x.com/ReacherXfounder) · [GitHub Issues](https://github.com/VecterAI/reacher-x/issues) · [LinkedIn](https://www.linkedin.com/in/noobships)
 
 ## Available Today
 
