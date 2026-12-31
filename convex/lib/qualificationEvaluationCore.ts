@@ -3,9 +3,12 @@
 import type { Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
+import { evaluateFullProfileJevPrefilter } from "../jevPrefilterShadow";
 import {
-  collectQualificationDiscoveryEvidence,
+  acquireQualificationLinkedInProfile,
+  completeQualificationLinkedInPostsEvidence,
   getQualificationProfileText,
+  persistQualificationLinkedInProfileOnly,
 } from "./qualificationDiscoveryEvidenceCore";
 import { isRecord } from "./typeGuards";
 import { hydrateQualificationEvidence } from "./qualificationEvidenceCore";
@@ -20,13 +23,17 @@ import { getWorkflowEvidencePostId } from "./workflowSafeProspect";
 type EvaluationArgs = Omit<QualificationCoreParams, "externalArticles"> & {
   workspaceId: Id<"workspaces">;
   prospectId: Id<"prospects">;
+  /** When true, screen newly fetched LinkedIn profiles with Jev before fetching posts. */
+  allowFullProfilePrefilter?: boolean;
 };
 
 /** The evidence a qualification verdict is based on. */
 export type GatheredQualificationEvidence = Pick<
   QualificationCoreParams,
   "evidencePosts" | "profileData" | "profileEvidence" | "externalArticles"
->;
+> & {
+  prefilterKilledResult?: QualificationResult;
+};
 
 /**
  * Evaluates persisted social evidence plus any readable linked articles.
@@ -37,11 +44,9 @@ export async function evaluateQualificationWithExternalArticles(
   ctx: ActionCtx,
   args: EvaluationArgs
 ): Promise<QualificationResult> {
-  return await qualifyGatheredEvidence(
-    ctx,
-    args,
-    await gatherQualificationEvidence(ctx, args)
-  );
+  const gathered = await gatherQualificationEvidence(ctx, args);
+  if (gathered.prefilterKilledResult) return gathered.prefilterKilledResult;
+  return await qualifyGatheredEvidence(ctx, args, gathered);
 }
 
 /**
@@ -68,8 +73,44 @@ export async function gatherQualificationEvidence(
   ) {
     throw new Error("Qualification evidence prospect scope mismatch");
   }
-  const acquired = await collectQualificationDiscoveryEvidence(ctx, prospect);
-  if (acquired) {
+  const acquiredProfile = await acquireQualificationLinkedInProfile(
+    ctx,
+    prospect
+  );
+  if (acquiredProfile) {
+    if (!acquiredProfile.cached && args.allowFullProfilePrefilter) {
+      const prefilter = await evaluateFullProfileJevPrefilter(ctx, {
+        workspace: acquiredProfile.workspace,
+        prospect,
+        targetingSpec: args.targetingSpec,
+        profileData: acquiredProfile.profileData,
+        discoveryQueries: args.discoveryQueries,
+      });
+      if (prefilter.killed) {
+        await persistQualificationLinkedInProfileOnly(ctx, {
+          prospect,
+          workspace: acquiredProfile.workspace,
+          profileData: acquiredProfile.profileData,
+        });
+        return {
+          evidencePosts: [],
+          profileData: acquiredProfile.profileData,
+          externalArticles: [],
+          prefilterKilledResult: prefilter.result,
+        };
+      }
+    }
+    const acquired = acquiredProfile.cached
+      ? {
+          profileData: acquiredProfile.profileData,
+          evidencePosts: acquiredProfile.evidencePosts,
+        }
+      : await completeQualificationLinkedInPostsEvidence(ctx, {
+          prospect,
+          workspace: acquiredProfile.workspace,
+          profileData: acquiredProfile.profileData,
+          urn: acquiredProfile.urn,
+        });
     profileData = acquired.profileData;
     evidencePosts = acquired.evidencePosts;
     const url = typeof profileData.url === "string" ? profileData.url : "";

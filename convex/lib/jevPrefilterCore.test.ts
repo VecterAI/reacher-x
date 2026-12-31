@@ -4,10 +4,13 @@ import type { WorkspaceTargetingSpec } from "./targetingSpecCore";
 import {
   evaluateJevHardFailSignals,
   getJevFallbackAuthorIds,
+  hasRichLinkedInProfile,
   isJevPrefilterCriterionEligible,
   isTenureOrExperienceCriterion,
   JEV_PREFILTER_HARD_FAIL_CONFIDENCE,
+  JEV_PREFILTER_PROFILE_ABSENT_MAX_POSITIVE_MASS,
   resolveJevProspectProfileData,
+  workspaceAllowsProfileFitAbsenceKill,
 } from "./jevPrefilterCore";
 import { prepareQualificationCandidates } from "./qualificationEvidenceCore";
 import {
@@ -469,5 +472,256 @@ describe("resolveJevProspectProfileData", () => {
     });
     expect(candidates).toHaveLength(1);
     expect(candidates[0].authorId).toBe("ACoAAA123");
+  });
+});
+
+describe("calibrated full-profile absence kill", () => {
+  const recruitingSpec: WorkspaceTargetingSpec = {
+    ...spec,
+    summary: "Hire senior cloud security engineers.",
+    criteria: [
+      {
+        id: "cloud_role",
+        label: "Cloud security role",
+        description: "Hands-on cloud security engineering role.",
+        kind: "required",
+        category: "profile_fit",
+        evidence: "either",
+        weight: 5,
+        terms: ["cloud security"],
+      },
+      {
+        id: "open_to_new_role",
+        label: "Open to new role",
+        description: "Prefer candidates actively looking for a new role.",
+        kind: "preferred",
+        category: "intent",
+        evidence: "either",
+        weight: 2,
+        terms: ["#OpenToWork"],
+      },
+      {
+        id: "years_exp",
+        label: "5+ years experience",
+        description: "At least 5 years of experience in security.",
+        kind: "required",
+        category: "profile_fit",
+        evidence: "profile",
+        weight: 4,
+        terms: ["5 years"],
+      },
+    ],
+  };
+
+  const productIntentSpec: WorkspaceTargetingSpec = {
+    ...spec,
+    summary: "Find macOS screen recorders.",
+    criteria: [
+      {
+        id: "screen_recording_use",
+        label: "Screen recording use",
+        description: "Creates tutorials or screen recordings.",
+        kind: "required",
+        category: "intent",
+        evidence: "either",
+        weight: 5,
+        terms: ["screen recording"],
+      },
+      {
+        id: "macos_compat",
+        label: "macOS user",
+        description: "Uses macOS.",
+        kind: "required",
+        category: "profile_fit",
+        evidence: "either",
+        weight: 5,
+        terms: ["macos"],
+      },
+    ],
+  };
+
+  test("hasRichLinkedInProfile checks substantive positions or summary length", () => {
+    expect(
+      hasRichLinkedInProfile({
+        headline: "Engineer",
+        position: [{ title: "Backend Engineer", companyName: "Acme" }],
+      })
+    ).toBe(true);
+    expect(
+      hasRichLinkedInProfile({
+        summary: "x".repeat(40),
+      })
+    ).toBe(true);
+    expect(
+      hasRichLinkedInProfile({
+        headline: "Senior Engineer at Acme",
+        summary: "Short bio.",
+        position: [],
+      })
+    ).toBe(false);
+    expect(hasRichLinkedInProfile({ position: [{}] })).toBe(false);
+  });
+
+  test("workspaceAllowsProfileFitAbsenceKill allows preferred intent and protects required intent/activity/timing", () => {
+    expect(workspaceAllowsProfileFitAbsenceKill(recruitingSpec)).toBe(true);
+    expect(workspaceAllowsProfileFitAbsenceKill(productIntentSpec)).toBe(false);
+    expect(workspaceAllowsProfileFitAbsenceKill(spec)).toBe(false);
+    expect(
+      workspaceAllowsProfileFitAbsenceKill({
+        ...recruitingSpec,
+        criteria: [
+          ...recruitingSpec.criteria,
+          {
+            id: "recent_launch",
+            label: "Recent launch",
+            description: "Launched in the past 30 days.",
+            kind: "required",
+            category: "timing",
+            evidence: "either",
+            weight: 4,
+            terms: ["launched"],
+          },
+        ],
+      })
+    ).toBe(false);
+  });
+
+  test("kills required profile_fit criteria on rich profile when P(matched)+P(partial) <= 0.05", () => {
+    const decision = evaluateJevHardFailSignals({
+      targetingSpec: recruitingSpec,
+      hasPosts: false,
+      hasRichProfile: true,
+      answers: {
+        criterion_cloud_role: choice("unknown", {
+          confidence: 0.72,
+          probabilities: {
+            matched: 0.01,
+            partial: JEV_PREFILTER_PROFILE_ABSENT_MAX_POSITIVE_MASS - 0.01,
+            not_matched: 0.23,
+            unknown: 0.72,
+          },
+        }),
+        criterion_years_exp: choice("unknown", {
+          confidence: 0.99,
+          probabilities: { matched: 0, partial: 0, not_matched: 0, unknown: 1 },
+        }),
+        likely_bot: noul(0.01),
+      },
+    });
+    expect(decision.decision).toBe("would_kill");
+    expect(decision.reasons).toHaveLength(1);
+    expect(decision.reasons[0]).toMatchObject({
+      kind: "required_miss",
+      criterionId: "cloud_role",
+    });
+    expect(decision.reasons[0].probability).toBeCloseTo(0.95);
+  });
+
+  test("protects evidence=either when workspace requires intent, but still kills evidence=profile", () => {
+    const protectedEither = evaluateJevHardFailSignals({
+      targetingSpec: productIntentSpec,
+      hasPosts: false,
+      hasRichProfile: true,
+      answers: {
+        criterion_macos_compat: choice("unknown", {
+          confidence: 0.9,
+          probabilities: {
+            matched: 0,
+            partial: 0.01,
+            not_matched: 0.09,
+            unknown: 0.9,
+          },
+        }),
+        likely_bot: noul(0.01),
+      },
+    });
+    expect(protectedEither.decision).toBe("would_pass");
+
+    const strictProfileOnly = evaluateJevHardFailSignals({
+      targetingSpec: spec,
+      hasPosts: false,
+      hasRichProfile: true,
+      answers: {
+        criterion_target_role: choice("unknown", {
+          confidence: 0.96,
+          probabilities: {
+            matched: 0.01,
+            partial: 0.02,
+            not_matched: 0.01,
+            unknown: 0.96,
+          },
+        }),
+        likely_bot: noul(0.01),
+      },
+    });
+    expect(strictProfileOnly.decision).toBe("would_kill");
+    expect(strictProfileOnly.reasons[0].criterionId).toBe("target_role");
+  });
+
+  test("does not kill when profile is thin, positive mass > 0.05, or probabilities are missing", () => {
+    const baseProb = {
+      matched: 0.01,
+      partial: 0.05,
+      not_matched: 0.14,
+      unknown: 0.8,
+    };
+    expect(
+      evaluateJevHardFailSignals({
+        targetingSpec: recruitingSpec,
+        hasPosts: false,
+        hasRichProfile: true,
+        answers: {
+          criterion_cloud_role: choice("unknown", {
+            confidence: 0.8,
+            probabilities: baseProb,
+          }),
+        },
+      }).decision
+    ).toBe("would_pass");
+
+    expect(
+      evaluateJevHardFailSignals({
+        targetingSpec: recruitingSpec,
+        hasPosts: false,
+        hasRichProfile: false,
+        answers: {
+          criterion_cloud_role: choice("unknown", {
+            confidence: 0.99,
+            probabilities: {
+              matched: 0,
+              partial: 0,
+              not_matched: 0,
+              unknown: 1,
+            },
+          }),
+        },
+      }).decision
+    ).toBe("would_pass");
+
+    expect(
+      evaluateJevHardFailSignals({
+        targetingSpec: recruitingSpec,
+        hasPosts: false,
+        hasRichProfile: true,
+        answers: {
+          criterion_cloud_role: choice("unknown", { confidence: 0.99 }),
+        },
+      }).decision
+    ).toBe("would_pass");
+
+    // Incomplete probability distributions must not treat omitted keys as 0.
+    expect(
+      evaluateJevHardFailSignals({
+        targetingSpec: recruitingSpec,
+        hasPosts: false,
+        hasRichProfile: true,
+        answers: {
+          criterion_cloud_role: choice("unknown", {
+            confidence: 0.6,
+            probabilities: { unknown: 0.6, not_matched: 0.1 },
+          }),
+        },
+      }).decision
+    ).toBe("would_pass");
   });
 });

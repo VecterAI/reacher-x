@@ -3949,6 +3949,9 @@ export const saveQualificationDiscoveryEvidenceInternal = internalMutation({
     expectedTargetingFingerprint: v.string(),
     profileData: v.any(),
     evidencePosts: v.array(v.any()),
+    // When false, persist only profileData/avatar so callers do not treat
+    // posts as already fetched (e.g. when a full-profile pre-filter stops early).
+    markPostsFetched: v.optional(v.boolean()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -3973,11 +3976,15 @@ export const saveQualificationDiscoveryEvidenceInternal = internalMutation({
         ? { data: { ...prospect.data, profilePictureURL: photoUrl } }
         : {}),
       qualificationProfileData: args.profileData,
-      qualificationEvidenceFetchedAt: getCurrentUTCTimestamp(),
-      evidencePosts: mergeEvidencePosts(
-        prospect.evidencePosts,
-        args.evidencePosts.slice(0, 10)
-      ),
+      ...(args.markPostsFetched === false
+        ? {}
+        : {
+            qualificationEvidenceFetchedAt: getCurrentUTCTimestamp(),
+            evidencePosts: mergeEvidencePosts(
+              prospect.evidencePosts,
+              args.evidencePosts.slice(0, 10)
+            ),
+          }),
     });
     return null;
   },
