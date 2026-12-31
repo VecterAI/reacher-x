@@ -1,11 +1,18 @@
 /// <reference types="vite/client" />
 
+import rateLimiterTest from "@convex-dev/rate-limiter/test";
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
+
+function createBlogAuthorTest() {
+  const t = convexTest(schema, modules);
+  rateLimiterTest.register(t);
+  return t;
+}
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -176,5 +183,188 @@ describe("testimonials after public thread removal", () => {
         {}
       )
     ).toEqual(["keep"]);
+  });
+});
+
+describe("blog author profile cache", () => {
+  test("cold miss fetches SocialAPI once and subsequent reads are case-insensitive query hits", async () => {
+    const t = createBlogAuthorTest();
+    vi.stubEnv("SOCIALAPI_API_KEY", "test-socialapi-key");
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          name: "Salman",
+          screen_name: "ReacherXfounder",
+          profile_image_url_https:
+            "https://pbs.twimg.com/profile_images/1/a.jpg",
+          verified: true,
+        }),
+        { status: 200 }
+      )
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const initial = await t.query(api.publicSocial.getBlogAuthorProfile, {
+      username: "ReacherXfounder",
+    });
+    expect(initial).toEqual({ profile: null, shouldRefresh: true });
+
+    const refreshed = await t.action(
+      api.publicSocial.refreshBlogAuthorProfile,
+      { username: "ReacherXfounder" }
+    );
+    expect(refreshed.profile).toEqual({
+      name: "Salman",
+      screen_name: "ReacherXfounder",
+      profile_image_url_https: "https://pbs.twimg.com/profile_images/1/a.jpg",
+      verified: true,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const cached = await t.query(api.publicSocial.getBlogAuthorProfile, {
+      username: "reacherxfounder",
+    });
+    expect(cached).toEqual({
+      profile: refreshed.profile,
+      shouldRefresh: false,
+    });
+
+    const repeat = await t.action(api.publicSocial.refreshBlogAuthorProfile, {
+      username: "REACHERXFOUNDER",
+    });
+    expect(repeat.profile).toEqual(refreshed.profile);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test("active refresh lease blocks concurrent SocialAPI refreshes", async () => {
+    const t = createBlogAuthorTest();
+    vi.stubEnv("SOCIALAPI_API_KEY", "test-socialapi-key");
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      await ctx.db.insert("blogAuthorProfiles", {
+        username: "reacherxfounder",
+        refreshLeaseUntil: now + 60_000,
+      });
+    });
+
+    expect(
+      await t.query(api.publicSocial.getBlogAuthorProfile, {
+        username: "ReacherXfounder",
+      })
+    ).toEqual({ profile: null, shouldRefresh: false });
+
+    expect(
+      await t.action(api.publicSocial.refreshBlogAuthorProfile, {
+        username: "ReacherXfounder",
+      })
+    ).toEqual({ profile: null });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("stale profile preserves last-known-good data and applies 1h cooldown on failure", async () => {
+    const t = createBlogAuthorTest();
+    vi.stubEnv("SOCIALAPI_API_KEY", "test-socialapi-key");
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(new Response("upstream error", { status: 500 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const staleProfile = {
+      name: "Salman",
+      screen_name: "ReacherXfounder",
+      profile_image_url_https: "https://pbs.twimg.com/old.jpg",
+      verified: true,
+    };
+    const eightDaysAgo = Date.now() - 8 * 24 * 60 * 60 * 1000;
+    await t.run(async (ctx) => {
+      await ctx.db.insert("blogAuthorProfiles", {
+        username: "reacherxfounder",
+        screenName: staleProfile.screen_name,
+        name: staleProfile.name,
+        profileImageUrlHttps: staleProfile.profile_image_url_https,
+        verified: staleProfile.verified,
+        fetchedAt: eightDaysAgo,
+      });
+    });
+
+    expect(
+      (
+        await t.query(api.publicSocial.getBlogAuthorProfile, {
+          username: "ReacherXfounder",
+        })
+      ).shouldRefresh
+    ).toBe(true);
+
+    const failed = await t.action(api.publicSocial.refreshBlogAuthorProfile, {
+      username: "ReacherXfounder",
+    });
+    expect(failed.profile).toEqual(staleProfile);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const duringCooldown = await t.query(
+      api.publicSocial.getBlogAuthorProfile,
+      { username: "ReacherXfounder" }
+    );
+    expect(duringCooldown).toEqual({
+      profile: staleProfile,
+      shouldRefresh: false,
+    });
+
+    const skipped = await t.action(api.publicSocial.refreshBlogAuthorProfile, {
+      username: "ReacherXfounder",
+    });
+    expect(skipped.profile).toEqual(staleProfile);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test("invalid usernames make no SocialAPI calls and insert no rows", async () => {
+    const t = createBlogAuthorTest();
+    vi.stubEnv("SOCIALAPI_API_KEY", "test-socialapi-key");
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect(
+      await t.query(api.publicSocial.getBlogAuthorProfile, {
+        username: "../evil",
+      })
+    ).toEqual({ profile: null, shouldRefresh: false });
+    expect(
+      await t.action(api.publicSocial.refreshBlogAuthorProfile, {
+        username: "../evil",
+      })
+    ).toEqual({ profile: null });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    const rows = await t.run(async (ctx) => {
+      return await ctx.db.query("blogAuthorProfiles").collect();
+    });
+    expect(rows).toEqual([]);
+  });
+
+  test("global hourly rate limit stops further refreshes after 20 claims", async () => {
+    const t = createBlogAuthorTest();
+    const now = Date.now();
+    for (let i = 0; i < 20; i += 1) {
+      const claim = await t.mutation(
+        internal.publicSocial.claimBlogAuthorRefreshInternal,
+        {
+          username: `author_${i}`,
+          now,
+        }
+      );
+      expect(claim.shouldFetch).toBe(true);
+    }
+
+    const blocked = await t.mutation(
+      internal.publicSocial.claimBlogAuthorRefreshInternal,
+      {
+        username: "author_20",
+        now,
+      }
+    );
+    expect(blocked).toEqual({ shouldFetch: false, profile: null });
   });
 });

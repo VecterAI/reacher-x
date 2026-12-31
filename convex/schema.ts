@@ -1255,6 +1255,22 @@ export default defineSchema({
     .index("by_position", ["position"])
     .index("by_isActive_position", ["isActive", "position"]),
 
+  blogAuthorProfiles: defineTable({
+    /** Lowercase X handle (1-15 ASCII alphanumeric or underscore). */
+    username: v.string(),
+    /** Canonical handle casing returned by X/SocialAPI. */
+    screenName: v.optional(v.string()),
+    name: v.optional(v.string()),
+    profileImageUrlHttps: v.optional(v.string()),
+    verified: v.optional(v.boolean()),
+    /** Timestamp of the last successful SocialAPI fetch. */
+    fetchedAt: v.optional(v.number()),
+    /** Single-flight lease so concurrent cold starts only fire one refresh. */
+    refreshLeaseUntil: v.optional(v.number()),
+    /** Backoff timestamp after a failed/404 lookup so bad handles don't loop. */
+    lastFailedAt: v.optional(v.number()),
+  }).index("by_username", ["username"]),
+
   // Media uploads for temporary storage
   mediaUploads: defineTable({
     storageId: v.id("_storage"),
