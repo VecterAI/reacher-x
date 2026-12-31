@@ -475,47 +475,103 @@ describe("OpenRouter batch API lifecycle", () => {
     expect(goneJob?.ingestionStatus).toBe("failed");
   });
 
-  test("reclaims stale ingesting jobs and prevents double submission claims", async () => {
+  test("reclaims stale ingesting jobs with claim fencing and prevents double submission claims", async () => {
     const t = convexTest(schema, modules);
+    const staleAt = Date.now() - 20 * 60 * 1000;
 
-    const { itemId, jobId } = await t.run(async (ctx) => {
-      const id = await ctx.db.insert("aiBatchItems", {
-        workloadKind: "qualification_replay_eval",
-        agentName: "Benchmark Replay Batch",
-        model: "openai/gpt-6-luna-pro",
-        endpoint: "/v1/chat/completions",
-        customId: "replay:claim:c1",
-        status: "queued",
-        requestBody: { messages: [] },
-        contextMeta: {},
-        estimatedCostUsd: 0.001,
-        createdAt: 1,
-        updatedAt: 1,
-      });
-      const jId = await ctx.db.insert("aiBatchJobs", {
-        externalBatchId: "batch_stale_1",
-        model: "openai/gpt-6-luna-pro",
-        endpoint: "/v1/chat/completions",
-        status: "completed",
-        ingestionStatus: "ingesting",
-        itemCount: 1,
-        estimatedCostUsd: 0.001,
-        submittedAt: 1,
-        updatedAt: Date.now() - 15 * 60 * 1000,
-      });
-      return { itemId: id, jobId: jId };
-    });
+    const { itemId, jobId, jobItemId, staleSubmittingId } = await t.run(
+      async (ctx) => {
+        const id = await ctx.db.insert("aiBatchItems", {
+          workloadKind: "qualification_replay_eval",
+          agentName: "Benchmark Replay Batch",
+          model: "openai/gpt-6-luna-pro",
+          endpoint: "/v1/chat/completions",
+          customId: "replay:claim:c1",
+          status: "queued",
+          requestBody: { messages: [] },
+          contextMeta: {},
+          estimatedCostUsd: 0.001,
+          createdAt: 1,
+          updatedAt: 1,
+        });
+        const staleSub = await ctx.db.insert("aiBatchItems", {
+          workloadKind: "qualification_replay_eval",
+          agentName: "Benchmark Replay Batch",
+          model: "openai/gpt-6-luna-pro",
+          endpoint: "/v1/chat/completions",
+          customId: "replay:claim:stale",
+          status: "submitting",
+          requestBody: { messages: [] },
+          contextMeta: {},
+          estimatedCostUsd: 0.001,
+          createdAt: 1,
+          updatedAt: staleAt,
+        });
+        // Seed 25 newer pending jobs to prove stale ingesting is not starved.
+        for (let i = 0; i < 25; i += 1) {
+          await ctx.db.insert("aiBatchJobs", {
+            externalBatchId: `batch_pending_${i}`,
+            model: "openai/gpt-6-luna-pro",
+            endpoint: "/v1/chat/completions",
+            status: "in_progress",
+            ingestionStatus: "pending",
+            itemCount: 0,
+            estimatedCostUsd: 0.001,
+            submittedAt: 1,
+            updatedAt: Date.now(),
+          });
+        }
+        const jId = await ctx.db.insert("aiBatchJobs", {
+          externalBatchId: "batch_stale_1",
+          model: "openai/gpt-6-luna-pro",
+          endpoint: "/v1/chat/completions",
+          status: "completed",
+          ingestionStatus: "ingesting",
+          ingestionClaimToken: "old-token",
+          itemCount: 1,
+          estimatedCostUsd: 0.001,
+          submittedAt: 1,
+          updatedAt: staleAt,
+        });
+        const jItemId = await ctx.db.insert("aiBatchItems", {
+          workloadKind: "qualification_replay_eval",
+          agentName: "Benchmark Replay Batch",
+          model: "openai/gpt-6-luna-pro",
+          endpoint: "/v1/chat/completions",
+          customId: "replay:claim:job-item",
+          status: "submitted",
+          batchJobId: jId,
+          requestBody: { messages: [] },
+          contextMeta: {},
+          estimatedCostUsd: 0.001,
+          createdAt: 1,
+          updatedAt: staleAt,
+        });
+        return {
+          itemId: id,
+          jobId: jId,
+          jobItemId: jItemId,
+          staleSubmittingId: staleSub,
+        };
+      }
+    );
 
     const firstClaim = await t.mutation(
-      internal.aiBatch.claimQueuedAiBatchItemsForSubmitInternal,
-      {}
+      internal.aiBatch.claimAiBatchChunkForSubmitInternal,
+      { itemIds: [itemId] }
     );
     const secondClaim = await t.mutation(
-      internal.aiBatch.claimQueuedAiBatchItemsForSubmitInternal,
-      {}
+      internal.aiBatch.claimAiBatchChunkForSubmitInternal,
+      { itemIds: [itemId] }
     );
     expect(firstClaim.map((row) => row._id)).toEqual([itemId]);
     expect(secondClaim).toEqual([]);
+
+    const staleSubmitting = await t.query(
+      internal.aiBatch.listStaleSubmittingAiBatchItemsInternal,
+      {}
+    );
+    expect(staleSubmitting.map((row) => row._id)).toContain(staleSubmittingId);
 
     const pendingJobs = await t.query(
       internal.aiBatch.listPendingAiBatchJobsInternal,
@@ -531,6 +587,246 @@ describe("OpenRouter batch API lifecycle", () => {
         isTerminal: true,
       }
     );
-    expect(reclaimed).toEqual({ claimed: true, reason: "claimed" });
+    expect(reclaimed.claimed).toBe(true);
+    expect(reclaimed.claimToken).toBeTruthy();
+
+    // Old worker token cannot write outcome or duplicate telemetry.
+    const staleWrite = await t.mutation(
+      internal.aiBatch.recordAiBatchItemOutcomeInternal,
+      {
+        itemId: jobItemId,
+        status: "completed",
+        claimToken: "old-token",
+        recordTelemetry: true,
+      }
+    );
+    expect(staleWrite).toEqual({ updated: false });
+
+    const freshWrite = await t.mutation(
+      internal.aiBatch.recordAiBatchItemOutcomeInternal,
+      {
+        itemId: jobItemId,
+        status: "completed",
+        claimToken: reclaimed.claimToken,
+        recordTelemetry: true,
+      }
+    );
+    expect(freshWrite).toEqual({ updated: true });
+
+    // Non-terminal poll must not overwrite terminal status.
+    const stalePoll = await t.mutation(
+      internal.aiBatch.claimAiBatchJobForIngestionInternal,
+      {
+        jobId,
+        remoteStatus: "in_progress",
+        isTerminal: false,
+      }
+    );
+    expect(stalePoll.claimed).toBe(false);
+    const jobAfter = await t.run((ctx) => ctx.db.get("aiBatchJobs", jobId));
+    expect(jobAfter?.status).toBe("completed");
+  });
+
+  test("fails permanent 400 submit and retries failed enqueue cleanly", async () => {
+    vi.stubEnv("OPENROUTER_API_KEY", "test-key");
+    const t = convexTest(schema, modules);
+
+    const { itemId } = await t.mutation(
+      internal.aiBatch.enqueueAiBatchItemInternal,
+      {
+        workloadKind: "qualification_replay_eval",
+        agentName: "Benchmark Replay Batch",
+        model: "openai/gpt-6-luna-pro",
+        endpoint: "/v1/chat/completions",
+        customId: "replay:perm400:c1",
+        requestBody: { messages: [] },
+        contextMeta: { replayId: "perm400", caseId: "c1" },
+        estimatedCostUsd: 0.001,
+      }
+    );
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: "bad payload" }), { status: 400 })
+    );
+    await t.action(internal.aiBatchActions.flushQueuedAiBatchItemsCron, {});
+
+    const failedItem = await t.run((ctx) => ctx.db.get("aiBatchItems", itemId));
+    expect(failedItem?.status).toBe("failed");
+    expect(failedItem?.error).toContain("HTTP 400");
+
+    // Manual retry with allowRetryFailed resets the item back to queued.
+    const retried = await t.mutation(
+      internal.aiBatch.enqueueAiBatchItemInternal,
+      {
+        workloadKind: "qualification_replay_eval",
+        agentName: "Benchmark Replay Batch",
+        model: "openai/gpt-6-luna-pro",
+        endpoint: "/v1/chat/completions",
+        customId: "replay:perm400:c1",
+        requestBody: { messages: [{ role: "user", content: "retry" }] },
+        contextMeta: { replayId: "perm400", caseId: "c1" },
+        estimatedCostUsd: 0.001,
+        allowRetryFailed: true,
+      }
+    );
+    expect(retried).toEqual({ itemId, created: true });
+    const queuedAgain = await t.run((ctx) =>
+      ctx.db.get("aiBatchItems", itemId)
+    );
+    expect(queuedAgain?.status).toBe("queued");
+  });
+
+  test("preserves pending job on transient 429 for expired batch results", async () => {
+    vi.stubEnv("OPENROUTER_API_KEY", "test-key");
+    const t = convexTest(schema, modules);
+
+    const { jobId, itemId } = await t.run(async (ctx) => {
+      const jId = await ctx.db.insert("aiBatchJobs", {
+        externalBatchId: "batch_exp_429",
+        model: "openai/gpt-6-luna-pro",
+        endpoint: "/v1/chat/completions",
+        status: "in_progress",
+        ingestionStatus: "pending",
+        itemCount: 1,
+        estimatedCostUsd: 0.001,
+        submittedAt: 1,
+        updatedAt: 1,
+      });
+      const iId = await ctx.db.insert("aiBatchItems", {
+        workloadKind: "qualification_replay_eval",
+        agentName: "Benchmark Replay Batch",
+        model: "openai/gpt-6-luna-pro",
+        endpoint: "/v1/chat/completions",
+        customId: "replay:exp429:c1",
+        status: "submitted",
+        batchJobId: jId,
+        requestBody: { messages: [] },
+        contextMeta: {},
+        estimatedCostUsd: 0.001,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      return { jobId: jId, itemId: iId };
+    });
+
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ id: "batch_exp_429", status: "expired" }),
+          { status: 200 }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: "rate limited" }), { status: 429 })
+      );
+
+    await t.action(internal.aiBatchActions.pollPendingAiBatchJobsCron, {});
+    const state = await t.run(async (ctx) => ({
+      job: await ctx.db.get("aiBatchJobs", jobId),
+      item: await ctx.db.get("aiBatchItems", itemId),
+    }));
+    expect(state.item?.status).toBe("submitted");
+    expect(state.job?.ingestionStatus).not.toBe("failed");
+    expect(state.job?.error).toContain("429");
+  });
+
+  test("defers sync fallback when workspace is paused and makes plan apply idempotent", async () => {
+    const t = convexTest(schema, modules);
+    const { workspaceId } = await seedWorkspace(t, "paused-idemp");
+    await t.run(async (ctx) => {
+      await ctx.db.patch("workspaces", workspaceId, {
+        prospectingWorkflowStatus: "paused",
+      });
+    });
+
+    const { eventId, runId, keywordId } = await t.run(async (ctx) => {
+      const evId = await ctx.db.insert("memoryWorkflowEvents", {
+        workspaceId,
+        eventType: "qualification_completed",
+        status: "processing",
+        sourceType: "prospect",
+        sourceId: "p-1",
+        eventKey: "paused-ev-1",
+        occurredAt: 1,
+      });
+      const rId = await ctx.db.insert("memoryEvaluatorRuns", {
+        workspaceId,
+        eventId: evId,
+        eventKey: "paused-ev-1",
+        eventType: "qualification_completed",
+        sourceType: "prospect",
+        sourceId: "p-1",
+        status: "running",
+        promptVersion: MEMORY_EVALUATOR_PROMPT_VERSION,
+        promotedMemoryCount: 0,
+        suggestedMemoryCount: 0,
+        queryPerformanceUpdateCount: 0,
+        updatedAt: 1,
+      });
+      const kwId = await ctx.db.insert("keywords", {
+        workspaceId,
+        value: "screen recording",
+        type: "social_query",
+        status: "active",
+      });
+      return { eventId: evId, runId: rId, keywordId: kwId };
+    });
+
+    const fallback = await t.action(
+      internal.workflows.memory.processMemoryWorkflowEventSyncFallbackInternal,
+      { runId, eventId }
+    );
+    expect(fallback.status).toBe("ignored");
+    const deferredEvent = await t.run((ctx) =>
+      ctx.db.get("memoryWorkflowEvents", eventId)
+    );
+    expect(deferredEvent?.status).toBe("pending");
+
+    // Apply twice on same runId: counter increments once and outcome stays completed.
+    const applyArgs = {
+      runId,
+      eventId,
+      workspaceId,
+      promptVersion: MEMORY_EVALUATOR_PROMPT_VERSION,
+      drafts: [],
+      queryPerformanceUpdates: [
+        {
+          queryId: String(keywordId),
+          canonicalValue: "screen recording",
+          canonicalHash: "hash-screen-recording",
+          qualifiedCountDelta: 1,
+          lastUsedAt: 10,
+        },
+      ],
+      retrievalStats: {
+        relevantMemories: 0,
+        semanticMatches: 0,
+        matchedQueries: 1,
+      },
+      finalizeRun: true,
+    };
+    const first = await t.mutation(
+      internal.evaluator.applyMemoryEvaluationPlanInternal,
+      applyArgs
+    );
+    const second = await t.mutation(
+      internal.evaluator.applyMemoryEvaluationPlanInternal,
+      applyArgs
+    );
+    expect(first.alreadyApplied).toBe(false);
+    expect(first.finalStatus).toBe("completed");
+    expect(second.alreadyApplied).toBe(true);
+    expect(second.finalStatus).toBe("completed");
+
+    const perfRows = await t.run((ctx) =>
+      ctx.db
+        .query("queryPerformance")
+        .withIndex("by_workspace_query_id", (q) =>
+          q.eq("workspaceId", workspaceId).eq("queryId", keywordId)
+        )
+        .collect()
+    );
+    expect(perfRows).toHaveLength(1);
+    expect(perfRows[0].qualifiedCount).toBe(1);
   });
 });

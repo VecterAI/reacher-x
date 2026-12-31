@@ -317,12 +317,16 @@ export const submitQualificationReplayBatch = internalAction({
 });
 
 export const getQualificationReplayBatchResults = internalQuery({
-  args: { replayId: v.string() },
+  args: {
+    replayId: v.string(),
+    cursor: v.optional(v.union(v.string(), v.null())),
+    limit: v.optional(v.number()),
+  },
   handler: async (
     ctx,
-    { replayId }
-  ): Promise<
-    Array<{
+    { replayId, cursor, limit }
+  ): Promise<{
+    items: Array<{
       itemId: Id<"aiBatchItems">;
       customId: string;
       status: Doc<"aiBatchItems">["status"];
@@ -332,26 +336,33 @@ export const getQualificationReplayBatchResults = internalQuery({
       usage?: unknown;
       contextMeta?: unknown;
       error?: string;
-    }>
-  > => {
+    }>;
+    isDone: boolean;
+    continueCursor: string;
+  }> => {
     const prefix = buildReplayBatchCustomIdPrefix(replayId);
-    const rows = await ctx.db
+    const numItems = Math.min(500, Math.max(1, limit ?? 200));
+    const page = await ctx.db
       .query("aiBatchItems")
       .withIndex("by_custom_id", (q) =>
         q.gte("customId", prefix).lt("customId", `${prefix}\uffff`)
       )
-      .take(200);
-    return rows.map((row) => ({
-      itemId: row._id,
-      customId: row.customId,
-      status: row.status,
-      model: row.model,
-      estimatedCostUsd: row.estimatedCostUsd,
-      actualCostUsd: row.actualCostUsd,
-      usage: row.usage,
-      contextMeta: row.contextMeta,
-      error: row.error,
-    }));
+      .paginate({ numItems, cursor: cursor ?? null });
+    return {
+      items: page.page.map((row) => ({
+        itemId: row._id,
+        customId: row.customId,
+        status: row.status,
+        model: row.model,
+        estimatedCostUsd: row.estimatedCostUsd,
+        actualCostUsd: row.actualCostUsd,
+        usage: row.usage,
+        contextMeta: row.contextMeta,
+        error: row.error,
+      })),
+      isDone: page.isDone,
+      continueCursor: page.continueCursor,
+    };
   },
 });
 

@@ -39,6 +39,7 @@ import { isRecord } from "./lib/typeGuards";
 import { getCurrentUTCTimestamp } from "../shared/lib/utils/time/timeUtils";
 
 const MAX_MEMORY_BATCH_SYNC_FALLBACK_ITEMS = 5;
+const PERSIST_BATCH_RETRY_DELAYS_MS = [0, 250, 1000] as const;
 const TERMINAL_ITEM_STATUSES = new Set([
   "completed",
   "failed",
@@ -52,15 +53,61 @@ function isMemoryWorkload(workloadKind: Doc<"aiBatchItems">["workloadKind"]) {
   );
 }
 
-class MemoryFinalizeAfterApplyError extends Error {
-  constructor(cause: unknown) {
-    super(
-      cause instanceof Error
-        ? `Memory plan applied but finalization failed: ${cause.message}`
-        : "Memory plan applied but finalization failed"
-    );
-    this.name = "MemoryFinalizeAfterApplyError";
+type BilledBatchOutcome = {
+  modelSelected?: string;
+  providerSelected?: string;
+  actualCostUsd?: number;
+  usage?: unknown;
+  resultText?: string;
+};
+
+function isRetryableSubmitStatus(status: number): boolean {
+  return status === 408 || status === 429 || status >= 500;
+}
+
+function isAuthOrCreditPauseStatus(status: number): boolean {
+  return status === 401 || status === 402 || status === 403;
+}
+
+async function sleepMs(ms: number): Promise<void> {
+  if (ms <= 0) return;
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function persistSubmittedBatchWithRetry(
+  ctx: ActionCtx,
+  args: {
+    externalBatchId: string;
+    model: string;
+    endpoint: "/v1/chat/completions";
+    status: Doc<"aiBatchJobs">["status"];
+    itemIds: Id<"aiBatchItems">[];
+    estimatedCostUsd: number;
   }
+): Promise<boolean> {
+  let lastError: unknown;
+  for (const delayMs of PERSIST_BATCH_RETRY_DELAYS_MS) {
+    await sleepMs(delayMs);
+    try {
+      await ctx.runMutation(
+        internal.aiBatch.markAiBatchJobSubmittedInternal,
+        args
+      );
+      return true;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  console.error(
+    "[AIBatch] OpenRouter accepted batch but job persistence failed after retries; reconcile manually using externalBatchId",
+    {
+      externalBatchId: args.externalBatchId,
+      model: args.model,
+      itemIds: args.itemIds.map(String),
+      error: lastError instanceof Error ? lastError.message : String(lastError),
+    }
+  );
+  return false;
 }
 
 function getMaxEstimateUsd(): number {
@@ -184,6 +231,7 @@ export const enqueueMemoryDistillationBatchInternal = internalAction({
             validEventCount: prepared.promptArgs.totalChecked,
           },
           estimatedCostUsd,
+          allowRetryFailed: true,
         }
       );
       return { queued: true, itemId: enqueued.itemId };
@@ -252,6 +300,7 @@ export const enqueueMemoryDistillationBatchInternal = internalAction({
           retrievalStats: prepared.retrievalStats,
         },
         estimatedCostUsd,
+        allowRetryFailed: true,
       }
     );
     return { queued: true, itemId: enqueued.itemId };
@@ -267,8 +316,8 @@ export const flushQueuedAiBatchItemsCron = internalAction({
     submittedItems: number;
     creditPaused: boolean;
   }> => {
-    const queuedItems: Doc<"aiBatchItems">[] = await ctx.runMutation(
-      internal.aiBatch.claimQueuedAiBatchItemsForSubmitInternal,
+    const queuedItems: Doc<"aiBatchItems">[] = await ctx.runQuery(
+      internal.aiBatch.listQueuedAiBatchItemsInternal,
       {}
     );
     if (queuedItems.length === 0) {
@@ -291,8 +340,7 @@ export const flushQueuedAiBatchItemsCron = internalAction({
     let submittedBatches = 0;
     let submittedItems = 0;
     let creditPaused = false;
-    let overBudgetFallbackCount = 0;
-    const remainingToRelease: Id<"aiBatchItems">[] = [];
+    let fallbackCount = 0;
 
     for (const groupItems of groups.values()) {
       const { chunks, skippedOverBudget } = chunkBatchItemsByBudget({
@@ -301,11 +349,16 @@ export const flushQueuedAiBatchItemsCron = internalAction({
       });
 
       for (const skipped of skippedOverBudget) {
+        const claimedSingle: Doc<"aiBatchItems">[] = await ctx.runMutation(
+          internal.aiBatch.claimAiBatchChunkForSubmitInternal,
+          { itemIds: [skipped._id] }
+        );
+        if (claimedSingle.length === 0) continue;
         const reason = `Estimated cost $${skipped.estimatedCostUsd} exceeds per-batch cap $${maxEstimatedCostUsd}`;
         if (isMemoryWorkload(skipped.workloadKind)) {
           const allowFallback =
-            overBudgetFallbackCount < MAX_MEMORY_BATCH_SYNC_FALLBACK_ITEMS;
-          if (allowFallback) overBudgetFallbackCount += 1;
+            fallbackCount < MAX_MEMORY_BATCH_SYNC_FALLBACK_ITEMS;
+          if (allowFallback) fallbackCount += 1;
           await triggerMemorySyncFallback(ctx, skipped, reason, allowFallback);
         } else {
           await ctx.runMutation(
@@ -319,15 +372,20 @@ export const flushQueuedAiBatchItemsCron = internalAction({
         }
       }
 
-      for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex += 1) {
-        const chunk = chunks[chunkIndex];
+      for (const chunk of chunks) {
         if (creditPaused) {
-          remainingToRelease.push(...chunk.map((item) => item._id));
+          break;
+        }
+        const claimedChunk: Doc<"aiBatchItems">[] = await ctx.runMutation(
+          internal.aiBatch.claimAiBatchChunkForSubmitInternal,
+          { itemIds: chunk.map((item) => item._id) }
+        );
+        if (claimedChunk.length === 0) {
           continue;
         }
-        const model = chunk[0].model;
-        const endpoint = chunk[0].endpoint;
-        const estimatedCostUsd = chunk.reduce(
+        const model = claimedChunk[0].model;
+        const endpoint = claimedChunk[0].endpoint;
+        const estimatedCostUsd = claimedChunk.reduce(
           (sum, item) => sum + item.estimatedCostUsd,
           0
         );
@@ -335,53 +393,81 @@ export const flushQueuedAiBatchItemsCron = internalAction({
           endpoint,
           model,
           callbackUrl,
-          requests: chunk.map((item) => ({
+          requests: claimedChunk.map((item) => ({
             custom_id: item.customId,
             body: isRecord(item.requestBody) ? item.requestBody : {},
           })),
         });
 
+        let created: Awaited<ReturnType<typeof submitOpenRouterBatch>>;
         try {
-          const created = await submitOpenRouterBatch(payload);
-          await ctx.runMutation(
-            internal.aiBatch.markAiBatchJobSubmittedInternal,
-            {
-              externalBatchId: created.id,
-              model,
-              endpoint,
-              status: created.status,
-              itemIds: chunk.map((item) => item._id),
-              estimatedCostUsd,
-            }
-          );
-          submittedBatches += 1;
-          submittedItems += chunk.length;
+          created = await submitOpenRouterBatch(payload);
         } catch (error) {
           if (error instanceof OpenRouterBatchApiError) {
-            await ctx.runMutation(
-              internal.aiBatch.releaseAiBatchItemsFromSubmitInternal,
-              {
-                itemIds: chunk.map((item) => item._id),
-              }
-            );
-            if (error.isInsufficientCredits) {
+            if (isAuthOrCreditPauseStatus(error.status)) {
+              await ctx.runMutation(
+                internal.aiBatch.releaseAiBatchItemsFromSubmitInternal,
+                {
+                  itemIds: claimedChunk.map((item) => item._id),
+                }
+              );
               console.warn(
-                "[AIBatch] OpenRouter returned 402; leaving remaining items queued",
+                "[AIBatch] Pausing batch submissions after auth/credit error",
                 {
                   model,
-                  chunkSize: chunk.length,
+                  status: error.status,
+                  chunkSize: claimedChunk.length,
                   estimatedCostUsd,
                 }
               );
               creditPaused = true;
+              break;
+            }
+            if (isRetryableSubmitStatus(error.status)) {
+              await ctx.runMutation(
+                internal.aiBatch.releaseAiBatchItemsFromSubmitInternal,
+                {
+                  itemIds: claimedChunk.map((item) => item._id),
+                }
+              );
+              console.error("[AIBatch] Transient batch submit failure", {
+                model,
+                chunkSize: claimedChunk.length,
+                status: error.status,
+                error: error.message,
+              });
               continue;
             }
-            console.error("[AIBatch] Failed to submit batch chunk", {
+            // Permanent payload rejection (400/413/422/other 4xx): never loop forever.
+            const permMessage = `Batch submit rejected with HTTP ${error.status}: ${error.message}`;
+            console.error("[AIBatch] Permanent batch submit failure", {
               model,
-              chunkSize: chunk.length,
+              chunkSize: claimedChunk.length,
               status: error.status,
-              error: error.message,
+              error: permMessage,
             });
+            for (const item of claimedChunk) {
+              if (isMemoryWorkload(item.workloadKind)) {
+                const allowFallback =
+                  fallbackCount < MAX_MEMORY_BATCH_SYNC_FALLBACK_ITEMS;
+                if (allowFallback) fallbackCount += 1;
+                await triggerMemorySyncFallback(
+                  ctx,
+                  item,
+                  permMessage,
+                  allowFallback
+                );
+              } else {
+                await ctx.runMutation(
+                  internal.aiBatch.recordAiBatchItemOutcomeInternal,
+                  {
+                    itemId: item._id,
+                    status: "failed",
+                    error: permMessage,
+                  }
+                );
+              }
+            }
             continue;
           }
           // Network/timeout/parse failure: OpenRouter may have accepted the batch.
@@ -392,10 +478,10 @@ export const flushQueuedAiBatchItemsCron = internalAction({
               : "Batch submit outcome unknown; check OpenRouter dashboard before retrying";
           console.error("[AIBatch] Ambiguous batch submit failure", {
             model,
-            chunkSize: chunk.length,
+            chunkSize: claimedChunk.length,
             error: message,
           });
-          for (const item of chunk) {
+          for (const item of claimedChunk) {
             if (isMemoryWorkload(item.workloadKind)) {
               await triggerMemorySyncFallback(ctx, item, message, false);
             } else {
@@ -409,17 +495,28 @@ export const flushQueuedAiBatchItemsCron = internalAction({
               );
             }
           }
+          continue;
+        }
+
+        // OpenRouter accepted this batch; keep persistence separate so a DB error
+        // never discards `created.id` or falsely marks items as failed.
+        const persisted = await persistSubmittedBatchWithRetry(ctx, {
+          externalBatchId: created.id,
+          model,
+          endpoint,
+          status: created.status,
+          itemIds: claimedChunk.map((item) => item._id),
+          estimatedCostUsd,
+        });
+        if (persisted) {
+          submittedBatches += 1;
+          submittedItems += claimedChunk.length;
         }
       }
-    }
 
-    if (remainingToRelease.length > 0) {
-      await ctx.runMutation(
-        internal.aiBatch.releaseAiBatchItemsFromSubmitInternal,
-        {
-          itemIds: remainingToRelease,
-        }
-      );
+      if (creditPaused) {
+        break;
+      }
     }
 
     return { submittedBatches, submittedItems, creditPaused };
@@ -430,7 +527,11 @@ async function triggerMemorySyncFallback(
   ctx: ActionCtx,
   item: Doc<"aiBatchItems">,
   reason: string,
-  allowSyncFallback: boolean
+  allowSyncFallback: boolean,
+  options?: {
+    claimToken?: string;
+    billedBatchOutcome?: BilledBatchOutcome;
+  }
 ): Promise<void> {
   const meta = isRecord(item.contextMeta) ? item.contextMeta : {};
   const runId =
@@ -447,17 +548,32 @@ async function triggerMemorySyncFallback(
           typeof value === "string"
       )
     : undefined;
+  const billed = options?.billedBatchOutcome;
+  const billedPatch = billed
+    ? {
+        modelSelected: billed.modelSelected,
+        providerSelected: billed.providerSelected,
+        actualCostUsd: billed.actualCostUsd,
+        usage: billed.usage,
+        resultText: billed.resultText,
+        recordTelemetry: true,
+      }
+    : {};
 
   if (!eventId || !runId) {
+    await ctx.runMutation(internal.aiBatch.recordAiBatchItemOutcomeInternal, {
+      itemId: item._id,
+      status: "failed",
+      claimToken: options?.claimToken,
+      error: reason,
+      ...billedPatch,
+    });
     return;
   }
 
   if (allowSyncFallback) {
-    await ctx.runMutation(internal.aiBatch.recordAiBatchItemOutcomeInternal, {
-      itemId: item._id,
-      status: "fallback_sync",
-      error: reason,
-    });
+    // Run fallback BEFORE marking the batch item terminal so a failed fallback
+    // invocation remains recoverable on the next ingestion retry.
     await ctx.runAction(
       internal.workflows.memory.processMemoryWorkflowEventSyncFallbackInternal,
       {
@@ -466,13 +582,22 @@ async function triggerMemorySyncFallback(
         batchEventIds,
       }
     );
+    await ctx.runMutation(internal.aiBatch.recordAiBatchItemOutcomeInternal, {
+      itemId: item._id,
+      status: "fallback_sync",
+      claimToken: options?.claimToken,
+      error: reason,
+      ...billedPatch,
+    });
     return;
   }
 
   await ctx.runMutation(internal.aiBatch.recordAiBatchItemOutcomeInternal, {
     itemId: item._id,
     status: "failed",
+    claimToken: options?.claimToken,
     error: reason,
+    ...billedPatch,
   });
   await ctx.runMutation(internal.evaluator.finalizeMemoryEvaluatorRunInternal, {
     runId,
@@ -560,80 +685,55 @@ async function applyCompletedMemoryBatchItem(
   const summary = isBatch
     ? `Qualification batch evaluator (batch API) distilled ${drafts.length} reusable lesson(s) from ${String(meta.validEventCount ?? batchEventIds.length)} prospect(s).`
     : `Memory evaluator (batch API) distilled ${drafts.length} reusable lesson(s).`;
-  const applied = await ctx.runMutation(
-    internal.evaluator.applyMemoryEvaluationPlanInternal,
-    {
-      runId,
-      eventId,
-      workspaceId: item.workspaceId,
-      promptVersion: MEMORY_EVALUATOR_PROMPT_VERSION,
-      model: modelSelected ?? item.model,
-      summary,
-      drafts: drafts.map((draft) => ({
-        source,
-        category: draft.category,
-        title: draft.title,
-        summary: draft.summary,
-        confidence: draft.confidence,
-        impactScore: draft.impactScore ?? 0.5,
-        prospectId:
-          !isBatch && typeof meta.prospectId === "string"
-            ? meta.prospectId
-            : undefined,
-        signals: draft.signals ?? [],
-        evidence: draft.evidence ?? [],
-        relatedQueries: draft.relatedQueries ?? relatedQueries,
-        narrative: draft.narrative ?? draft.summary,
-      })),
-      queryPerformanceUpdates,
-      retrievalStats,
-      telemetryRequest: {
-        batchItemId: String(item._id),
-        customId: item.customId,
-        batchSize: isBatch ? batchEventIds.length : 1,
-      },
-      telemetryResponse: {
-        draftCount: drafts.length,
-        titles: drafts.map((draft) => draft.title),
-      },
-      telemetryProviderMetadata: {
-        openrouter: {
-          batch: true,
-          provider: providerSelected,
-          usage,
-        },
-      },
-      telemetryUsage: usage,
-      isBatch,
-      batchEventIds: isBatch ? batchEventIds : undefined,
-    }
-  );
-
-  try {
-    await ctx.runMutation(
-      internal.evaluator.finalizeMemoryEvaluatorRunInternal,
-      {
-        runId,
-        eventId,
-        batchEventIds: isBatch ? batchEventIds : undefined,
-        status: applied.skipped ? "ignored" : "completed",
-        ignoredReason: applied.skipped
-          ? "Source prospect(s) were removed during batch evaluation."
+  // Apply and finalize atomically inside one mutation so a crash between
+  // steps cannot leave a committed plan unfinalized or double-apply deltas.
+  await ctx.runMutation(internal.evaluator.applyMemoryEvaluationPlanInternal, {
+    runId,
+    eventId,
+    workspaceId: item.workspaceId,
+    promptVersion: MEMORY_EVALUATOR_PROMPT_VERSION,
+    model: modelSelected ?? item.model,
+    summary,
+    drafts: drafts.map((draft) => ({
+      source,
+      category: draft.category,
+      title: draft.title,
+      summary: draft.summary,
+      confidence: draft.confidence,
+      impactScore: draft.impactScore ?? 0.5,
+      prospectId:
+        !isBatch && typeof meta.prospectId === "string"
+          ? meta.prospectId
           : undefined,
-        promptVersion: MEMORY_EVALUATOR_PROMPT_VERSION,
-        model: modelSelected ?? item.model,
-        summary,
-        promotedMemoryIds: applied.promotedMemoryIds,
-        suggestionIds: applied.suggestionIds,
-        promotedMemoryCount: applied.promotedMemoryCount,
-        suggestedMemoryCount: applied.suggestedMemoryCount,
-        queryPerformanceUpdateCount: applied.queryPerformanceUpdateCount,
-        retrievalStats,
-      }
-    );
-  } catch (error) {
-    throw new MemoryFinalizeAfterApplyError(error);
-  }
+      signals: draft.signals ?? [],
+      evidence: draft.evidence ?? [],
+      relatedQueries: draft.relatedQueries ?? relatedQueries,
+      narrative: draft.narrative ?? draft.summary,
+    })),
+    queryPerformanceUpdates,
+    retrievalStats,
+    telemetryRequest: {
+      batchItemId: String(item._id),
+      customId: item.customId,
+      batchSize: isBatch ? batchEventIds.length : 1,
+    },
+    telemetryResponse: {
+      draftCount: drafts.length,
+      titles: drafts.map((draft) => draft.title),
+    },
+    telemetryProviderMetadata: {
+      openrouter: {
+        batch: true,
+        provider: providerSelected,
+        usage,
+      },
+    },
+    telemetryUsage: usage,
+    isBatch,
+    batchEventIds: isBatch ? batchEventIds : undefined,
+    finalizeRun: true,
+    ignoredReason: "Source prospect(s) were removed during batch evaluation.",
+  });
 }
 
 async function syncAndIngestBatchJob(
@@ -667,6 +767,7 @@ async function syncAndIngestBatchJob(
   if (!claim.claimed) {
     return { status: claim.reason, ingestedItems: 0, failedItems: 0 };
   }
+  const claimToken = claim.claimToken;
 
   const items: Doc<"aiBatchItems">[] = await ctx.runQuery(
     internal.aiBatch.listAiBatchItemsByJobIdInternal,
@@ -675,6 +776,7 @@ async function syncAndIngestBatchJob(
 
   // OpenRouter can return successful, billable results even for expired or
   // cancelled batches, so read available rows before failing missing items.
+  // Only treat 404/410 as "no result artifact"; rethrow transient errors (429/5xx).
   let rows: OpenRouterBatchResultRow[] = [];
   if (Array.isArray(remote.results)) {
     rows = remote.results;
@@ -682,13 +784,16 @@ async function syncAndIngestBatchJob(
     try {
       rows = await getOpenRouterBatchResults(job.externalBatchId);
     } catch (error) {
-      if (remote.status === "completed") {
+      const noResultArtifact =
+        error instanceof OpenRouterBatchApiError &&
+        (error.status === 404 || error.status === 410);
+      if (remote.status === "completed" || !noResultArtifact) {
         throw error;
       }
-      console.warn("[AIBatch] No retrievable results for non-completed batch", {
+      console.warn("[AIBatch] No result artifact for non-completed batch", {
         externalBatchId: job.externalBatchId,
         status: remote.status,
-        error: error instanceof Error ? error.message : String(error),
+        error: error.message,
       });
     }
   }
@@ -732,7 +837,8 @@ async function syncAndIngestBatchJob(
           ctx,
           item,
           fallbackErrorMessage,
-          allowFallback
+          allowFallback,
+          { claimToken }
         );
       } else {
         await ctx.runMutation(
@@ -740,6 +846,7 @@ async function syncAndIngestBatchJob(
           {
             itemId: item._id,
             status: "failed",
+            claimToken,
             error: fallbackErrorMessage,
           }
         );
@@ -758,7 +865,8 @@ async function syncAndIngestBatchJob(
           ctx,
           item,
           extracted.error,
-          allowFallback
+          allowFallback,
+          { claimToken }
         );
       } else {
         await ctx.runMutation(
@@ -766,6 +874,7 @@ async function syncAndIngestBatchJob(
           {
             itemId: item._id,
             status: "failed",
+            claimToken,
             error: extracted.error,
             recordTelemetry: true,
           }
@@ -853,6 +962,7 @@ async function syncAndIngestBatchJob(
       await ctx.runMutation(internal.aiBatch.recordAiBatchItemOutcomeInternal, {
         itemId: item._id,
         status: "completed",
+        claimToken,
         modelSelected: extracted.model,
         providerSelected: extracted.provider,
         actualCostUsd: resolvedCost,
@@ -865,30 +975,28 @@ async function syncAndIngestBatchJob(
     } catch (error) {
       const msg =
         error instanceof Error ? error.message : "Failed to ingest batch item";
-      if (error instanceof MemoryFinalizeAfterApplyError) {
-        // The memory plan already committed; never re-run sync fallback.
-        await ctx.runMutation(
-          internal.aiBatch.recordAiBatchItemOutcomeInternal,
-          {
-            itemId: item._id,
-            status: "failed",
-            actualCostUsd: resolvedCost,
-            usage: usageWithCost,
-            resultText: extracted.text,
-            error: msg,
-          }
-        );
-      } else if (isMemory) {
+      if (isMemory) {
         const allowFallback =
           syncFallbackCount < MAX_MEMORY_BATCH_SYNC_FALLBACK_ITEMS;
         if (allowFallback) syncFallbackCount += 1;
-        await triggerMemorySyncFallback(ctx, item, msg, allowFallback);
+        // Record the billed batch usage separately from sync fallback spend.
+        await triggerMemorySyncFallback(ctx, item, msg, allowFallback, {
+          claimToken,
+          billedBatchOutcome: {
+            modelSelected: extracted.model,
+            providerSelected: extracted.provider,
+            actualCostUsd: resolvedCost,
+            usage: usageWithCost,
+            resultText: extracted.text,
+          },
+        });
       } else {
         await ctx.runMutation(
           internal.aiBatch.recordAiBatchItemOutcomeInternal,
           {
             itemId: item._id,
             status: "failed",
+            claimToken,
             actualCostUsd: resolvedCost,
             usage: usageWithCost,
             resultText: extracted.text,
@@ -905,6 +1013,7 @@ async function syncAndIngestBatchJob(
     jobId: job._id,
     status: remote.status,
     ingestionStatus: remote.status === "completed" ? "ingested" : "failed",
+    claimToken,
     actualCostUsd: remote.usage?.cost,
     error: remote.status === "completed" ? undefined : fallbackErrorMessage,
   });
@@ -924,15 +1033,37 @@ export const pollPendingAiBatchJobsCron = internalAction({
     ingestedItems: number;
     failedItems: number;
   }> => {
+    const staleSubmittingItems: Doc<"aiBatchItems">[] = await ctx.runQuery(
+      internal.aiBatch.listStaleSubmittingAiBatchItemsInternal,
+      {}
+    );
+    let failedItems = 0;
+    for (const stale of staleSubmittingItems) {
+      const message =
+        "Batch submission claim expired before OpenRouter batch ID was recorded; check OpenRouter dashboard before retrying";
+      if (isMemoryWorkload(stale.workloadKind)) {
+        await triggerMemorySyncFallback(ctx, stale, message, false);
+      } else {
+        await ctx.runMutation(
+          internal.aiBatch.recordAiBatchItemOutcomeInternal,
+          {
+            itemId: stale._id,
+            status: "failed",
+            error: message,
+          }
+        );
+      }
+      failedItems += 1;
+    }
+
     const jobs: Doc<"aiBatchJobs">[] = await ctx.runQuery(
       internal.aiBatch.listPendingAiBatchJobsInternal,
       {}
     );
     if (jobs.length === 0) {
-      return { polledJobs: 0, ingestedItems: 0, failedItems: 0 };
+      return { polledJobs: 0, ingestedItems: 0, failedItems };
     }
     let ingestedItems = 0;
-    let failedItems = 0;
     for (const job of jobs) {
       try {
         const result = await syncAndIngestBatchJob(ctx, job);

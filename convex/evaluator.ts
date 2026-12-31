@@ -394,6 +394,7 @@ export const claimMemoryWorkflowEventForEvaluationInternal = internalMutation({
         workflowId,
         status: "running",
         startedAt: existingRun.startedAt ?? now,
+        planAppliedAt: undefined,
         completedAt: undefined,
         ignoredReason: undefined,
         error: undefined,
@@ -526,6 +527,38 @@ export const finalizeMemoryEvaluatorRunInternal = internalMutation({
         status: eventStatus,
         processedAt: eventStatus === "failed" ? undefined : now,
         error: args.error,
+      });
+    }
+  },
+});
+
+export const deferMemoryBatchFallbackEventsInternal = internalMutation({
+  args: {
+    runId: v.id("memoryEvaluatorRuns"),
+    eventId: v.id("memoryWorkflowEvents"),
+    batchEventIds: v.optional(v.array(v.id("memoryWorkflowEvents"))),
+    reason: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const now = getCurrentUTCTimestamp();
+    await ctx.db.patch(args.runId, {
+      status: "failed",
+      error: args.reason,
+      completedAt: undefined,
+      updatedAt: now,
+    });
+    const eventIds = new Set<Id<"memoryWorkflowEvents">>([
+      args.eventId,
+      ...(args.batchEventIds ?? []),
+    ]);
+    for (const targetEventId of eventIds) {
+      const targetEvent = await ctx.db.get(targetEventId);
+      if (!targetEvent) continue;
+      await ctx.db.patch(targetEventId, {
+        status: "pending",
+        processedAt: undefined,
+        evaluatorWorkflowId: undefined,
+        error: undefined,
       });
     }
   },
@@ -1885,6 +1918,8 @@ export const applyMemoryEvaluationPlanInternal = internalMutation({
     telemetryUsage: v.optional(v.any()),
     isBatch: v.optional(v.boolean()),
     batchEventIds: v.optional(v.array(v.id("memoryWorkflowEvents"))),
+    finalizeRun: v.optional(v.boolean()),
+    ignoredReason: v.optional(v.string()),
     styleMetadata: v.optional(
       v.object({
         platform: v.union(v.literal("twitter"), v.literal("linkedin")),
@@ -1909,16 +1944,85 @@ export const applyMemoryEvaluationPlanInternal = internalMutation({
     if (event.workspaceId !== args.workspaceId) {
       throw new Error("Memory evaluation event workspace mismatch");
     }
-    // Idempotency guard: if this run already completed or was ignored (e.g.
-    // finalization threw after apply committed, or a duplicate batch delivery
-    // arrived), never reapply memories or query-performance deltas.
+    // Idempotency guard: if this run already applied or finalized, never
+    // reapply memories or query-performance deltas, and preserve its stored
+    // outcome instead of turning a completed run into ignored.
+    const finalizeEvents = async (
+      status: "processed" | "ignored"
+    ): Promise<void> => {
+      const eventIdsToFinalize = new Set<Id<"memoryWorkflowEvents">>([
+        args.eventId,
+        ...(args.batchEventIds ?? []),
+      ]);
+      for (const targetEventId of eventIdsToFinalize) {
+        const targetEvent = await ctx.db.get(targetEventId);
+        if (!targetEvent) continue;
+        await ctx.db.patch(targetEventId, {
+          status,
+          processedAt: now,
+          error: undefined,
+        });
+      }
+    };
+    const finalizeAsIgnored = async (reason: string) => {
+      if (args.finalizeRun) {
+        await ctx.db.patch(args.runId, {
+          status: "ignored",
+          promptVersion: args.promptVersion,
+          model: args.model,
+          summary: args.summary,
+          ignoredReason: args.ignoredReason ?? reason,
+          promotedMemoryIds: [],
+          suggestionIds: [],
+          promotedMemoryCount: 0,
+          suggestedMemoryCount: 0,
+          queryPerformanceUpdateCount: 0,
+          retrievalStats: args.retrievalStats,
+          completedAt: now,
+          updatedAt: now,
+        });
+        await finalizeEvents("ignored");
+      }
+      return {
+        skipped: true,
+        alreadyApplied: false,
+        finalStatus: "ignored" as const,
+        promotedMemoryIds: [] as string[],
+        suggestionIds: [] as string[],
+        promotedMemoryCount: 0,
+        suggestedMemoryCount: 0,
+        queryPerformanceUpdateCount: 0,
+      };
+    };
     const existingRun = await ctx.db.get(args.runId);
     if (
       existingRun &&
-      (existingRun.status === "completed" || existingRun.status === "ignored")
+      (existingRun.planAppliedAt !== undefined ||
+        existingRun.status === "completed" ||
+        existingRun.status === "ignored")
     ) {
+      const finalStatus =
+        existingRun.status === "ignored"
+          ? ("ignored" as const)
+          : ("completed" as const);
+      if (args.finalizeRun && existingRun.status === "running") {
+        await ctx.db.patch(args.runId, {
+          status: finalStatus,
+          promptVersion: existingRun.promptVersion ?? args.promptVersion,
+          model: existingRun.model ?? args.model,
+          summary: existingRun.summary ?? args.summary,
+          retrievalStats: existingRun.retrievalStats ?? args.retrievalStats,
+          completedAt: existingRun.completedAt ?? now,
+          updatedAt: now,
+        });
+        await finalizeEvents(
+          finalStatus === "ignored" ? "ignored" : "processed"
+        );
+      }
       return {
-        skipped: true,
+        skipped: false,
+        alreadyApplied: true,
+        finalStatus,
         promotedMemoryIds: existingRun.promotedMemoryIds ?? [],
         suggestionIds: existingRun.suggestionIds ?? [],
         promotedMemoryCount: existingRun.promotedMemoryCount,
@@ -1927,14 +2031,9 @@ export const applyMemoryEvaluationPlanInternal = internalMutation({
       };
     }
     if (!args.styleMetadata && !isCurrentTargetingLearning(event, workspace)) {
-      return {
-        skipped: true,
-        promotedMemoryIds: [],
-        suggestionIds: [],
-        promotedMemoryCount: 0,
-        suggestedMemoryCount: 0,
-        queryPerformanceUpdateCount: 0,
-      };
+      return await finalizeAsIgnored(
+        "Workspace targeting changed before evaluation applied."
+      );
     }
     // Single-event application skips if its source prospect was deleted during
     // model evaluation. Multi-prospect batch application skips only if every
@@ -1963,14 +2062,9 @@ export const applyMemoryEvaluationPlanInternal = internalMutation({
           (row): row is Doc<"prospects"> => row !== null
         );
         if (validProspects.length === 0) {
-          return {
-            skipped: true,
-            promotedMemoryIds: [],
-            suggestionIds: [],
-            promotedMemoryCount: 0,
-            suggestedMemoryCount: 0,
-            queryPerformanceUpdateCount: 0,
-          };
+          return await finalizeAsIgnored(
+            "Source prospect(s) were removed during evaluation."
+          );
         }
         if (
           validProspects.some((row) => row.workspaceId !== args.workspaceId)
@@ -2012,14 +2106,9 @@ export const applyMemoryEvaluationPlanInternal = internalMutation({
     } else if (event.prospectId) {
       const prospect = await ctx.db.get(event.prospectId);
       if (!prospect) {
-        return {
-          skipped: true,
-          promotedMemoryIds: [],
-          suggestionIds: [],
-          promotedMemoryCount: 0,
-          suggestedMemoryCount: 0,
-          queryPerformanceUpdateCount: 0,
-        };
+        return await finalizeAsIgnored(
+          "Source prospect was removed during evaluation."
+        );
       }
       if (prospect.workspaceId !== args.workspaceId) {
         throw new Error("Memory evaluation prospect workspace mismatch");
@@ -2242,10 +2331,41 @@ export const applyMemoryEvaluationPlanInternal = internalMutation({
       });
     }
 
+    // Record planAppliedAt atomically with memory and counter effects so a
+    // retry after a crash cannot double-apply the same run.
+    if (existingRun) {
+      await ctx.db.patch(args.runId, {
+        planAppliedAt: now,
+        promotedMemoryIds,
+        suggestionIds,
+        promotedMemoryCount: promotedMemoryIds.length,
+        suggestedMemoryCount: suggestionIds.length,
+        queryPerformanceUpdateCount: appliedQueryPerformanceCount,
+        ...(args.finalizeRun
+          ? {
+              status: "completed" as const,
+              promptVersion: args.promptVersion,
+              model: args.model,
+              summary: args.summary,
+              ignoredReason: undefined,
+              error: undefined,
+              retrievalStats: args.retrievalStats,
+              completedAt: now,
+            }
+          : {}),
+        updatedAt: now,
+      });
+    }
+    if (args.finalizeRun) {
+      await finalizeEvents("processed");
+    }
+
     return {
       promotedMemoryIds,
       suggestionIds,
       skipped: false,
+      alreadyApplied: false,
+      finalStatus: "completed" as const,
       promotedMemoryCount: promotedMemoryIds.length,
       suggestedMemoryCount: suggestionIds.length,
       queryPerformanceUpdateCount: appliedQueryPerformanceCount,

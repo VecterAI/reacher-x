@@ -3057,6 +3057,7 @@ export default defineSchema({
       })
     ),
     startedAt: v.optional(v.number()),
+    planAppliedAt: v.optional(v.number()),
     completedAt: v.optional(v.number()),
     updatedAt: v.number(),
   })
@@ -3706,6 +3707,7 @@ export default defineSchema({
     endpoint: v.literal("/v1/chat/completions"),
     status: aiBatchJobStatusValidator,
     ingestionStatus: aiBatchIngestionStatusValidator,
+    ingestionClaimToken: v.optional(v.string()),
     itemCount: v.number(),
     estimatedCostUsd: v.number(),
     actualCostUsd: v.optional(v.number()),
@@ -3744,6 +3746,7 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_status_model_created_at", ["status", "model", "createdAt"])
+    .index("by_status_updated_at", ["status", "updatedAt"])
     .index("by_batch_job_id", ["batchJobId"])
     .index("by_custom_id", ["customId"])
     .index("by_workspace_created_at", ["workspaceId", "createdAt"]),

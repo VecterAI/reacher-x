@@ -439,29 +439,32 @@ async function runMemoryEvaluationPlanAndApply(
       })
     );
 
-    await retryOccMutation(() =>
-      ctx.runMutation(internal.evaluator.finalizeMemoryEvaluatorRunInternal, {
-        runId,
-        eventId,
-        batchEventIds: claimedEventIds,
-        status: applied.skipped ? "ignored" : "completed",
-        ignoredReason: applied.skipped
-          ? "Source prospect was removed during evaluation."
-          : undefined,
-        promptVersion: plan.promptVersion,
-        model: plan.model,
-        summary: plan.summary,
-        promotedMemoryIds: applied.promotedMemoryIds,
-        suggestionIds: applied.suggestionIds,
-        promotedMemoryCount: applied.promotedMemoryCount,
-        suggestedMemoryCount: applied.suggestedMemoryCount,
-        queryPerformanceUpdateCount: applied.queryPerformanceUpdateCount,
-        retrievalStats: plan.retrievalStats,
-      })
-    );
+    if (!applied.alreadyApplied) {
+      await retryOccMutation(() =>
+        ctx.runMutation(internal.evaluator.finalizeMemoryEvaluatorRunInternal, {
+          runId,
+          eventId,
+          batchEventIds: claimedEventIds,
+          status: applied.finalStatus,
+          ignoredReason:
+            applied.finalStatus === "ignored"
+              ? "Source prospect was removed during evaluation."
+              : undefined,
+          promptVersion: plan.promptVersion,
+          model: plan.model,
+          summary: plan.summary,
+          promotedMemoryIds: applied.promotedMemoryIds,
+          suggestionIds: applied.suggestionIds,
+          promotedMemoryCount: applied.promotedMemoryCount,
+          suggestedMemoryCount: applied.suggestedMemoryCount,
+          queryPerformanceUpdateCount: applied.queryPerformanceUpdateCount,
+          retrievalStats: plan.retrievalStats,
+        })
+      );
+    }
 
     return {
-      status: applied.skipped ? ("ignored" as const) : ("completed" as const),
+      status: applied.finalStatus,
       runId,
     };
   } catch (error) {
@@ -498,6 +501,42 @@ export const processMemoryWorkflowEventSyncFallbackInternal = internalAction({
       args.batchEventIds && args.batchEventIds.length > 1
         ? args.batchEventIds
         : undefined;
+    const event = await ctx.runQuery(
+      internal.evaluator.getMemoryWorkflowEventByIdInternal,
+      { eventId: args.eventId }
+    );
+    if (!event) {
+      return { status: "ignored" as const, runId: args.runId };
+    }
+    const workspace = await ctx.runQuery(internal.workspaces.getById, {
+      workspaceId: event.workspaceId,
+    });
+    if (!workspace) {
+      await ctx.runMutation(
+        internal.evaluator.finalizeMemoryEvaluatorRunInternal,
+        {
+          runId: args.runId,
+          eventId: args.eventId,
+          batchEventIds: claimedEventIds,
+          status: "ignored",
+          ignoredReason: "Workspace no longer exists during batch fallback.",
+        }
+      );
+      return { status: "ignored" as const, runId: args.runId };
+    }
+    if (!isWorkspaceAutomationActive(workspace)) {
+      await ctx.runMutation(
+        internal.evaluator.deferMemoryBatchFallbackEventsInternal,
+        {
+          runId: args.runId,
+          eventId: args.eventId,
+          batchEventIds: claimedEventIds,
+          reason:
+            "Workspace automation is paused; deferred batch fallback events back to pending.",
+        }
+      );
+      return { status: "ignored" as const, runId: args.runId };
+    }
     return await runMemoryEvaluationPlanAndApply(ctx, {
       runId: args.runId,
       eventId: args.eventId,

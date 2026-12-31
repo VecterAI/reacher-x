@@ -2,7 +2,10 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalMutation, internalQuery } from "./lib/functionBuilders";
 import { getCurrentUTCTimestamp } from "../shared/lib/utils/time/timeUtils";
-import { buildReplayBatchCustomIdPrefix } from "./lib/aiBatchCore";
+import {
+  buildReplayBatchCustomIdPrefix,
+  isTerminalBatchStatus,
+} from "./lib/aiBatchCore";
 import {
   aiBatchIngestionStatusValidator,
   aiBatchItemStatusValidator,
@@ -14,6 +17,20 @@ const MAX_QUEUED_ITEMS_SCAN = 200;
 const MAX_PENDING_JOBS_SCAN = 25;
 const ERROR_MAX_LENGTH = 500;
 export const INGESTION_CLAIM_STALE_MS = 10 * 60 * 1000;
+export const SUBMISSION_CLAIM_STALE_MS = 15 * 60 * 1000;
+const TERMINAL_ITEM_STATUSES = new Set([
+  "completed",
+  "failed",
+  "fallback_sync",
+]);
+
+function generateClaimToken(now: number): string {
+  const random =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : Math.random().toString(36).slice(2, 12);
+  return `${now}-${random}`;
+}
 
 export const enqueueAiBatchItemInternal = internalMutation({
   args: {
@@ -27,20 +44,36 @@ export const enqueueAiBatchItemInternal = internalMutation({
     requestBody: v.any(),
     contextMeta: v.any(),
     estimatedCostUsd: v.number(),
+    allowRetryFailed: v.optional(v.boolean()),
   },
   returns: v.object({
     itemId: v.id("aiBatchItems"),
     created: v.boolean(),
   }),
   handler: async (ctx, args) => {
+    const now = getCurrentUTCTimestamp();
     const existing = await ctx.db
       .query("aiBatchItems")
       .withIndex("by_custom_id", (q) => q.eq("customId", args.customId))
       .first();
     if (existing) {
+      if (args.allowRetryFailed && existing.status === "failed") {
+        await ctx.db.patch("aiBatchItems", existing._id, {
+          status: "queued",
+          batchJobId: undefined,
+          requestBody: args.requestBody,
+          contextMeta: args.contextMeta,
+          estimatedCostUsd: args.estimatedCostUsd,
+          actualCostUsd: undefined,
+          usage: undefined,
+          resultText: undefined,
+          error: undefined,
+          updatedAt: now,
+        });
+        return { itemId: existing._id, created: true };
+      }
       return { itemId: existing._id, created: false };
     }
-    const now = getCurrentUTCTimestamp();
     const itemId = await ctx.db.insert("aiBatchItems", {
       workspaceId: args.workspaceId,
       userId: args.userId,
@@ -82,25 +115,20 @@ export const listQueuedAiBatchItemsInternal = internalQuery({
 });
 
 /**
- * Atomically claims queued batch items into `submitting` so overlapping cron
- * and replay-triggered flushes never submit the same item twice.
+ * Atomically claims a specific chunk of queued batch items into `submitting`
+ * so overlapping cron and replay-triggered flushes never submit the same item
+ * twice, and later chunks stay queued if an earlier chunk hits 402/401.
  */
-export const claimQueuedAiBatchItemsForSubmitInternal = internalMutation({
+export const claimAiBatchChunkForSubmitInternal = internalMutation({
   args: {
-    limit: v.optional(v.number()),
+    itemIds: v.array(v.id("aiBatchItems")),
   },
   handler: async (ctx, args) => {
-    const limit = Math.min(
-      MAX_QUEUED_ITEMS_SCAN,
-      Math.max(1, args.limit ?? MAX_QUEUED_ITEMS_SCAN)
-    );
-    const items = await ctx.db
-      .query("aiBatchItems")
-      .withIndex("by_status_model_created_at", (q) => q.eq("status", "queued"))
-      .take(limit);
     const now = getCurrentUTCTimestamp();
     const claimed = [];
-    for (const item of items) {
+    for (const itemId of args.itemIds) {
+      const item = await ctx.db.get("aiBatchItems", itemId);
+      if (!item || item.status !== "queued") continue;
       await ctx.db.patch("aiBatchItems", item._id, {
         status: "submitting",
         updatedAt: now,
@@ -108,6 +136,29 @@ export const claimQueuedAiBatchItemsForSubmitInternal = internalMutation({
       claimed.push({ ...item, status: "submitting" as const, updatedAt: now });
     }
     return claimed;
+  },
+});
+
+/**
+ * Lists items abandoned in `submitting` longer than SUBMISSION_CLAIM_STALE_MS
+ * so the poller can close them without risking a duplicate paid submission.
+ */
+export const listStaleSubmittingAiBatchItemsInternal = internalQuery({
+  args: {
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const limit = Math.min(
+      MAX_PENDING_JOBS_SCAN,
+      Math.max(1, args.limit ?? MAX_PENDING_JOBS_SCAN)
+    );
+    const staleBefore = getCurrentUTCTimestamp() - SUBMISSION_CLAIM_STALE_MS;
+    return await ctx.db
+      .query("aiBatchItems")
+      .withIndex("by_status_updated_at", (q) =>
+        q.eq("status", "submitting").lte("updatedAt", staleBefore)
+      )
+      .take(limit);
   },
 });
 
@@ -193,24 +244,24 @@ export const listPendingAiBatchJobsInternal = internalQuery({
       MAX_PENDING_JOBS_SCAN,
       Math.max(1, args.limit ?? MAX_PENDING_JOBS_SCAN)
     );
-    const pending = await ctx.db
-      .query("aiBatchJobs")
-      .withIndex("by_ingestion_status_updated_at", (q) =>
-        q.eq("ingestionStatus", "pending")
-      )
-      .take(limit);
-    const remaining = limit - pending.length;
-    if (remaining <= 0) {
-      return pending;
-    }
     const staleBefore = getCurrentUTCTimestamp() - INGESTION_CLAIM_STALE_MS;
-    const staleIngesting = await ctx.db
-      .query("aiBatchJobs")
-      .withIndex("by_ingestion_status_updated_at", (q) =>
-        q.eq("ingestionStatus", "ingesting").lte("updatedAt", staleBefore)
-      )
-      .take(remaining);
-    return [...pending, ...staleIngesting];
+    const [pending, staleIngesting] = await Promise.all([
+      ctx.db
+        .query("aiBatchJobs")
+        .withIndex("by_ingestion_status_updated_at", (q) =>
+          q.eq("ingestionStatus", "pending")
+        )
+        .take(limit),
+      ctx.db
+        .query("aiBatchJobs")
+        .withIndex("by_ingestion_status_updated_at", (q) =>
+          q.eq("ingestionStatus", "ingesting").lte("updatedAt", staleBefore)
+        )
+        .take(limit),
+    ]);
+    return [...pending, ...staleIngesting]
+      .sort((a, b) => a.updatedAt - b.updatedAt)
+      .slice(0, limit);
   },
 });
 
@@ -278,6 +329,7 @@ export const claimAiBatchJobForIngestionInternal = internalMutation({
       v.literal("duplicate_webhook"),
       v.literal("already_claimed")
     ),
+    claimToken: v.optional(v.string()),
   }),
   handler: async (ctx, args) => {
     const job = await ctx.db.get("aiBatchJobs", args.jobId);
@@ -291,24 +343,33 @@ export const claimAiBatchJobForIngestionInternal = internalMutation({
     ) {
       return { claimed: false, reason: "duplicate_webhook" as const };
     }
+    const now = getCurrentUTCTimestamp();
     if (!args.isTerminal) {
+      // Never let an older nonterminal poll overwrite a terminal or claimed row.
+      if (
+        job.ingestionStatus !== "pending" ||
+        isTerminalBatchStatus(job.status)
+      ) {
+        return { claimed: false, reason: "already_claimed" as const };
+      }
       await ctx.db.patch("aiBatchJobs", job._id, {
         status: args.remoteStatus,
-        lastPolledAt: getCurrentUTCTimestamp(),
-        updatedAt: getCurrentUTCTimestamp(),
+        lastPolledAt: now,
+        updatedAt: now,
       });
       return { claimed: false, reason: "in_progress" as const };
     }
-    const now = getCurrentUTCTimestamp();
     const isStaleIngesting =
       job.ingestionStatus === "ingesting" &&
       now - job.updatedAt >= INGESTION_CLAIM_STALE_MS;
     if (job.ingestionStatus !== "pending" && !isStaleIngesting) {
       return { claimed: false, reason: "already_claimed" as const };
     }
+    const claimToken = generateClaimToken(now);
     await ctx.db.patch("aiBatchJobs", job._id, {
       status: args.remoteStatus,
       ingestionStatus: "ingesting",
+      ingestionClaimToken: claimToken,
       ...(args.webhookEventId
         ? { lastWebhookEventId: args.webhookEventId }
         : {}),
@@ -318,7 +379,7 @@ export const claimAiBatchJobForIngestionInternal = internalMutation({
       lastPolledAt: now,
       updatedAt: now,
     });
-    return { claimed: true, reason: "claimed" as const };
+    return { claimed: true, reason: "claimed" as const, claimToken };
   },
 });
 
@@ -326,6 +387,7 @@ export const recordAiBatchItemOutcomeInternal = internalMutation({
   args: {
     itemId: v.id("aiBatchItems"),
     status: aiBatchItemStatusValidator,
+    claimToken: v.optional(v.string()),
     modelSelected: v.optional(v.string()),
     providerSelected: v.optional(v.string()),
     actualCostUsd: v.optional(v.number()),
@@ -339,6 +401,16 @@ export const recordAiBatchItemOutcomeInternal = internalMutation({
     const item = await ctx.db.get("aiBatchItems", args.itemId);
     if (!item) {
       return { updated: false };
+    }
+    // Skip duplicate writes after another worker already finalized the item.
+    if (TERMINAL_ITEM_STATUSES.has(item.status)) {
+      return { updated: false };
+    }
+    if (args.claimToken && item.batchJobId) {
+      const job = await ctx.db.get("aiBatchJobs", item.batchJobId);
+      if (!job || job.ingestionClaimToken !== args.claimToken) {
+        return { updated: false };
+      }
     }
     const now = getCurrentUTCTimestamp();
     const nextContextMeta =
@@ -394,14 +466,21 @@ export const finalizeAiBatchJobIngestionInternal = internalMutation({
     jobId: v.id("aiBatchJobs"),
     status: aiBatchJobStatusValidator,
     ingestionStatus: aiBatchIngestionStatusValidator,
+    claimToken: v.optional(v.string()),
     actualCostUsd: v.optional(v.number()),
     error: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
+    const job = await ctx.db.get("aiBatchJobs", args.jobId);
+    if (!job) return;
+    if (args.claimToken && job.ingestionClaimToken !== args.claimToken) {
+      return;
+    }
     const now = getCurrentUTCTimestamp();
     await ctx.db.patch("aiBatchJobs", args.jobId, {
       status: args.status,
       ingestionStatus: args.ingestionStatus,
+      ingestionClaimToken: undefined,
       ...(args.actualCostUsd !== undefined
         ? { actualCostUsd: args.actualCostUsd }
         : {}),
@@ -415,26 +494,32 @@ export const finalizeAiBatchJobIngestionInternal = internalMutation({
 export const listAiBatchItemsByReplayIdInternal = internalQuery({
   args: {
     replayId: v.string(),
+    cursor: v.optional(v.union(v.string(), v.null())),
     limit: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     const prefix = buildReplayBatchCustomIdPrefix(args.replayId);
-    const rows = await ctx.db
+    const numItems = Math.min(500, Math.max(1, args.limit ?? 200));
+    const page = await ctx.db
       .query("aiBatchItems")
       .withIndex("by_custom_id", (q) =>
         q.gte("customId", prefix).lt("customId", `${prefix}\uffff`)
       )
-      .take(Math.min(500, Math.max(1, args.limit ?? 200)));
-    return rows.map((row) => ({
-      itemId: row._id,
-      customId: row.customId,
-      status: row.status,
-      model: row.model,
-      estimatedCostUsd: row.estimatedCostUsd,
-      actualCostUsd: row.actualCostUsd,
-      usage: row.usage,
-      contextMeta: row.contextMeta,
-      error: row.error,
-    }));
+      .paginate({ numItems, cursor: args.cursor ?? null });
+    return {
+      items: page.page.map((row) => ({
+        itemId: row._id,
+        customId: row.customId,
+        status: row.status,
+        model: row.model,
+        estimatedCostUsd: row.estimatedCostUsd,
+        actualCostUsd: row.actualCostUsd,
+        usage: row.usage,
+        contextMeta: row.contextMeta,
+        error: row.error,
+      })),
+      isDone: page.isDone,
+      continueCursor: page.continueCursor,
+    };
   },
 });
