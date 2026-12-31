@@ -450,6 +450,9 @@ ${similarDisqualifiedCases?.join("\n") || "None"}
 
 Evaluate this prospect against the ICP.`;
 
+  const promptWithPolicy = workspaceMemoryPolicy?.trim()
+    ? `${workspaceMemoryPolicy.trim()}\n\n${prompt}`
+    : prompt;
   const cacheSessionId = `qualify:${telemetry?.workspaceId ? String(telemetry.workspaceId) : "replay"}:${createStableHash(stableContext).slice(0, 16)}`;
 
   try {
@@ -457,13 +460,11 @@ Evaluate this prospect against the ICP.`;
       await robustGenerateObject({
         operation: "qualifyProspect",
         schema: llmQualificationSchema,
-        system: [buildQualificationPrompt(useCaseKey), workspaceMemoryPolicy]
-          .filter(Boolean)
-          .join("\n\n"),
+        system: buildQualificationPrompt(useCaseKey),
         stableContext,
         prompt: repairInstruction
-          ? `${prompt}\n\nThe previous candidate violated workspace policy. Regenerate the complete object with this repair: ${repairInstruction}`
-          : prompt,
+          ? `${promptWithPolicy}\n\nThe previous candidate violated workspace policy. Regenerate the complete object with this repair: ${repairInstruction}`
+          : promptWithPolicy,
         promptCache: {
           enabled: true,
           sessionId: cacheSessionId,
@@ -479,7 +480,7 @@ Evaluate this prospect against the ICP.`;
       Awaited<ReturnType<typeof generateQualificationCandidate>>
     >({
       instructions: complianceInstructions ?? [],
-      taskContext: `${stableContext}\n\n${prompt}`,
+      taskContext: `${stableContext}\n\n${promptWithPolicy}`,
       maxAttempts: 2,
       serialize: (result) => JSON.stringify(result.object),
       generate: generateQualificationCandidate,

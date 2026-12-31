@@ -371,6 +371,9 @@ Memory categories:
     )
     .join("\n");
 
+  const shownQualified = args.qualifiedSamples.slice(0, 10);
+  const shownDisqualified = args.disqualifiedSamples.slice(0, 15);
+
   const prompt = `Workspace: ${args.workspaceName}
 Workspace description:
 ${args.workspaceDescription}
@@ -386,11 +389,11 @@ Batch summary:
 Top matched keywords (qualified/total):
 ${keywordLines || "- None"}
 
-Qualified samples (${args.qualifiedSamples.length}):
-${args.qualifiedSamples.slice(0, 10).map(formatSample).join("\n") || "- None"}
+Qualified samples (showing ${shownQualified.length} of ${args.qualifiedSamples.length}):
+${shownQualified.map(formatSample).join("\n") || "- None"}
 
-Disqualified samples (${args.disqualifiedSamples.length}):
-${args.disqualifiedSamples.slice(0, 15).map(formatSample).join("\n") || "- None"}
+Disqualified samples (showing ${shownDisqualified.length} of ${args.disqualifiedSamples.length}):
+${shownDisqualified.map(formatSample).join("\n") || "- None"}
 
 Prior memory context:
 ${args.priorMemoryContext?.map((line) => `- ${line}`).join("\n") || "- None"}

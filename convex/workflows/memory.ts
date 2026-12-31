@@ -70,6 +70,7 @@ async function getNextPendingMemoryEvaluationWork(
     workspace: Doc<"workspaces">;
     now: number;
     forceFlush?: boolean;
+    forceFlushBefore?: number;
   }
 ): Promise<MemoryEvaluationWorkSelection<Doc<"memoryWorkflowEvents">>> {
   const recentStyleEvents = await ctx.db
@@ -97,6 +98,7 @@ async function getNextPendingMemoryEvaluationWork(
     workspace: args.workspace,
     now: args.now,
     forceFlush: args.forceFlush,
+    forceFlushBefore: args.forceFlushBefore,
   });
 }
 
@@ -588,14 +590,14 @@ export const prepareMemoryEvaluationQueueEnqueueInternal = internalMutation({
       );
     }
 
-    const effectiveForceFlush = Boolean(
-      forceFlush || queue?.forceFlushRequestedAt !== undefined
-    );
+    const effectiveForceFlushBefore = forceFlush
+      ? now
+      : queue?.forceFlushRequestedAt;
     const selection = await getNextPendingMemoryEvaluationWork(ctx, {
       workspaceId,
       workspace,
       now,
-      forceFlush: effectiveForceFlush,
+      forceFlushBefore: effectiveForceFlushBefore,
     });
     const nextPendingEvent =
       selection.kind === "single"
@@ -609,7 +611,7 @@ export const prepareMemoryEvaluationQueueEnqueueInternal = internalMutation({
       queueWorkState === "active" &&
       (queue.status === "queued" || queue.status === "running")
     ) {
-      if (forceFlush && queue.forceFlushRequestedAt === undefined) {
+      if (forceFlush) {
         await ctx.db.patch(queue._id, {
           forceFlushRequestedAt: now,
           updatedAt: now,
@@ -682,15 +684,10 @@ export const prepareMemoryEvaluationQueueEnqueueInternal = internalMutation({
       const enqueueToken =
         recoveredEnqueueToken ??
         (queue.lastEnqueuedAt === undefined ? now : queue.lastEnqueuedAt);
-      if (
-        queue.lastEnqueuedAt !== enqueueToken ||
-        (forceFlush && queue.forceFlushRequestedAt === undefined)
-      ) {
+      if (queue.lastEnqueuedAt !== enqueueToken || forceFlush) {
         await ctx.db.patch(queue._id, {
           lastEnqueuedAt: enqueueToken,
-          ...(forceFlush && queue.forceFlushRequestedAt === undefined
-            ? { forceFlushRequestedAt: now }
-            : {}),
+          ...(forceFlush ? { forceFlushRequestedAt: now } : {}),
           updatedAt: now,
         });
       }
@@ -827,7 +824,7 @@ export const beginMemoryEvaluationQueueWorkInternal = internalMutation({
       workspaceId,
       workspace,
       now,
-      forceFlush: queue.forceFlushRequestedAt !== undefined,
+      forceFlushBefore: queue.forceFlushRequestedAt,
     });
 
     if (selection.kind === "none" || selection.kind === "buffered") {
@@ -914,7 +911,7 @@ export const completeMemoryEvaluationQueueWorkInternal = internalMutation({
           workspaceId,
           workspace,
           now,
-          forceFlush: queue.forceFlushRequestedAt !== undefined,
+          forceFlushBefore: queue.forceFlushRequestedAt,
         })
       : ({ kind: "none" } as const);
     const hasMorePending =
@@ -1022,7 +1019,7 @@ export const handleMemoryEvaluationQueueWorkCompletionInternal =
             workspaceId,
             workspace,
             now,
-            forceFlush: queue.forceFlushRequestedAt !== undefined,
+            forceFlushBefore: queue.forceFlushRequestedAt,
           })
         : ({ kind: "none" } as const);
       const hasMorePending =
@@ -1050,9 +1047,6 @@ export const handleMemoryEvaluationQueueWorkCompletionInternal =
           internal.workflows.memory.enqueueWorkspaceMemoryEvaluationInternal,
           {
             workspaceId,
-            ...(queue.forceFlushRequestedAt !== undefined
-              ? { forceFlush: true }
-              : {}),
           }
         );
       } else if (nextSelection.kind === "buffered") {

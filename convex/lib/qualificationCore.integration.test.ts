@@ -311,6 +311,7 @@ describe("direct strong qualification and profile evidence", () => {
     await qualifyProspectCore({
       ...params,
       routing: "onboarding",
+      workspaceMemoryPolicy: "Candidate A policy memory",
       profileData: { id_str: "candidate-a", bio: "Candidate Alpha" },
       evidencePosts: [
         {
@@ -326,6 +327,7 @@ describe("direct strong qualification and profile evidence", () => {
     await qualifyProspectCore({
       ...params,
       routing: "onboarding",
+      workspaceMemoryPolicy: "Candidate B policy memory",
       profileData: { id_str: "candidate-b", bio: "Candidate Beta" },
       evidencePosts: [
         {
@@ -345,11 +347,15 @@ describe("direct strong qualification and profile evidence", () => {
     expect(firstCall?.stableContext).toBe(secondCall?.stableContext);
     expect(firstCall?.promptCache).toEqual(secondCall?.promptCache);
     expect(firstCall?.promptCache?.enabled).toBe(true);
+    expect(firstCall?.system).not.toContain("Candidate A policy memory");
     expect(firstCall?.stableContext).toContain(spec.summary);
+    expect(firstCall?.stableContext).not.toContain("Candidate A policy memory");
     expect(firstCall?.stableContext).not.toContain("Candidate Alpha");
     expect(firstCall?.stableContext).not.toContain("Alpha unique tweet text");
+    expect(firstCall?.prompt).toContain("Candidate A policy memory");
     expect(firstCall?.prompt).toContain("Candidate Alpha");
     expect(firstCall?.prompt).toContain("Alpha unique tweet text");
+    expect(secondCall?.prompt).toContain("Candidate B policy memory");
     expect(secondCall?.prompt).toContain("Candidate Beta");
     expect(secondCall?.prompt).toContain("Beta unique tweet text");
   });

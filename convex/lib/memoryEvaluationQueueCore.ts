@@ -115,6 +115,8 @@ export function selectMemoryEvaluationWork<
   workspace: Parameters<typeof isCurrentTargetingLearning>[1];
   now: number;
   forceFlush?: boolean;
+  /** Only force-flush qualification batches whose oldest event arrived at or before this timestamp. */
+  forceFlushBefore?: number;
 }): MemoryEvaluationWorkSelection<TEvent> {
   if (args.priorityRepairEvent) {
     return { kind: "single", event: args.priorityRepairEvent };
@@ -192,7 +194,12 @@ export function selectMemoryEvaluationWork<
     };
   }
 
-  if (args.forceFlush) {
+  const effectiveForceFlushBefore =
+    args.forceFlushBefore ?? (args.forceFlush ? args.now : undefined);
+  if (
+    effectiveForceFlushBefore !== undefined &&
+    primaryEvent.occurredAt <= effectiveForceFlushBefore
+  ) {
     return {
       kind: "batch",
       events: chunk,

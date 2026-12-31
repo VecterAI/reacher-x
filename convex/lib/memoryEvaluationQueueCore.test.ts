@@ -149,6 +149,26 @@ describe("selectMemoryEvaluationWork", () => {
       expect(selection.reason).toBe("force_flush");
       expect(selection.events).toHaveLength(1);
     }
+
+    const afterCutoff = selectMemoryEvaluationWork({
+      pendingEvents: [
+        makeEvent({
+          id: "q-after",
+          occurredAt: now - 1_000,
+          targetingFingerprint: currentFp,
+        }),
+      ],
+      priorityRepairEvent: null,
+      workspace: baseWorkspace,
+      now,
+      forceFlushBefore: now - 5_000,
+    });
+    expect(afterCutoff).toEqual({
+      kind: "buffered",
+      flushAt: now - 1_000 + QUALIFICATION_MEMORY_BATCH_MAX_AGE_MS,
+      count: 1,
+      oldestOccurredAt: now - 1_000,
+    });
   });
 
   test("isolates targetingFingerprint groups and flushes stale pre-edit fingerprints immediately", () => {

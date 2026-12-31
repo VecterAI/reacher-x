@@ -730,4 +730,68 @@ describe("memory evaluation workspace queue", () => {
       enqueueToken: null,
     });
   });
+
+  test("forceFlush cutoff leaves later qualification events buffered and clears the flag", async () => {
+    vi.useFakeTimers();
+    const baseTime = Date.parse("2026-12-31T10:00:00.000Z");
+    vi.setSystemTime(baseTime);
+    const t = convexTest(schema, modules);
+    const workspace = await seedWorkspace(t, "batch-force-cutoff");
+
+    const coveredId = await insertEvent(t, {
+      workspaceId: workspace.workspaceId,
+      suffix: "covered-1",
+      occurredAt: baseTime,
+    });
+
+    const forced = await t.mutation(
+      internal.workflows.memory.prepareMemoryEvaluationQueueEnqueueInternal,
+      { workspaceId: workspace.workspaceId, forceFlush: true }
+    );
+    expect(forced.shouldEnqueue).toBe(true);
+    const begun = await t.mutation(
+      internal.workflows.memory.beginMemoryEvaluationQueueWorkInternal,
+      {
+        workspaceId: workspace.workspaceId,
+        enqueueToken: forced.enqueueToken ?? undefined,
+      }
+    );
+    expect(begun.eventId).toBe(coveredId);
+
+    // Mark the covered event processed and insert a newer event after the
+    // forceFlush cutoff timestamp.
+    await t.run(async (ctx) => {
+      await ctx.db.patch(coveredId, { status: "processed" });
+    });
+    vi.setSystemTime(baseTime + 1_000);
+    await insertEvent(t, {
+      workspaceId: workspace.workspaceId,
+      suffix: "arrived-during-drain",
+      occurredAt: baseTime + 1_000,
+    });
+
+    const completion = await t.mutation(
+      internal.workflows.memory.completeMemoryEvaluationQueueWorkInternal,
+      {
+        workspaceId: workspace.workspaceId,
+        workId: begun.workId ?? "missing",
+      }
+    );
+    expect(completion).toEqual({
+      cleared: true,
+      hasMorePending: false,
+    });
+
+    const queue = await t.run(async (ctx) =>
+      ctx.db
+        .query("memoryEvaluationWorkspaceQueues")
+        .withIndex("by_workspace", (q) =>
+          q.eq("workspaceId", workspace.workspaceId)
+        )
+        .unique()
+    );
+    expect(queue?.status).toBe("idle");
+    expect(queue?.forceFlushRequestedAt).toBeUndefined();
+    expect(queue?.nextFlushAt).toBeDefined();
+  });
 });

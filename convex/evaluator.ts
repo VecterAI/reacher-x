@@ -1117,9 +1117,9 @@ export const buildQualificationBatchMemoryEvaluationPlanInternal =
         const matchedKeywords = coerceStringArray(
           prospect.qualificationVerification?.discoveryQueries
         );
-        const qualified =
-          (isRecord(event.payload) && event.payload.qualified === true) ||
-          prospect.qualificationStatus === "qualified";
+        // Use the prospect's current status so prospects demoted by an audit
+        // during the batch buffer window are never credited as qualified.
+        const qualified = prospect.qualificationStatus === "qualified";
         const score =
           isRecord(event.payload) && typeof event.payload.score === "number"
             ? event.payload.score
@@ -1458,10 +1458,10 @@ export const applyMemoryEvaluationPlanInternal = internalMutation({
         queryPerformanceUpdateCount: 0,
       };
     }
-    // A preview can be removed while model evaluation is in flight. Validate
-    // and apply atomically so deleted sources never promote stale lessons.
-    // For multi-prospect batches, only skip when every source prospect in the
-    // batch has been removed while the evaluator ran.
+    // Single-event application skips if its source prospect was deleted during
+    // model evaluation. Multi-prospect batch application skips only if every
+    // source prospect in the batch was removed so one deletion does not waste
+    // an already-paid batch distillation.
     if (args.isBatch) {
       const sourceEvents =
         args.batchEventIds && args.batchEventIds.length > 0
