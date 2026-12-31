@@ -99,7 +99,13 @@ import {
   resolveQueryMetadata,
   type QueryMetadataRecord,
 } from "../lib/queryPrioritizationCore";
-import { resolveQualificationChecksPerCycle } from "../lib/qualificationCycleBudget";
+import {
+  buildKeywordStageMap,
+  DEFAULT_EARLY_STOP_CARRYOVER_LIMIT,
+  rankPendingCarryoverProspects,
+  resolveQualificationChecksPerCycle,
+  resolveQualificationEarlyStopConfig,
+} from "../lib/qualificationCycleBudget";
 import {
   getAllowedDiscoveryStages,
   getRequiredDiscoverySearchFilterFlags,
@@ -1165,6 +1171,10 @@ export const updateWorkflowStatus = internalMutation({
       }),
       ...(args.status === "running" && {
         prospectingWorkflowStartedAt: now,
+        qualificationChecksCycleStartedAt: now,
+        qualificationChecksCount: 0,
+        qualificationCycleFinishedCount: 0,
+        qualificationCycleQualifiedCount: 0,
         prospectingNextRunAt: undefined,
         prospectingNextRecoveryAt: undefined,
       }),
@@ -1187,8 +1197,14 @@ export const updateWorkflowStatus = internalMutation({
 
     if (args.status === "running") {
       const checkLimit = resolveQualificationChecksPerCycle();
-      if (checkLimit !== null) {
-        const scanLimit = Math.min(checkLimit * 4, 500);
+      const earlyStop = resolveQualificationEarlyStopConfig({ checkLimit });
+      const carryoverLimit =
+        checkLimit ??
+        (earlyStop !== null ? DEFAULT_EARLY_STOP_CARRYOVER_LIMIT : null);
+      if (carryoverLimit !== null) {
+        // Always scan a meaningful bounded window even when the cycle cap is
+        // small so older high-signal leads aren't hidden behind a tiny slice.
+        const scanLimit = Math.min(Math.max(carryoverLimit * 4, 200), 500);
         const pendingProspects = await ctx.db
           .query("prospects")
           .withIndex("by_workspace_qualification", (q) =>
@@ -1196,15 +1212,34 @@ export const updateWorkflowStatus = internalMutation({
               .eq("workspaceId", args.workspaceId)
               .eq("qualificationStatus", "pending")
           )
+          .order("desc")
           .take(scanLimit);
-        const eligibleProspects = pendingProspects
-          .filter(
-            (prospect) =>
-              !prospect.qualificationWorkflowId &&
-              prospect.status !== "archived"
-          )
-          .slice(0, checkLimit);
-        for (const prospect of eligibleProspects) {
+        const eligibleProspects = pendingProspects.filter(
+          (prospect) =>
+            !prospect.qualificationWorkflowId &&
+            prospect.status !== "archived" &&
+            prospect.origin !== "setup_preview" &&
+            (prospect.qualificationLastFailure?.nextRetryAt ?? 0) <= now
+        );
+        const keywordStageByQuery =
+          eligibleProspects.length > 1
+            ? buildKeywordStageMap(
+                await ctx.db
+                  .query("keywords")
+                  .withIndex("by_workspace_type", (q) =>
+                    q
+                      .eq("workspaceId", args.workspaceId)
+                      .eq("type", "social_query")
+                  )
+                  .order("desc")
+                  .take(200)
+              )
+            : undefined;
+        const rankedProspects = rankPendingCarryoverProspects(
+          eligibleProspects,
+          keywordStageByQuery
+        ).slice(0, carryoverLimit);
+        for (const prospect of rankedProspects) {
           await ctx.scheduler.runAfter(
             0,
             internal.workflows.qualification.startQualification,
