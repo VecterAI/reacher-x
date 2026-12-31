@@ -338,7 +338,7 @@ export async function searchTregLinkedInPostsPage(
  * Search a specific LinkedIn member's posts (optionally filtered by keyword).
  *
  * Uses harvestapi post search when a public handle is available, and falls back
- * to fetchinio profile posts + local keyword filtering when only a raw URN is known.
+ * to harvestapi (when a raw URN is known) / fetchinio profile posts + local keyword filtering.
  */
 export async function searchTregLinkedInUserPosts(
   ctx: ActionCtx,
@@ -401,7 +401,20 @@ export async function searchTregLinkedInUserPosts(
       body: {
         linkedin_url: toLinkedInProfileUrl(profileIdentifier),
       },
-      headers: { "X-Treg-Route-Prefer": "fetchinio,harvestapi" },
+      headers: { "X-Treg-Route-Prefer": "harvestapi,fetchinio" },
+      parse: parseAndFilterFeedPosts,
+      isEmpty: (posts) => posts.length === 0,
+    });
+  }
+
+  if (isRawProfileUrnId(profileIdentifier)) {
+    attempts.push({
+      toolId: "harvestapi.linkedin.user.posts",
+      method: "GET",
+      query: {
+        profileId: profileIdentifier.replace(/^urn:li:fsd_profile:/i, ""),
+        page: 1,
+      },
       parse: parseAndFilterFeedPosts,
       isEmpty: (posts) => posts.length === 0,
     });
@@ -416,18 +429,6 @@ export async function searchTregLinkedInUserPosts(
     },
     parse: parseAndFilterFeedPosts,
   });
-
-  if (isRawProfileUrnId(profileIdentifier)) {
-    attempts.push({
-      toolId: "harvestapi.linkedin.user.posts",
-      method: "GET",
-      query: {
-        profileId: profileIdentifier.replace(/^urn:li:fsd_profile:/i, ""),
-        page: 1,
-      },
-      parse: parseAndFilterFeedPosts,
-    });
-  }
 
   const result = await requestTregWithFallback(ctx, {
     consumer: `linkedin.searchUserPosts:${args.profileUrn}:${args.keyword ?? "all"}`,
@@ -593,7 +594,7 @@ export async function fetchTregLinkedInProfile(
   };
 }
 
-/** Fetch a LinkedIn member's recent posts via fetchinio with treg and harvestapi fallbacks. */
+/** Fetch a LinkedIn member's recent posts via treg routed and harvestapi with fetchinio fallback. */
 export async function fetchTregLinkedInProfilePosts(
   ctx: ActionCtx,
   args: {
@@ -634,7 +635,7 @@ export async function fetchTregLinkedInProfilePosts(
         limit: count,
         ...(args.cursor ? { cursor: args.cursor } : {}),
       },
-      headers: { "X-Treg-Route-Prefer": "fetchinio,harvestapi" },
+      headers: { "X-Treg-Route-Prefer": "harvestapi,fetchinio" },
       parse: (raw) =>
         normalizeTregProfilePostsPage(raw, {
           maxPosts: args.maxPosts,
@@ -646,11 +647,11 @@ export async function fetchTregLinkedInProfilePosts(
 
   attempts.push(
     {
-      toolId: "fetchinio.linkedin.user.posts",
+      toolId: "harvestapi.linkedin.user.posts",
       method: "GET",
       query: {
-        profileUrlOrUrn: args.profileUrn,
-        count,
+        profileId: args.profileUrn.replace(/^urn:li:fsd_profile:/i, ""),
+        page: 1,
         paginationToken: args.cursor,
       },
       parse: (raw) =>
@@ -661,11 +662,11 @@ export async function fetchTregLinkedInProfilePosts(
       isEmpty: failOverOnEmpty,
     },
     {
-      toolId: "harvestapi.linkedin.user.posts",
+      toolId: "fetchinio.linkedin.user.posts",
       method: "GET",
       query: {
-        profileId: args.profileUrn.replace(/^urn:li:fsd_profile:/i, ""),
-        page: 1,
+        profileUrlOrUrn: args.profileUrn,
+        count,
         paginationToken: args.cursor,
       },
       parse: (raw) =>
