@@ -60,6 +60,14 @@ describe("resolveQualificationEarlyStopConfig", () => {
 
     expect(
       resolveQualificationEarlyStopConfig({
+        checkLimit: 60,
+        rawMinChecks: "25",
+        rawMinMatchRatePercent: "0",
+      })
+    ).toBeNull();
+
+    expect(
+      resolveQualificationEarlyStopConfig({
         checkLimit: null,
         rawMinChecks: " 25 ",
         rawMinMatchRatePercent: "8",

@@ -82,6 +82,7 @@ export function resolveQualificationEarlyStopConfig(args?: {
   const rawMinMatchRate =
     args?.rawMinMatchRatePercent ??
     process.env.QUALIFICATION_EARLY_STOP_MIN_MATCH_RATE_PERCENT;
+  if (rawMinMatchRate?.trim() === "0") return null;
   const minMatchRatePercent =
     parsePositiveIntInRange(rawMinMatchRate, 1, 100) ??
     DEFAULT_QUALIFICATION_EARLY_STOP_MIN_MATCH_RATE_PERCENT;

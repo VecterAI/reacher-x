@@ -1208,8 +1208,9 @@ export const updateWorkflowStatus = internalMutation({
       if (carryoverLimit !== null) {
         // Always scan a meaningful bounded window even when the cycle cap is
         // small so older high-signal leads aren't hidden behind a tiny slice.
+        // Pair row and byte caps because prospect documents can be large.
         const scanLimit = Math.min(Math.max(carryoverLimit * 4, 200), 500);
-        const pendingProspects = await ctx.db
+        const pendingPage = await ctx.db
           .query("prospects")
           .withIndex("by_workspace_qualification", (q) =>
             q
@@ -1217,7 +1218,13 @@ export const updateWorkflowStatus = internalMutation({
               .eq("qualificationStatus", "pending")
           )
           .order("desc")
-          .take(scanLimit);
+          .paginate({
+            numItems: scanLimit,
+            cursor: null,
+            maximumRowsRead: scanLimit,
+            maximumBytesRead: 2_000_000,
+          });
+        const pendingProspects = pendingPage.page;
         const eligibleProspects = pendingProspects.filter((prospect) => {
           if (
             prospect.qualificationWorkflowId ||
