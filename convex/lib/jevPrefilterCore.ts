@@ -84,6 +84,55 @@ export function resolveJevProspectProfileData(args: {
 
 export const JEV_PREFILTER_HARD_FAIL_CONFIDENCE = 0.9;
 export const JEV_PREFILTER_BOT_CONFIDENCE = 0.9;
+// 95% confident a rich LinkedIn profile has neither a matched nor partial verdict.
+export const JEV_PREFILTER_PROFILE_ABSENT_MAX_POSITIVE_MASS = 0.05;
+
+function hasSubstantivePositionEntry(value: unknown): boolean {
+  if (typeof value === "string") return value.trim().length > 0;
+  if (!isRecord(value)) return false;
+  return Object.values(value).some(
+    (entry) => typeof entry === "string" && entry.trim().length > 0
+  );
+}
+
+/**
+ * True when profileData contains real work history or a meaningful summary
+ * (not just a bare headline or search snippet).
+ */
+export function hasRichLinkedInProfile(
+  profileData: Record<string, unknown>
+): boolean {
+  for (const key of ["position", "positions", "experience"] as const) {
+    const value = profileData[key];
+    if (Array.isArray(value) && value.some(hasSubstantivePositionEntry)) {
+      return true;
+    }
+  }
+  const summary =
+    typeof profileData.summary === "string"
+      ? profileData.summary.trim()
+      : typeof profileData.about === "string"
+        ? profileData.about.trim()
+        : "";
+  return summary.length >= 40;
+}
+
+/**
+ * True when a workspace has no required intent, activity, or timing criterion.
+ * Preferred intent criteria (such as PR #274's default open_to_new_role) do not
+ * block killing an obvious profile_fit mismatch on a rich profile.
+ */
+export function workspaceAllowsProfileFitAbsenceKill(
+  spec: WorkspaceTargetingSpec
+): boolean {
+  return !spec.criteria.some(
+    (criterion) =>
+      criterion.kind === "required" &&
+      (criterion.category === "intent" ||
+        criterion.category === "timing" ||
+        criterion.evidence === "activity")
+  );
+}
 
 const TENURE_OR_EXPERIENCE_PATTERN =
   /(?:\b(?:\d+\+?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty)(?:[\s-]+(?:one|two|three|four|five|six|seven|eight|nine))?(?:[\s-]+(?:or\s+more|plus))?[\s-]+years?\b|\btenure\b|\byears?\s+of\s+experience\b|\bseniority\s+duration\b|\bwork\s+history\s+length\b)/i;
@@ -143,8 +192,14 @@ export function evaluateJevHardFailSignals(args: {
   targetingSpec: WorkspaceTargetingSpec;
   answers: Record<string, JevAnswer>;
   hasPosts?: boolean;
+  hasRichProfile?: boolean;
 }): JevPrefilterDecision {
   const hasPosts = args.hasPosts ?? true;
+  const hasRichProfile = args.hasRichProfile ?? false;
+  const allowsProfileFitAbsenceKill =
+    hasRichProfile &&
+    !hasPosts &&
+    workspaceAllowsProfileFitAbsenceKill(args.targetingSpec);
   const reasons: JevPrefilterSignalReason[] = [];
 
   const botAnswer = args.answers.likely_bot;
@@ -161,25 +216,71 @@ export function evaluateJevHardFailSignals(args: {
     const answer = args.answers[`criterion_${criterion.id}`];
     if (!answer || answer.type !== "choice") continue;
     const probability = getChoiceProbability(answer);
+    let pushedRequiredMiss = false;
     if (
-      probability === undefined ||
-      probability < JEV_PREFILTER_HARD_FAIL_CONFIDENCE
+      probability !== undefined &&
+      probability >= JEV_PREFILTER_HARD_FAIL_CONFIDENCE
     ) {
-      continue;
+      if (criterion.kind === "exclusion" && answer.choice === "matched") {
+        reasons.push({
+          kind: "exclusion_match",
+          criterionId: criterion.id,
+          probability,
+        });
+      }
+      if (criterion.kind === "required" && answer.choice === "not_matched") {
+        reasons.push({
+          kind: "required_miss",
+          criterionId: criterion.id,
+          probability,
+        });
+        pushedRequiredMiss = true;
+      }
     }
-    if (criterion.kind === "exclusion" && answer.choice === "matched") {
-      reasons.push({
-        kind: "exclusion_match",
-        criterionId: criterion.id,
-        probability,
-      });
-    }
-    if (criterion.kind === "required" && answer.choice === "not_matched") {
-      reasons.push({
-        kind: "required_miss",
-        criterionId: criterion.id,
-        probability,
-      });
+
+    // On a rich full profile with no posts yet, kill a required profile_fit
+    // criterion when Jev is >=95% sure it is neither matched nor partial.
+    // Restrict evidence="either" kills to workspaces without required
+    // intent/activity/timing criteria so post-only signals stay protected.
+    if (
+      !pushedRequiredMiss &&
+      hasRichProfile &&
+      !hasPosts &&
+      criterion.kind === "required" &&
+      criterion.category === "profile_fit" &&
+      answer.probabilities &&
+      (criterion.evidence === "profile" || allowsProfileFitAbsenceKill)
+    ) {
+      const {
+        matched,
+        partial,
+        not_matched: notMatched,
+        unknown,
+      } = answer.probabilities;
+      const hasCompleteDistribution =
+        typeof matched === "number" &&
+        typeof partial === "number" &&
+        typeof notMatched === "number" &&
+        typeof unknown === "number" &&
+        Number.isFinite(matched) &&
+        Number.isFinite(partial) &&
+        Number.isFinite(notMatched) &&
+        Number.isFinite(unknown) &&
+        matched >= 0 &&
+        partial >= 0 &&
+        notMatched >= 0 &&
+        unknown >= 0 &&
+        Math.abs(matched + partial + notMatched + unknown - 1) <= 0.05;
+      if (hasCompleteDistribution) {
+        const positiveMass = matched + partial;
+        if (positiveMass <= JEV_PREFILTER_PROFILE_ABSENT_MAX_POSITIVE_MASS) {
+          reasons.push({
+            kind: "required_miss",
+            criterionId: criterion.id,
+            probability: Math.min(1, Math.max(0, 1 - positiveMass)),
+          });
+        }
+      }
     }
   }
 

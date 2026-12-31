@@ -152,6 +152,7 @@ export const runQualificationCore = internalAction({
       similarQualifiedCases: args.similarQualifiedCases,
       similarDisqualifiedCases: args.similarDisqualifiedCases,
       routing: args.routing,
+      allowFullProfilePrefilter: true,
     };
     if (!isMatchLimitConfigured())
       return await evaluateQualificationWithExternalArticles(ctx, evaluation);
@@ -170,6 +171,7 @@ export const runQualificationCore = internalAction({
       );
     if (await parked()) return BENCHMARK_MATCH_LIMIT_PARKED;
     const evidence = await gatherQualificationEvidence(ctx, evaluation);
+    if (evidence.prefilterKilledResult) return evidence.prefilterKilledResult;
     if (await parked()) return BENCHMARK_MATCH_LIMIT_PARKED;
     const result = await qualifyGatheredEvidence(ctx, evaluation, evidence);
     if (result.qualified && result.qualifiedAt !== undefined) {

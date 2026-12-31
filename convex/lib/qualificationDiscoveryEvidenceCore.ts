@@ -192,14 +192,24 @@ function formatQualificationRoleLine(
   return dateRange ? `${heading} (${dateRange})` : heading;
 }
 
-/** Bounded evidence acquisition for people-search seeds, before any fit verdict. */
-export async function collectQualificationDiscoveryEvidence(
+export type AcquiredQualificationLinkedInProfile =
+  | {
+      cached: true;
+      profileData: Record<string, unknown>;
+      evidencePosts: Record<string, unknown>[];
+    }
+  | {
+      cached: false;
+      workspace: Doc<"workspaces">;
+      profileData: Record<string, unknown>;
+      urn: string;
+    };
+
+/** Fetch and verify a LinkedIn people-search seed's full profile before posts. */
+export async function acquireQualificationLinkedInProfile(
   ctx: ActionCtx,
   prospect: Doc<"prospects">
-): Promise<{
-  profileData: Record<string, unknown>;
-  evidencePosts: Record<string, unknown>[];
-} | null> {
+): Promise<AcquiredQualificationLinkedInProfile | null> {
   if (
     prospect.platform !== "linkedin" ||
     prospect.discoverySource !== "search_people"
@@ -210,6 +220,7 @@ export async function collectQualificationDiscoveryEvidence(
     prospect.qualificationEvidenceFetchedAt
   ) {
     return {
+      cached: true,
       profileData: prospect.qualificationProfileData,
       evidencePosts: (prospect.evidencePosts ?? []).filter(isRecord),
     };
@@ -287,10 +298,26 @@ export async function collectQualificationDiscoveryEvidence(
     ...(experienceSummary ? { experienceSummary } : {}),
     url: `https://www.linkedin.com/in/${encodeURIComponent(username)}`,
   };
+  return { cached: false, workspace, profileData, urn };
+}
+
+/** Fetch recent posts for a verified profile and persist both profile and posts. */
+export async function completeQualificationLinkedInPostsEvidence(
+  ctx: ActionCtx,
+  args: {
+    prospect: Doc<"prospects">;
+    workspace: Doc<"workspaces">;
+    profileData: Record<string, unknown>;
+    urn: string;
+  }
+): Promise<{
+  profileData: Record<string, unknown>;
+  evidencePosts: Record<string, unknown>[];
+}> {
   const activity = await ctx.runAction(
     internal.integrations.linkedin.getProfilePosts.getProfilePostsInternal,
     {
-      urn,
+      urn: args.urn,
       maxPosts: 10,
     }
   );
@@ -303,14 +330,64 @@ export async function collectQualificationDiscoveryEvidence(
   await ctx.runMutation(
     internal.prospects.saveQualificationDiscoveryEvidenceInternal,
     {
-      prospectId: prospect._id,
-      workspaceId: prospect.workspaceId,
-      expectedTargetingFingerprint: getLearningTargetingFingerprint(workspace),
-      profileData,
+      prospectId: args.prospect._id,
+      workspaceId: args.prospect.workspaceId,
+      expectedTargetingFingerprint: getLearningTargetingFingerprint(
+        args.workspace
+      ),
+      profileData: args.profileData,
       evidencePosts,
     }
   );
-  return { profileData, evidencePosts };
+  return { profileData: args.profileData, evidencePosts };
+}
+
+/** Persist only the fetched profile without marking posts as fetched. */
+export async function persistQualificationLinkedInProfileOnly(
+  ctx: ActionCtx,
+  args: {
+    prospect: Doc<"prospects">;
+    workspace: Doc<"workspaces">;
+    profileData: Record<string, unknown>;
+  }
+): Promise<void> {
+  await ctx.runMutation(
+    internal.prospects.saveQualificationDiscoveryEvidenceInternal,
+    {
+      prospectId: args.prospect._id,
+      workspaceId: args.prospect.workspaceId,
+      expectedTargetingFingerprint: getLearningTargetingFingerprint(
+        args.workspace
+      ),
+      profileData: args.profileData,
+      evidencePosts: [],
+      markPostsFetched: false,
+    }
+  );
+}
+
+/** Bounded evidence acquisition for people-search seeds, before any fit verdict. */
+export async function collectQualificationDiscoveryEvidence(
+  ctx: ActionCtx,
+  prospect: Doc<"prospects">
+): Promise<{
+  profileData: Record<string, unknown>;
+  evidencePosts: Record<string, unknown>[];
+} | null> {
+  const acquired = await acquireQualificationLinkedInProfile(ctx, prospect);
+  if (!acquired) return null;
+  if (acquired.cached) {
+    return {
+      profileData: acquired.profileData,
+      evidencePosts: acquired.evidencePosts,
+    };
+  }
+  return await completeQualificationLinkedInPostsEvidence(ctx, {
+    prospect,
+    workspace: acquired.workspace,
+    profileData: acquired.profileData,
+    urn: acquired.urn,
+  });
 }
 
 function formatLanguageProficiency(raw: string): string {
