@@ -390,9 +390,14 @@ export function getQualificationProfileText(
     }
   }
   const profileLanguage = getStringProperty(profile, "profileLanguage")?.trim();
+  const isOpenToWork =
+    profile.isOpenToWork === true || profile.openToWork === true;
+  const isHiring = profile.isHiring === true || profile.hiring === true;
   return [
     getStringProperty(profile, "headline"),
     getStringProperty(profile, "summary"),
+    isOpenToWork ? "LinkedIn profile badge: Open to work" : undefined,
+    isHiring ? "LinkedIn profile badge: Hiring" : undefined,
     formatQualificationLanguages(profile.languages),
     profileLanguage
       ? `LinkedIn profile language: ${formatProfileLanguageCode(profileLanguage)}`

@@ -920,4 +920,41 @@ describe("routed treg primary (#229) and language/exclusion search", () => {
     expect(url).toContain("/call/harvestapi.linkedin.post.search");
     expect(url).toContain("page=2");
   });
+
+  test("maps openToWork and hiring booleans from vendor profile payloads without inventing false", () => {
+    const active = normalizeTregUserProfile({
+      _treg: { served_by: "harvestapi.linkedin.user.profile.main" },
+      output: { full_name: "Alex Doe" },
+      raw: {
+        element: {
+          publicIdentifier: "alex-doe",
+          firstName: "Alex",
+          lastName: "Doe",
+          openToWork: true,
+          hiring: true,
+        },
+      },
+    }).profile;
+    expect(active.isOpenToWork).toBe(true);
+    expect(active.isHiring).toBe(true);
+
+    const inactive = normalizeTregUserProfile({
+      _treg: { served_by: "harvestapi.linkedin.user.profile.main" },
+      raw: {
+        element: {
+          publicIdentifier: "alex-doe",
+          openToWork: false,
+          hiring: false,
+        },
+      },
+    }).profile;
+    expect(inactive.isOpenToWork).toBe(false);
+    expect(inactive.isHiring).toBe(false);
+
+    const omitted = normalizeTregUserProfile({
+      publicIdentifier: "alex-doe",
+    }).profile;
+    expect(omitted.isOpenToWork).toBeUndefined();
+    expect(omitted.isHiring).toBeUndefined();
+  });
 });

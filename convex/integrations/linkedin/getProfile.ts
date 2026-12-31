@@ -56,6 +56,8 @@ export interface LinkedInProfile {
   lastName: string;
   isCreator: boolean;
   isPremium: boolean;
+  isOpenToWork?: boolean;
+  isHiring?: boolean;
   profilePicture: string;
   summary: string;
   headline: string;

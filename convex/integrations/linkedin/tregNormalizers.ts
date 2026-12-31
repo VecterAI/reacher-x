@@ -895,6 +895,10 @@ export function normalizeTregUserProfile(raw: unknown): {
   const phoneNumber =
     asString(root.phone) ?? asString(root.phoneNumber) ?? null;
 
+  const isOpenToWork =
+    asBoolean(root.openToWork) ?? asBoolean(root.isOpenToWork);
+  const isHiring = asBoolean(root.hiring) ?? asBoolean(root.isHiring);
+
   const profile: LinkedInProfile = {
     id: asNumber(root.memberId) ?? asNumber(root.id) ?? 0,
     urn,
@@ -903,6 +907,8 @@ export function normalizeTregUserProfile(raw: unknown): {
     lastName,
     isCreator: asBoolean(root.creator) ?? asBoolean(root.isCreator) ?? false,
     isPremium: asBoolean(root.premium) ?? asBoolean(root.isPremium) ?? false,
+    ...(isOpenToWork !== undefined ? { isOpenToWork } : {}),
+    ...(isHiring !== undefined ? { isHiring } : {}),
     profilePicture:
       getImageUrl(
         root.profilePictureUrl,

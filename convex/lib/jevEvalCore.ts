@@ -73,6 +73,8 @@ const PROFILE_PROJECTION_KEYS = [
   "company",
   "languages",
   "profileLanguage",
+  "isOpenToWork",
+  "isHiring",
   "position",
   "positions",
   "experience",
@@ -451,9 +453,14 @@ export function buildJevProfileText(
   const location =
     getStringProperty(geo, "full")?.trim() ||
     getStringProperty(profileData, "location")?.trim();
+  const isOpenToWork =
+    profileData.isOpenToWork === true || profileData.openToWork === true;
+  const isHiring = profileData.isHiring === true || profileData.hiring === true;
   return [
     getStringProperty(profileData, "headline"),
     getStringProperty(profileData, "summary"),
+    isOpenToWork ? "LinkedIn profile badge: Open to work" : undefined,
+    isHiring ? "LinkedIn profile badge: Hiring" : undefined,
     location ? `Location: ${location}` : undefined,
     formatProfileLanguages(profileData.languages),
     profileLanguage
