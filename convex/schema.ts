@@ -184,6 +184,10 @@ import {
   tenantJobStatusValidator,
   tenantSchedulerModeValidator,
   tenantSchedulerSlotStatusValidator,
+  aiBatchWorkloadKindValidator,
+  aiBatchItemStatusValidator,
+  aiBatchJobStatusValidator,
+  aiBatchIngestionStatusValidator,
 } from "./validators";
 
 // ============================================================================
@@ -3053,6 +3057,7 @@ export default defineSchema({
       })
     ),
     startedAt: v.optional(v.number()),
+    planAppliedAt: v.optional(v.number()),
     completedAt: v.optional(v.number()),
     updatedAt: v.number(),
   })
@@ -3691,4 +3696,58 @@ export default defineSchema({
   })
     .index("by_run_id", ["runId"])
     .index("by_completed_at", ["completedAt"]),
+
+  /**
+   * OpenRouter Batch API job tracking. Results are purged by OpenRouter after
+   * 30 days, so all outcomes and usage metrics are ingested into Convex here.
+   */
+  aiBatchJobs: defineTable({
+    externalBatchId: v.string(),
+    model: v.string(),
+    endpoint: v.literal("/v1/chat/completions"),
+    status: aiBatchJobStatusValidator,
+    ingestionStatus: aiBatchIngestionStatusValidator,
+    ingestionClaimToken: v.optional(v.string()),
+    itemCount: v.number(),
+    estimatedCostUsd: v.number(),
+    actualCostUsd: v.optional(v.number()),
+    lastWebhookEventId: v.optional(v.string()),
+    error: v.optional(v.string()),
+    submittedAt: v.number(),
+    completedAt: v.optional(v.number()),
+    lastPolledAt: v.optional(v.number()),
+    updatedAt: v.number(),
+  })
+    .index("by_external_batch_id", ["externalBatchId"])
+    .index("by_ingestion_status_updated_at", ["ingestionStatus", "updatedAt"]),
+
+  /**
+   * Individual queued/submitted/completed items grouped into OpenRouter Batch
+   * API jobs by (model, endpoint).
+   */
+  aiBatchItems: defineTable({
+    workspaceId: v.optional(v.id("workspaces")),
+    userId: v.optional(v.string()),
+    workloadKind: aiBatchWorkloadKindValidator,
+    agentName: v.string(),
+    model: v.string(),
+    endpoint: v.literal("/v1/chat/completions"),
+    customId: v.string(),
+    status: aiBatchItemStatusValidator,
+    batchJobId: v.optional(v.id("aiBatchJobs")),
+    requestBody: v.any(),
+    contextMeta: v.any(),
+    estimatedCostUsd: v.number(),
+    actualCostUsd: v.optional(v.number()),
+    usage: v.optional(v.any()),
+    resultText: v.optional(v.string()),
+    error: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_status_model_created_at", ["status", "model", "createdAt"])
+    .index("by_status_updated_at", ["status", "updatedAt"])
+    .index("by_batch_job_id", ["batchJobId"])
+    .index("by_custom_id", ["customId"])
+    .index("by_workspace_created_at", ["workspaceId", "createdAt"]),
 });

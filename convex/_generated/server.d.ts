@@ -47,16 +47,19 @@ type Env = {
   readonly BENCHMARK_MATCH_LIMIT_PER_CYCLE: string | undefined;
   readonly BENCHMARK_MATCH_LIMIT_PER_QUERY: string | undefined;
   readonly BENCHMARK_POOL_LIMITS: string | undefined;
+  readonly DISCOVERY_FAST_QUERY_GEN_ENABLED: string | undefined;
   readonly ENRICHMENT_MAX_PARALLELISM: string | undefined;
   readonly ENRICHMENT_RETRY_INITIAL_BACKOFF_MS: string | undefined;
   readonly ENRICHMENT_RETRY_MAX_ATTEMPTS: string | undefined;
   readonly INLINE_AUTOCOMPLETE_ENABLED: string | undefined;
-  readonly JEV_PREFILTER_MODE: "off" | "shadow" | undefined;
+  readonly JEV_PREFILTER_MODE: "off" | "shadow" | "enforce" | undefined;
   readonly LINKDAPI_BUDGET_RESERVATION_MAX_ATTEMPTS: string | undefined;
   readonly LINKDAPI_OCC_RETRY_BASE_MS: string | undefined;
   readonly LINKDAPI_OCC_RETRY_JITTER_MS: string | undefined;
   readonly LINKDAPI_REQUESTS_PER_MINUTE: string | undefined;
   readonly LINKDAPI_TARGET_REQUESTS_PER_MINUTE: string | undefined;
+  readonly LINKEDIN_EVIDENCE_FRESHNESS_HOURS: string | undefined;
+  readonly LINKEDIN_FINANCE_KEYWORD_SEARCH_MAX_CALLS: string | undefined;
   readonly OPENROUTER_ROUTING_PRESET: "current" | "cost_optimized" | undefined;
   readonly OUTREACH_PLAN_MAX_PARALLELISM: string | undefined;
   readonly OUTREACH_PLAN_RETRY_INITIAL_BACKOFF_MS: string | undefined;
@@ -99,6 +102,7 @@ type Env = {
   readonly PROVIDER_SEARCH_MAX_RUNTIME_MS: string | undefined;
   readonly PROVIDER_TRANSIENT_FAILURES_BEFORE_OPEN: string | undefined;
   readonly PROVIDER_TRANSIENT_RETRY_SECONDS: string | undefined;
+  readonly QUALIFICATION_CHECKS_PER_CYCLE: string | undefined;
   readonly QUALIFICATION_MAX_PARALLELISM: string | undefined;
   readonly QUALIFICATION_RETRY_INITIAL_BACKOFF_MS: string | undefined;
   readonly QUALIFICATION_RETRY_MAX_ATTEMPTS: string | undefined;

@@ -5,6 +5,7 @@
 
 import { z } from "zod";
 import {
+  extractJsonPayload,
   getRoutingTelemetry,
   robustGenerateObject,
   StructuredGenerationError,
@@ -54,7 +55,7 @@ const qualificationLogger = logger.withScope("QualificationCore");
 
 const MS_PER_DAY = 1000 * 60 * 60 * 24;
 
-const llmQualificationSchema = z.object({
+export const llmQualificationSchema = z.object({
   goalAssessment: z.object({
     objective: z
       .string()
@@ -274,9 +275,42 @@ export interface QualificationCoreParams {
   now?: number;
 }
 
-export async function qualifyProspectCore(
+export type LlmQualificationObject = z.infer<typeof llmQualificationSchema>;
+
+export function getQualificationJsonSchema(): string {
+  return JSON.stringify(z.toJSONSchema(llmQualificationSchema), null, 2);
+}
+
+/**
+ * Parses and validates raw JSON text returned by an offline batch qualification
+ * call using the exact schema as synchronous qualification.
+ */
+export function parseQualificationModelOutput(
+  rawText: string
+): LlmQualificationObject {
+  const parsed: unknown = JSON.parse(extractJsonPayload(rawText));
+  return llmQualificationSchema.parse(parsed);
+}
+
+/**
+ * Builds the exact prompt inputs used by `qualifyProspectCore` so offline batch
+ * replay calls send identical instructions, schema, and evidence.
+ */
+export function buildQualificationPromptInputs(
   params: QualificationCoreParams
-): Promise<QualificationResult> {
+):
+  | {
+      emptyResult: QualificationResult;
+    }
+  | {
+      candidates: ReturnType<typeof prepareQualificationCandidates>;
+      system: string;
+      stableContext: string;
+      prompt: string;
+      promptWithPolicy: string;
+      jsonSchema: string;
+      now: number;
+    } {
   const {
     platform,
     evidencePosts,
@@ -291,11 +325,8 @@ export async function qualifyProspectCore(
     useCaseKey,
     relevantMemories,
     workspaceMemoryPolicy,
-    complianceInstructions,
     similarQualifiedCases,
     similarDisqualifiedCases,
-    routing = "onboarding",
-    telemetry,
     now = getCurrentUTCTimestamp(),
   } = params;
   const candidates = prepareQualificationCandidates({
@@ -339,27 +370,29 @@ export async function qualifyProspectCore(
 
   if (candidates.length === 0) {
     return {
-      qualified: false,
-      score: 0,
-      scoreBreakdown: createEmptyQualificationScoreBreakdown(),
-      criterionResults: reconcileQualificationCriterionResults({
-        spec: targetingSpec,
-        results: [],
-      }),
-      status: "disqualified",
-      matchedKeywords: [],
-      evidenceCount: 0,
-      qualificationSources: [],
-      qualificationVerification: buildQualificationVerification({
-        status: "validated",
-        candidates,
-        sources: [],
-        discoveryQueries,
-        validatedAt: now,
-      }),
-      authenticity: { isLikelyBot: false, flags: [] },
-      reasoning:
-        "No persisted, prospect-authored source with text, a stable ID, and a URL was available.",
+      emptyResult: {
+        qualified: false,
+        score: 0,
+        scoreBreakdown: createEmptyQualificationScoreBreakdown(),
+        criterionResults: reconcileQualificationCriterionResults({
+          spec: targetingSpec,
+          results: [],
+        }),
+        status: "disqualified",
+        matchedKeywords: [],
+        evidenceCount: 0,
+        qualificationSources: [],
+        qualificationVerification: buildQualificationVerification({
+          status: "validated",
+          candidates,
+          sources: [],
+          discoveryQueries,
+          validatedAt: now,
+        }),
+        authenticity: { isLikelyBot: false, flags: [] },
+        reasoning:
+          "No persisted, prospect-authored source with text, a stable ID, and a URL was available.",
+      },
     };
   }
 
@@ -453,6 +486,161 @@ Evaluate this prospect against the ICP.`;
   const promptWithPolicy = workspaceMemoryPolicy?.trim()
     ? `${workspaceMemoryPolicy.trim()}\n\n${prompt}`
     : prompt;
+
+  return {
+    candidates,
+    system: buildQualificationPrompt(useCaseKey),
+    stableContext,
+    prompt,
+    promptWithPolicy,
+    jsonSchema: getQualificationJsonSchema(),
+    now,
+  };
+}
+
+/**
+ * Reconciles model criterion verdicts and evidence quotes into a final
+ * qualification result using the exact deterministic scoring rules as sync.
+ */
+export function finalizeQualificationFromModelObject(args: {
+  params: Pick<
+    QualificationCoreParams,
+    "targetingSpec" | "profileData" | "discoveryQueries"
+  >;
+  candidates: ReturnType<typeof prepareQualificationCandidates>;
+  object: LlmQualificationObject;
+  now: number;
+}): QualificationResult {
+  const { targetingSpec, profileData, discoveryQueries } = args.params;
+  const { candidates, object, now } = args;
+  const qualificationSources = buildVerifiedQualificationSources({
+    candidates,
+    decisions: object.evidenceDecisions,
+    verifiedAt: now,
+  });
+  const verifiedSourceIds = new Set(
+    qualificationSources.map((source) => source.sourceId)
+  );
+  const candidateSourceIdById = new Map(
+    candidates.map((candidate) => [candidate.candidateId, candidate.sourceId])
+  );
+  const criterionResults = reconcileQualificationCriterionResults({
+    spec: targetingSpec,
+    results: object.criterionResults.map((result) => {
+      const criterion = targetingSpec.criteria.find(
+        (c) => c.id === result.criterionId
+      );
+      const verifiedIds = Array.from(
+        new Set(
+          result.candidateIds
+            .filter(
+              (candidateId) =>
+                criterion?.evidence !== "activity" ||
+                candidates.find((c) => c.candidateId === candidateId)
+                  ?.evidenceKind !== "profile"
+            )
+            .map((candidateId) => candidateSourceIdById.get(candidateId))
+            .filter(
+              (sourceId): sourceId is string =>
+                sourceId !== undefined && verifiedSourceIds.has(sourceId)
+            )
+        )
+      );
+      if (
+        criterion &&
+        criterion.kind !== "exclusion" &&
+        (result.verdict === "matched" || result.verdict === "partial") &&
+        result.candidateIds.length > 0 &&
+        verifiedIds.length === 0
+      ) {
+        return {
+          criterionId: result.criterionId,
+          verdict: "unknown" as const,
+          confidence: 0,
+          rationale: `${result.rationale} Cited evidence failed verification.`,
+          sourceIds: [],
+        };
+      }
+      return {
+        criterionId: result.criterionId,
+        verdict: result.verdict,
+        confidence: result.confidence,
+        rationale: result.rationale,
+        sourceIds: verifiedIds,
+      };
+    }),
+  });
+  const targetingScore = calculateTargetingQualificationScore({
+    spec: targetingSpec,
+    results: criterionResults,
+    supportedSourceCount: qualificationSources.length,
+    newestEvidenceAgeDays: getNewestEvidenceAgeDays({
+      sources: qualificationSources,
+      now,
+    }),
+    isLikelyBot: object.isLikelyBot,
+    threshold: QUALIFICATION_THRESHOLD,
+  });
+  const scoreBreakdown = targetingScore.breakdown;
+  const goalConflict = hasVerifiedGoalConflict(
+    candidates,
+    object.goalAssessment
+  );
+  const finalQualified = passesQualificationGate({
+    modelQualified: targetingScore.qualified && !goalConflict,
+    isLikelyBot: object.isLikelyBot,
+    score: scoreBreakdown.total,
+    threshold: QUALIFICATION_THRESHOLD,
+    verifiedSourceCount: qualificationSources.length,
+  });
+
+  return {
+    qualified: finalQualified,
+    score: scoreBreakdown.total,
+    scoreBreakdown,
+    criterionResults,
+    status: finalQualified ? "qualified" : "disqualified",
+    matchedKeywords: getVerifiedDiscoveryQueries(qualificationSources),
+    evidenceCount: qualificationSources.length,
+    qualificationSources:
+      compactQualificationSourcesForWorkflow(qualificationSources),
+    qualificationVerification: buildQualificationVerification({
+      status: "validated",
+      candidates,
+      sources: qualificationSources,
+      discoveryQueries,
+      validatedAt: now,
+    }),
+    authenticity: buildAuthenticityResult({
+      profileData,
+      isLikelyBot: object.isLikelyBot,
+      flags: object.botFlags,
+      now,
+    }),
+    matchReasoning: object.reasoning,
+    reasoning: goalConflict
+      ? `${object.reasoning} Evidence contradicts the user's contact goal: ${object.goalAssessment.rationale} Quote: ${object.goalAssessment.conflictingQuote}`
+      : targetingScore.hardFailureCriterionIds.length > 0
+        ? `${object.reasoning} Hard qualification gates not satisfied: ${targetingScore.hardFailureCriterionIds.join(", ")}.`
+        : object.reasoning,
+    qualifiedAt: finalQualified ? now : undefined,
+  };
+}
+
+export async function qualifyProspectCore(
+  params: QualificationCoreParams
+): Promise<QualificationResult> {
+  const {
+    targetingSpec,
+    complianceInstructions,
+    routing = "onboarding",
+    telemetry,
+  } = params;
+  const prepared = buildQualificationPromptInputs(params);
+  if ("emptyResult" in prepared) {
+    return prepared.emptyResult;
+  }
+  const { candidates, system, stableContext, promptWithPolicy, now } = prepared;
   const cacheSessionId = `qualify:${telemetry?.workspaceId ? String(telemetry.workspaceId) : "replay"}:${createStableHash(stableContext).slice(0, 16)}`;
 
   try {
@@ -460,7 +648,7 @@ Evaluate this prospect against the ICP.`;
       await robustGenerateObject({
         operation: "qualifyProspect",
         schema: llmQualificationSchema,
-        system: buildQualificationPrompt(useCaseKey),
+        system,
         stableContext,
         prompt: repairInstruction
           ? `${promptWithPolicy}\n\nThe previous candidate violated workspace policy. Regenerate the complete object with this repair: ${repairInstruction}`
@@ -486,88 +674,11 @@ Evaluate this prospect against the ICP.`;
       generate: generateQualificationCandidate,
     });
     const { object } = generation.value;
-    const qualificationSources = buildVerifiedQualificationSources({
+    const finalized = finalizeQualificationFromModelObject({
+      params,
       candidates,
-      decisions: object.evidenceDecisions,
-      verifiedAt: now,
-    });
-    const verifiedSourceIds = new Set(
-      qualificationSources.map((source) => source.sourceId)
-    );
-    const candidateSourceIdById = new Map(
-      candidates.map((candidate) => [candidate.candidateId, candidate.sourceId])
-    );
-    const criterionResults = reconcileQualificationCriterionResults({
-      spec: targetingSpec,
-      results: object.criterionResults.map((result) => {
-        const criterion = targetingSpec.criteria.find(
-          (c) => c.id === result.criterionId
-        );
-        const verifiedIds = Array.from(
-          new Set(
-            result.candidateIds
-              .filter(
-                (candidateId) =>
-                  criterion?.evidence !== "activity" ||
-                  candidates.find((c) => c.candidateId === candidateId)
-                    ?.evidenceKind !== "profile"
-              )
-              .map((candidateId) => candidateSourceIdById.get(candidateId))
-              .filter(
-                (sourceId): sourceId is string =>
-                  sourceId !== undefined && verifiedSourceIds.has(sourceId)
-              )
-          )
-        );
-        // Preserve the distinction between an intentional empty citation on a
-        // profile-only criterion (such as profileLanguage) and a claim whose
-        // cited evidence failed verification.
-        if (
-          criterion &&
-          criterion.kind !== "exclusion" &&
-          (result.verdict === "matched" || result.verdict === "partial") &&
-          result.candidateIds.length > 0 &&
-          verifiedIds.length === 0
-        ) {
-          return {
-            criterionId: result.criterionId,
-            verdict: "unknown" as const,
-            confidence: 0,
-            rationale: `${result.rationale} Cited evidence failed verification.`,
-            sourceIds: [],
-          };
-        }
-        return {
-          criterionId: result.criterionId,
-          verdict: result.verdict,
-          confidence: result.confidence,
-          rationale: result.rationale,
-          sourceIds: verifiedIds,
-        };
-      }),
-    });
-    const targetingScore = calculateTargetingQualificationScore({
-      spec: targetingSpec,
-      results: criterionResults,
-      supportedSourceCount: qualificationSources.length,
-      newestEvidenceAgeDays: getNewestEvidenceAgeDays({
-        sources: qualificationSources,
-        now,
-      }),
-      isLikelyBot: object.isLikelyBot,
-      threshold: QUALIFICATION_THRESHOLD,
-    });
-    const scoreBreakdown = targetingScore.breakdown;
-    const goalConflict = hasVerifiedGoalConflict(
-      candidates,
-      object.goalAssessment
-    );
-    const finalQualified = passesQualificationGate({
-      modelQualified: targetingScore.qualified && !goalConflict,
-      isLikelyBot: object.isLikelyBot,
-      score: scoreBreakdown.total,
-      threshold: QUALIFICATION_THRESHOLD,
-      verifiedSourceCount: qualificationSources.length,
+      object,
+      now,
     });
 
     // A first-pass source-reference mistake must not hide a potential essential
@@ -589,43 +700,13 @@ Evaluate this prospect against the ICP.`;
     // Preview qualification already uses this route, so it needs no extra pass.
     if (
       routing !== "onboarding" &&
-      (qualificationSources.length > 0 ||
+      (finalized.qualificationSources.length > 0 ||
         (candidates.length > 0 && claimsRequiredActivityMatch))
     ) {
       return await qualifyProspectCore({ ...params, routing: "onboarding" });
     }
 
-    return {
-      qualified: finalQualified,
-      score: scoreBreakdown.total,
-      scoreBreakdown,
-      criterionResults,
-      status: finalQualified ? "qualified" : "disqualified",
-      matchedKeywords: getVerifiedDiscoveryQueries(qualificationSources),
-      evidenceCount: qualificationSources.length,
-      qualificationSources:
-        compactQualificationSourcesForWorkflow(qualificationSources),
-      qualificationVerification: buildQualificationVerification({
-        status: "validated",
-        candidates,
-        sources: qualificationSources,
-        discoveryQueries,
-        validatedAt: now,
-      }),
-      authenticity: buildAuthenticityResult({
-        profileData,
-        isLikelyBot: object.isLikelyBot,
-        flags: object.botFlags,
-        now,
-      }),
-      matchReasoning: object.reasoning,
-      reasoning: goalConflict
-        ? `${object.reasoning} Evidence contradicts the user's contact goal: ${object.goalAssessment.rationale} Quote: ${object.goalAssessment.conflictingQuote}`
-        : targetingScore.hardFailureCriterionIds.length > 0
-          ? `${object.reasoning} Hard qualification gates not satisfied: ${targetingScore.hardFailureCriterionIds.join(", ")}.`
-          : object.reasoning,
-      qualifiedAt: finalQualified ? now : undefined,
-    };
+    return finalized;
   } catch (error) {
     // Preserve the verifier's actual model/provider and retry classification.
     if (error instanceof QualificationEvaluationError) throw error;

@@ -12,6 +12,7 @@ import {
   buildXWebhookCrcResponse,
   verifyXWebhookSignature,
 } from "./lib/xActivity";
+import { verifyOpenRouterBatchWebhookSignature } from "./lib/aiBatchCore";
 import {
   X_POST_WEIGHTED_MAX,
   getXPostWeightedLength,
@@ -837,6 +838,99 @@ http.route({
       );
     }
   }),
+});
+
+http.route({
+  path: "/openrouter/batch-webhook",
+  method: "POST",
+  handler: withLoggedHttpAction(
+    "openrouter_batch_webhook",
+    async (ctx, request) => {
+      const secret = process.env.OPENROUTER_BATCH_WEBHOOK_SECRET?.trim();
+      if (!secret) {
+        return new Response(
+          JSON.stringify({
+            status: "error",
+            message: "OpenRouter batch webhook secret is not configured",
+          }),
+          {
+            status: 503,
+            headers: { "Content-Type": "application/json" },
+          }
+        );
+      }
+
+      const rawBody = await request.text();
+      const signature = request.headers.get("X-OpenRouter-Signature");
+      const verification = await verifyOpenRouterBatchWebhookSignature({
+        rawBody,
+        signatureHeader: signature,
+        secret,
+      });
+      if (!verification.valid) {
+        return new Response(
+          JSON.stringify({
+            status: "error",
+            message: "Invalid webhook signature",
+          }),
+          {
+            status: 401,
+            headers: { "Content-Type": "application/json" },
+          }
+        );
+      }
+
+      let payload: {
+        id?: unknown;
+        type?: unknown;
+        data?: { id?: unknown };
+      };
+      try {
+        payload = rawBody ? JSON.parse(rawBody) : {};
+      } catch {
+        return new Response(
+          JSON.stringify({ status: "error", message: "Invalid JSON body" }),
+          {
+            status: 400,
+            headers: { "Content-Type": "application/json" },
+          }
+        );
+      }
+
+      const eventType =
+        typeof payload.type === "string" ? payload.type : undefined;
+      const externalBatchId =
+        typeof payload.data?.id === "string" ? payload.data.id : undefined;
+      if (!eventType?.startsWith("batch.") || !externalBatchId) {
+        return new Response(
+          JSON.stringify({ status: "ignored", reason: "unsupported_event" }),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }
+        );
+      }
+
+      const webhookEventId =
+        request.headers.get("X-OpenRouter-Idempotency-Key")?.trim() ||
+        (typeof payload.id === "string" ? payload.id : undefined);
+
+      await ctx.scheduler.runAfter(
+        0,
+        internal.aiBatchActions.handleBatchTerminalWebhookInternal,
+        {
+          externalBatchId,
+          ...(webhookEventId ? { webhookEventId } : {}),
+          eventType,
+        }
+      );
+
+      return new Response(JSON.stringify({ status: "accepted" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+  ),
 });
 
 export default http;
