@@ -435,6 +435,8 @@ export default defineSchema({
     prospectingWorkflowStartedAt: v.optional(v.number()),
     qualificationChecksCycleStartedAt: v.optional(v.number()),
     qualificationChecksCount: v.optional(v.number()),
+    qualificationCycleFinishedCount: v.optional(v.number()),
+    qualificationCycleQualifiedCount: v.optional(v.number()),
     prospectingWorkflowPauseReason: v.optional(
       prospectingWorkflowPauseReasonValidator
     ),

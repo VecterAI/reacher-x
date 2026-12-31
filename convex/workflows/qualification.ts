@@ -21,6 +21,7 @@ import { isMatchLimitConfigured } from "../lib/benchmarkMatchLimit";
 import {
   computeNextCycleCheckBudgetState,
   resolveQualificationChecksPerCycle,
+  resolveQualificationEarlyStopConfig,
 } from "../lib/qualificationCycleBudget";
 import { indexEvidencePosts, type EvidencePost } from "../lib/ragIndexing";
 import {
@@ -1089,15 +1090,30 @@ export const startQualificationWorkflowAtomically = internalMutation({
       return { workflowId: prospect.qualificationWorkflowId };
     }
     const checkLimit = resolveQualificationChecksPerCycle();
+    const earlyStop = resolveQualificationEarlyStopConfig({ checkLimit });
     const cycleBudget =
-      checkLimit !== null
+      checkLimit !== null || earlyStop !== null
         ? computeNextCycleCheckBudgetState({
             workspace,
             prospect,
             limit: checkLimit,
+            earlyStop,
           })
         : null;
     if (cycleBudget && !cycleBudget.allowed) {
+      if (cycleBudget.reason === "low_yield_early_stop" && earlyStop) {
+        qualificationWorkflowLogger.info(
+          "Qualification paused for cycle due to low yield",
+          {
+            workspaceId: String(workspace._id),
+            prospectId: String(prospect._id),
+            finished: cycleBudget.finished,
+            qualified: cycleBudget.qualified,
+            minFinishedChecks: earlyStop.minFinishedChecks,
+            minMatchRatePercent: earlyStop.minMatchRatePercent,
+          }
+        );
+      }
       return { workflowId: "" };
     }
     const workflowId = await workflow.start(
@@ -1115,6 +1131,12 @@ export const startQualificationWorkflowAtomically = internalMutation({
       await ctx.db.patch(workspace._id, {
         qualificationChecksCycleStartedAt: cycleBudget.cycleStartedAt,
         qualificationChecksCount: cycleBudget.nextCount,
+        ...(cycleBudget.resetCycleOutcomes
+          ? {
+              qualificationCycleFinishedCount: 0,
+              qualificationCycleQualifiedCount: 0,
+            }
+          : {}),
       });
     }
     await ctx.db.patch(prospect._id, {
@@ -1321,6 +1343,20 @@ export const startQualification = internalAction({
     });
     if (!workspace || !isWorkspaceAutomationActive(workspace)) {
       return { workId: "" };
+    }
+
+    const checkLimit = resolveQualificationChecksPerCycle();
+    const earlyStop = resolveQualificationEarlyStopConfig({ checkLimit });
+    if (checkLimit !== null || earlyStop !== null) {
+      const cycleBudget = computeNextCycleCheckBudgetState({
+        workspace,
+        prospect,
+        limit: checkLimit,
+        earlyStop,
+      });
+      if (!cycleBudget.allowed) {
+        return { workId: "" };
+      }
     }
 
     if (typeof prospect.qualificationWorkflowId === "string") {

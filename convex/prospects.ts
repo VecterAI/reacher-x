@@ -70,6 +70,11 @@ import {
   checkProspectLimit,
   getProspectingRecoveryDelayMs,
 } from "./lib/prospectingHelpers";
+import {
+  computeNextCycleOutcomeCounters,
+  resolveQualificationChecksPerCycle,
+  resolveQualificationEarlyStopConfig,
+} from "./lib/qualificationCycleBudget";
 import { isParkedByBenchmarkMatchLimit } from "./lib/benchmarkMatchLimit";
 import {
   getQualificationFailureRetryAt,
@@ -2242,6 +2247,19 @@ export const updateProspectQualification = internalMutation({
       authenticity: args.authenticity,
       updatedAt: now,
     });
+
+    const checkLimit = resolveQualificationChecksPerCycle();
+    const earlyStop = resolveQualificationEarlyStopConfig({ checkLimit });
+    if (earlyStop !== null) {
+      const cycleOutcomePatch = computeNextCycleOutcomeCounters({
+        workspace,
+        prospect,
+        nextStatus: args.qualificationStatus,
+      });
+      if (cycleOutcomePatch) {
+        await ctx.db.patch(workspace._id, cycleOutcomePatch);
+      }
+    }
 
     if (args.qualificationStatus === "disqualified") {
       await reconcileDisqualifiedProspectOutreach(ctx, args.prospectId);
