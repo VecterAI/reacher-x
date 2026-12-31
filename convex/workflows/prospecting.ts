@@ -107,6 +107,10 @@ import {
   resolveQualificationEarlyStopConfig,
 } from "../lib/qualificationCycleBudget";
 import {
+  getQualificationFailureRetryAt,
+  hasReachedQualificationRetryCap,
+} from "../lib/qualificationFailureCore";
+import {
   getAllowedDiscoveryStages,
   getRequiredDiscoverySearchFilterFlags,
   resolveDiscoverySearchFiltersForStage,
@@ -1214,13 +1218,23 @@ export const updateWorkflowStatus = internalMutation({
           )
           .order("desc")
           .take(scanLimit);
-        const eligibleProspects = pendingProspects.filter(
-          (prospect) =>
-            !prospect.qualificationWorkflowId &&
-            prospect.status !== "archived" &&
-            prospect.origin !== "setup_preview" &&
-            (prospect.qualificationLastFailure?.nextRetryAt ?? 0) <= now
-        );
+        const eligibleProspects = pendingProspects.filter((prospect) => {
+          if (
+            prospect.qualificationWorkflowId ||
+            prospect.status === "archived" ||
+            prospect.origin === "setup_preview"
+          ) {
+            return false;
+          }
+          const failure = prospect.qualificationLastFailure;
+          if (!failure) return true;
+          if (
+            hasReachedQualificationRetryCap(failure.workflowAttemptCount ?? 1)
+          ) {
+            return false;
+          }
+          return getQualificationFailureRetryAt(failure) <= now;
+        });
         const keywordStageByQuery =
           eligibleProspects.length > 1
             ? buildKeywordStageMap(

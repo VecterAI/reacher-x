@@ -115,6 +115,35 @@ export type CycleCheckBudgetDecision =
       cycleStartedAt: number;
     };
 
+/**
+ * True when the active prospecting cycle has finished enough non-preview
+ * checks and its current match rate is below the configured minimum.
+ */
+export function isQualificationCycleLowYieldStopped(args: {
+  workspace: {
+    prospectingWorkflowStartedAt?: number;
+    qualificationChecksCycleStartedAt?: number;
+    qualificationCycleFinishedCount?: number;
+    qualificationCycleQualifiedCount?: number;
+  };
+  earlyStop: QualificationEarlyStopConfig | null | undefined;
+}): boolean {
+  if (!args.earlyStop) return false;
+  const cycleStartedAt = args.workspace.prospectingWorkflowStartedAt ?? 0;
+  const isSameCycle =
+    args.workspace.qualificationChecksCycleStartedAt === cycleStartedAt;
+  const finished = isSameCycle
+    ? (args.workspace.qualificationCycleFinishedCount ?? 0)
+    : 0;
+  const qualified = isSameCycle
+    ? (args.workspace.qualificationCycleQualifiedCount ?? 0)
+    : 0;
+  return (
+    finished >= args.earlyStop.minFinishedChecks &&
+    qualified * 100 < finished * args.earlyStop.minMatchRatePercent
+  );
+}
+
 export function computeNextCycleCheckBudgetState(args: {
   workspace: {
     prospectingWorkflowStartedAt?: number;
@@ -134,9 +163,6 @@ export function computeNextCycleCheckBudgetState(args: {
   if (args.prospect.origin === "setup_preview") {
     return { allowed: true, shouldIncrement: false, cycleStartedAt };
   }
-  if (args.prospect.qualificationCheckCountedCycleAt === cycleStartedAt) {
-    return { allowed: true, shouldIncrement: false, cycleStartedAt };
-  }
   const isSameCycle =
     args.workspace.qualificationChecksCycleStartedAt === cycleStartedAt;
   const used = isSameCycle ? (args.workspace.qualificationChecksCount ?? 0) : 0;
@@ -147,11 +173,16 @@ export function computeNextCycleCheckBudgetState(args: {
     ? (args.workspace.qualificationCycleQualifiedCount ?? 0)
     : 0;
 
-  if (args.limit !== null && used >= args.limit) {
+  if (
+    isQualificationCycleLowYieldStopped({
+      workspace: args.workspace,
+      earlyStop: args.earlyStop,
+    })
+  ) {
     return {
       allowed: false,
       shouldIncrement: false,
-      reason: "cycle_cap",
+      reason: "low_yield_early_stop",
       used,
       limit: args.limit,
       finished,
@@ -160,15 +191,15 @@ export function computeNextCycleCheckBudgetState(args: {
     };
   }
 
-  if (
-    args.earlyStop &&
-    finished >= args.earlyStop.minFinishedChecks &&
-    qualified * 100 < finished * args.earlyStop.minMatchRatePercent
-  ) {
+  if (args.prospect.qualificationCheckCountedCycleAt === cycleStartedAt) {
+    return { allowed: true, shouldIncrement: false, cycleStartedAt };
+  }
+
+  if (args.limit !== null && used >= args.limit) {
     return {
       allowed: false,
       shouldIncrement: false,
-      reason: "low_yield_early_stop",
+      reason: "cycle_cap",
       used,
       limit: args.limit,
       finished,

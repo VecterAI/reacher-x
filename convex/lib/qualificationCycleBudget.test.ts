@@ -5,6 +5,7 @@ import {
   computeNextCycleOutcomeCounters,
   DEFAULT_QUALIFICATION_EARLY_STOP_MIN_CHECKS,
   DEFAULT_QUALIFICATION_EARLY_STOP_MIN_MATCH_RATE_PERCENT,
+  isQualificationCycleLowYieldStopped,
   rankPendingCarryoverProspects,
   resolveQualificationChecksPerCycle,
   resolveQualificationEarlyStopConfig,
@@ -112,8 +113,29 @@ describe("computeNextCycleCheckBudgetState", () => {
     });
   });
 
-  test("does not double-count retries in the same cycle", () => {
+  test("does not double-count retries in the same cycle unless low-yield early stop is active", () => {
     const decision = computeNextCycleCheckBudgetState({
+      workspace: {
+        prospectingWorkflowStartedAt: 1000,
+        qualificationChecksCycleStartedAt: 1000,
+        qualificationChecksCount: 2,
+        qualificationCycleFinishedCount: 2,
+        qualificationCycleQualifiedCount: 1,
+      },
+      prospect: {
+        origin: "workspace_discovery",
+        qualificationCheckCountedCycleAt: 1000,
+      },
+      limit: 2,
+      earlyStop: { minFinishedChecks: 1, minMatchRatePercent: 5 },
+    });
+    expect(decision).toEqual({
+      allowed: true,
+      shouldIncrement: false,
+      cycleStartedAt: 1000,
+    });
+
+    const stopped = computeNextCycleCheckBudgetState({
       workspace: {
         prospectingWorkflowStartedAt: 1000,
         qualificationChecksCycleStartedAt: 1000,
@@ -128,11 +150,27 @@ describe("computeNextCycleCheckBudgetState", () => {
       limit: 2,
       earlyStop: { minFinishedChecks: 1, minMatchRatePercent: 5 },
     });
-    expect(decision).toEqual({
-      allowed: true,
+    expect(stopped).toEqual({
+      allowed: false,
       shouldIncrement: false,
+      reason: "low_yield_early_stop",
+      used: 2,
+      limit: 2,
+      finished: 2,
+      qualified: 0,
       cycleStartedAt: 1000,
     });
+    expect(
+      isQualificationCycleLowYieldStopped({
+        workspace: {
+          prospectingWorkflowStartedAt: 1000,
+          qualificationChecksCycleStartedAt: 1000,
+          qualificationCycleFinishedCount: 2,
+          qualificationCycleQualifiedCount: 0,
+        },
+        earlyStop: { minFinishedChecks: 1, minMatchRatePercent: 5 },
+      })
+    ).toBe(true);
   });
 
   test("blocks once the cycle budget is exhausted and resets on new cycle", () => {

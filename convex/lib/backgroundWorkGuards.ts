@@ -25,6 +25,11 @@ import { checkProspectLimit } from "./prospectingHelpers";
 import { isParkedByBenchmarkMatchLimit } from "./benchmarkMatchLimit";
 import { isProviderCircuitStateUsable } from "./providerReliability";
 import {
+  isQualificationCycleLowYieldStopped,
+  resolveQualificationChecksPerCycle,
+  resolveQualificationEarlyStopConfig,
+} from "./qualificationCycleBudget";
+import {
   resolveLinkedInDataProvider,
   type LinkedInDataProvider,
 } from "../integrations/linkedin/providerConfig";
@@ -36,6 +41,7 @@ export const backgroundWorkBlockReasonValidator = v.union(
   // Development benchmark only. Kept apart from prospect_limit_reached so it
   // never triggers the plan-limit capacity reconcile.
   v.literal("benchmark_match_limit_reached"),
+  v.literal("low_yield_early_stop"),
   v.literal("provider_circuit_open")
 );
 
@@ -137,10 +143,25 @@ export const checkBackgroundWorkAllowedInternal = internalQuery({
 
     if (args.prospectId) {
       const prospect = await ctx.db.get(args.prospectId);
-      if (prospect && reasons.length === 0) {
-        const circuit = await getPlatformCircuitState(ctx, prospect.platform);
-        if (!isProviderCircuitStateUsable(circuit, getCurrentUTCTimestamp())) {
-          reasons.push("provider_circuit_open");
+      if (prospect && workspace && reasons.length === 0) {
+        if (
+          prospect.origin !== "setup_preview" &&
+          (prospect.qualificationStatus === undefined ||
+            prospect.qualificationStatus === "pending")
+        ) {
+          const checkLimit = resolveQualificationChecksPerCycle();
+          const earlyStop = resolveQualificationEarlyStopConfig({ checkLimit });
+          if (isQualificationCycleLowYieldStopped({ workspace, earlyStop })) {
+            reasons.push("low_yield_early_stop");
+          }
+        }
+        if (reasons.length === 0) {
+          const circuit = await getPlatformCircuitState(ctx, prospect.platform);
+          if (
+            !isProviderCircuitStateUsable(circuit, getCurrentUTCTimestamp())
+          ) {
+            reasons.push("provider_circuit_open");
+          }
         }
       }
     }

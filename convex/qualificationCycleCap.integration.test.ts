@@ -3,6 +3,7 @@ import polarTest from "@convex-dev/polar/test";
 import { convexTest } from "convex-test";
 import { afterEach, expect, test, vi } from "vitest";
 import { internal } from "./_generated/api";
+import { PLAN_LIMITS } from "./lib/planConstants";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -124,14 +125,32 @@ test("stops early on low-yield cycles, exempts setup_preview, and resumes on nex
   vi.stubEnv("QUALIFICATION_EARLY_STOP_MIN_CHECKS", "3");
   vi.stubEnv("QUALIFICATION_EARLY_STOP_MIN_MATCH_RATE_PERCENT", "5");
 
-  const { t, workspaceId, prospectIds, previewProspectId } = await fixture(5);
+  const { t, userId, workspaceId, prospectIds, previewProspectId } =
+    await fixture(5);
+  await t.run(async (ctx) => {
+    const now = Date.now();
+    await ctx.db.insert("userPlans", {
+      userId,
+      tier: "hobby",
+      ...PLAN_LIMITS.hobby,
+      currentProspectsCount: 0,
+      updatedAt: now,
+    });
+    await ctx.db.patch(workspaceId, {
+      setupCompletedAt: now - 1,
+      prospectingWorkflowStatus: "running",
+    });
+  });
 
-  for (let i = 0; i < 3; i += 1) {
+  // Burst-start 4 checks before any outcome is recorded.
+  for (let i = 0; i < 4; i += 1) {
     const started = await t.mutation(
       internal.workflows.qualification.startQualificationWorkflowAtomically,
       { workspaceId, prospectId: prospectIds[i] }
     );
     expect(started.workflowId).not.toBe("");
+  }
+  for (let i = 0; i < 3; i += 1) {
     await t.mutation(internal.prospects.updateProspectQualification, {
       prospectId: prospectIds[i],
       qualificationStatus: "disqualified",
@@ -139,10 +158,37 @@ test("stops early on low-yield cycles, exempts setup_preview, and resumes on nex
     });
   }
 
-  // 0/3 qualified (<5%) after 3 finished checks triggers early stop.
+  // Execution-time gate blocks the burst-admitted 4th pending prospect too.
+  const burstGate = await t.query(
+    internal.lib.backgroundWorkGuards.checkBackgroundWorkAllowedInternal,
+    { workspaceId, prospectId: prospectIds[3] }
+  );
+  expect(burstGate).toEqual({
+    allowed: false,
+    reasons: ["low_yield_early_stop"],
+  });
+
+  // Preview prospects and qualified prospects (enrichment) stay allowed.
+  const previewGate = await t.query(
+    internal.lib.backgroundWorkGuards.checkBackgroundWorkAllowedInternal,
+    { workspaceId, prospectId: previewProspectId }
+  );
+  expect(previewGate).toEqual({ allowed: true, reasons: [] });
+  const qualifiedProspectId = await t.run((ctx) =>
+    ctx.db
+      .patch(prospectIds[0], { qualificationStatus: "qualified" })
+      .then(() => prospectIds[0])
+  );
+  const enrichmentGate = await t.query(
+    internal.lib.backgroundWorkGuards.checkBackgroundWorkAllowedInternal,
+    { workspaceId, prospectId: qualifiedProspectId }
+  );
+  expect(enrichmentGate).toEqual({ allowed: true, reasons: [] });
+
+  // 0/3 qualified (<5%) after 3 finished checks triggers early stop on admission.
   const blocked = await t.mutation(
     internal.workflows.qualification.startQualificationWorkflowAtomically,
-    { workspaceId, prospectId: prospectIds[3] }
+    { workspaceId, prospectId: prospectIds[4] }
   );
   expect(blocked.workflowId).toBe("");
 
@@ -159,7 +205,7 @@ test("stops early on low-yield cycles, exempts setup_preview, and resumes on nex
   );
   const nextCycleStart = await t.mutation(
     internal.workflows.qualification.startQualificationWorkflowAtomically,
-    { workspaceId, prospectId: prospectIds[3] }
+    { workspaceId, prospectId: prospectIds[4] }
   );
   expect(nextCycleStart.workflowId).not.toBe("");
 
@@ -304,6 +350,56 @@ test("carries over top-ranked eligible pending prospects when a new cycle starts
       qualificationStatus: "pending",
       updatedAt: 6,
     });
+    const retryCappedId = await ctx.db.insert("prospects", {
+      userId,
+      workspaceId,
+      platform: "linkedin",
+      externalId: "carry-retry-capped",
+      origin: "workspace_discovery",
+      discoveryContext: {
+        matchedQueries: ["strict ai founder", "balanced saas cto"],
+        discoverySnippet: "Strong match but exhausted retries",
+      },
+      evidencePosts: [{ id: "e8" }, { id: "e9" }],
+      qualificationLastFailure: {
+        stage: "workflow",
+        provider: "convex_workflow",
+        code: "qualification_workflow_failed",
+        message: "transient",
+        workflowAttemptCount: 5,
+        nextRetryAt: now - 1_000,
+        failedAt: now - 60_000,
+      },
+      data: {},
+      status: "new",
+      qualificationStatus: "pending",
+      updatedAt: 7,
+    });
+    const dueRetryId = await ctx.db.insert("prospects", {
+      userId,
+      workspaceId,
+      platform: "linkedin",
+      externalId: "carry-due-retry",
+      origin: "workspace_discovery",
+      discoveryContext: {
+        matchedQueries: ["strict ai founder", "balanced saas cto"],
+        discoverySnippet: "Due retry below cap",
+      },
+      evidencePosts: [{ id: "e10" }, { id: "e11" }],
+      qualificationLastFailure: {
+        stage: "workflow",
+        provider: "convex_workflow",
+        code: "qualification_workflow_failed",
+        message: "transient",
+        workflowAttemptCount: 1,
+        nextRetryAt: now - 1_000,
+        failedAt: now - 60_000,
+      },
+      data: {},
+      status: "new",
+      qualificationStatus: "pending",
+      updatedAt: 8,
+    });
     return {
       broadId,
       strictMultiId,
@@ -311,6 +407,8 @@ test("carries over top-ranked eligible pending prospects when a new cycle starts
       backoffFailedId,
       archivedId,
       previewId,
+      retryCappedId,
+      dueRetryId,
     };
   });
 
@@ -329,8 +427,35 @@ test("carries over top-ranked eligible pending prospects when a new cycle starts
       });
   });
 
-  expect(scheduledProspectIds).toEqual([
-    ids.strictMultiId,
-    ids.balancedReplyId,
-  ]);
+  expect(scheduledProspectIds).toEqual([ids.strictMultiId, ids.dueRetryId]);
+  expect(scheduledProspectIds).not.toContain(ids.retryCappedId);
+
+  // Archiving the top two promotes the balanced reply and broad fallback next,
+  // still skipping the retry-capped prospect.
+  await t.run(async (ctx) => {
+    await ctx.db.patch(ids.strictMultiId, { status: "archived" });
+    await ctx.db.patch(ids.dueRetryId, { status: "archived" });
+    const oldJobs = await ctx.db.system.query("_scheduled_functions").collect();
+    for (const job of oldJobs) {
+      await ctx.scheduler.cancel(job._id);
+    }
+  });
+  await t.mutation(internal.workflows.prospecting.updateWorkflowStatus, {
+    workspaceId,
+    status: "running",
+  });
+  const secondRunScheduled = await t.run(async (ctx) => {
+    const jobs = await ctx.db.system.query("_scheduled_functions").collect();
+    return jobs
+      .filter(
+        (job) =>
+          job.name.includes("startQualification") &&
+          job.state.kind === "pending"
+      )
+      .map(
+        (job) =>
+          (job.args?.[0] as { prospectId?: string } | undefined)?.prospectId
+      );
+  });
+  expect(secondRunScheduled).toEqual([ids.balancedReplyId, ids.broadId]);
 });
