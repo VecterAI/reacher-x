@@ -67,7 +67,7 @@ Planning turns research into an approach. `convex/lib/autoPlanCore.ts` builds a 
 
 ## Memory
 
-Memory lets the agent improve over time. `convex/lib/memoryCore.ts` and `convex/lib/agentMemoryCore.ts` store instructions and lessons at the right scope, from a single prospect thread to the whole workspace. `convex/workflows/memory.ts` queues the work per workspace, and `convex/lib/memoryEvaluatorCore.ts` evaluates candidates and promotes the strong ones into durable lessons. Retrieval is bounded so old lessons cannot flood a conversation.
+Memory lets the agent improve over time. `convex/lib/memoryCore.ts` and `convex/lib/agentMemoryCore.ts` store instructions and lessons at the right scope, from a single prospect thread to the whole workspace. `convex/workflows/memory.ts` queues the work per workspace, batching `qualification_completed` events by workspace and targeting fingerprint (flushing at 20 events, cycle completion, or after 10 minutes) while keeping priority repair, style, feedback, and outreach events immediate. `convex/lib/memoryEvaluatorCore.ts` evaluates candidates and promotes the strong ones into durable lessons. Retrieval is bounded so old lessons cannot flood a conversation.
 
 ## Reporting
 

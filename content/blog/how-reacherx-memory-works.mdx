@@ -3,7 +3,7 @@ title: "How ReacherX remembers instructions and learns from work"
 description: "How explicit instructions outrank learned lessons, where each kind of memory lives, and what to check when memory behaves oddly."
 category: engineering
 date: "2026-07-13"
-updated: "2026-11-13"
+updated: "2026-12-31"
 related: ["how-reacherx-reporting-works", "help-build-reacherx"]
 tags: ["engineering", "memory", "contributors"]
 ---
@@ -22,7 +22,7 @@ Scope decides who the instruction applies to. A general workspace rule is differ
 
 ## Turn recorded work into possible lessons
 
-Workflows record events as they run. A qualification finishes, a plan gets approved, a task fails, a prospect replies, a draft gets edited. [convex/workflows/memory.ts](https://github.com/VecterAI/reacher-x/blob/main/convex/workflows/memory.ts) keeps one evaluation queue per workspace and treats abandoned runs as stale instead of forgetting them.
+Workflows record events as they run. A qualification finishes, a plan gets approved, a task fails, a prospect replies, a draft gets edited. [convex/workflows/memory.ts](https://github.com/VecterAI/reacher-x/blob/main/convex/workflows/memory.ts) keeps one evaluation queue per workspace and treats abandoned runs as stale instead of forgetting them. To reduce noisy single-prospect lessons and model spend, `qualification_completed` events are buffered per workspace and targeting fingerprint and flushed in batches (when 20 accumulate, a discovery cycle finishes, or 10 minutes pass, up to 25 per batch), while repair, style, feedback, and outreach events stay on the immediate path.
 
 [convex/lib/learningCore.ts](https://github.com/VecterAI/reacher-x/blob/main/convex/lib/learningCore.ts) holds the distillation functions. They ask for reusable lessons about qualification, enrichment, outreach, and the operator's own notes. [convex/lib/memoryEvaluatorCore.ts](https://github.com/VecterAI/reacher-x/blob/main/convex/lib/memoryEvaluatorCore.ts) defines which event types the evaluator cares about and when a suggestion is promoted on its own:
 

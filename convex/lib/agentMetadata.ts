@@ -328,52 +328,71 @@ export function sanitizeProviderMetadataForConvex(
   );
 }
 
+function createSystemPromptCacheMiddleware(
+  pickIndex: (systemMessageIndexes: number[]) => number | undefined
+): LanguageModelMiddleware {
+  return {
+    specificationVersion: "v3",
+    async transformParams({ params }) {
+      const systemMessageIndexes = params.prompt.flatMap((message, index) =>
+        message.role === "system" ? [index] : []
+      );
+      const cacheBreakpointIndex = pickIndex(systemMessageIndexes);
+
+      if (cacheBreakpointIndex === undefined) {
+        return params;
+      }
+
+      return {
+        ...params,
+        prompt: params.prompt.map((message, index) => {
+          if (index !== cacheBreakpointIndex) {
+            return message;
+          }
+
+          const existingOpenRouterOptions = isRecord(
+            message.providerOptions?.openrouter
+          )
+            ? message.providerOptions.openrouter
+            : {};
+
+          return {
+            ...message,
+            providerOptions: {
+              ...message.providerOptions,
+              openrouter: {
+                ...existingOpenRouterOptions,
+                cacheControl: { type: "ephemeral" },
+              },
+            },
+          };
+        }),
+      };
+    },
+  };
+}
+
 /**
  * Marks the stable outreach prefix for OpenRouter's explicit GPT-5.6 prompt
  * cache. The first system message is the agent prompt and the second is the
  * current workspace description. Prospect-specific context follows and may
  * contain timestamps, so including it would prevent reliable cache reads.
  */
-export const outreachPromptCacheMiddleware: LanguageModelMiddleware = {
-  specificationVersion: "v3",
-  async transformParams({ params }) {
-    const systemMessageIndexes = params.prompt.flatMap((message, index) =>
-      message.role === "system" ? [index] : []
-    );
-    const cacheBreakpointIndex =
-      systemMessageIndexes[1] ?? systemMessageIndexes[0];
+export const outreachPromptCacheMiddleware: LanguageModelMiddleware =
+  createSystemPromptCacheMiddleware(
+    (systemMessageIndexes) => systemMessageIndexes[1] ?? systemMessageIndexes[0]
+  );
 
-    if (cacheBreakpointIndex === undefined) {
-      return params;
-    }
-
-    return {
-      ...params,
-      prompt: params.prompt.map((message, index) => {
-        if (index !== cacheBreakpointIndex) {
-          return message;
-        }
-
-        const existingOpenRouterOptions = isRecord(
-          message.providerOptions?.openrouter
-        )
-          ? message.providerOptions.openrouter
-          : {};
-
-        return {
-          ...message,
-          providerOptions: {
-            ...message.providerOptions,
-            openrouter: {
-              ...existingOpenRouterOptions,
-              cacheControl: { type: "ephemeral" },
-            },
-          },
-        };
-      }),
-    };
-  },
-};
+/**
+ * Marks the end of the system prefix (the last system message) for OpenRouter's
+ * explicit prompt cache on structured generation calls such as qualification
+ * and discovery planning.
+ */
+export const structuredPromptCacheMiddleware: LanguageModelMiddleware =
+  createSystemPromptCacheMiddleware(
+    (systemMessageIndexes) =>
+      systemMessageIndexes[systemMessageIndexes.length - 1]
+  );
 
 export const openRouterMetadataMiddleware: LanguageModelMiddleware = {
   specificationVersion: "v3",

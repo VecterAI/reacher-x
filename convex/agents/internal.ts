@@ -4,7 +4,7 @@
 // Internal actions for AI-powered keyword generation
 // These are called by both standalone tools and the searchProspects orchestrator
 
-import { generateText } from "ai";
+import { generateText, wrapLanguageModel } from "ai";
 import {
   ensureStrictPeopleQueryCoverage,
   resolvePeopleQueryStage,
@@ -24,6 +24,7 @@ import { z } from "zod";
 import { internal } from "../_generated/api";
 import {
   createAIProvider,
+  EXPLICIT_PROMPT_CACHE_OPTIONS,
   extractJsonPayload,
   extractUsage,
   generateTextWithJsonParse,
@@ -31,7 +32,10 @@ import {
   MAIN_AGENT_MODEL,
   MAIN_AGENT_PROVIDER_OPTIONS,
   robustGenerateObject,
+  supportsExplicitPromptCaching,
 } from "../lib/ai";
+import { structuredPromptCacheMiddleware } from "../lib/agentMetadata";
+import { createStableHash } from "../lib/memoryHelpers";
 import { isRecord } from "../lib/typeGuards";
 import {
   prospectPlatformValidator,
@@ -774,15 +778,11 @@ export const generateProspectingKeywordsAction = internalAction({
         )) as DiscoveryGenerationContext)
       : null;
 
-    const userPrompt = `Extract prospecting keywords from these synthetic posts.
-
-**Synthetic Posts (realistic examples of what prospects would write):**
-${args.syntheticPosts.map((post, i) => `${i + 1}. "${post}"`).join("\n")}
-
-${args.businessContext ? `**Business context:**\n${args.businessContext}` : ""}
-${formatDiscoveryContextBlock(discoveryContext)}
-
-Extract 10-15 unique keywords or short phrases that:
+    const stableContext = [
+      args.businessContext
+        ? `**Business context:**\n${args.businessContext}`
+        : null,
+      `Extract 10-15 unique keywords or short phrases that:
 1. Capture distinct practical activities and use cases expressed in these posts
 2. Would help find similar posts on social media
 3. Are short and searchable (2-5 words, max 40 characters each)
@@ -790,9 +790,19 @@ Extract 10-15 unique keywords or short phrases that:
 
 Preserve the practical activity, audience, and named product context. Cover the distinct requested personas rather than only the first synthetic posts. Include ordinary use, not only complaints or shopping. Never replace the core activity with a nearby concept (for example, screenshots are not screen recording).
 Use the business context to keep the keywords aligned with the user's original target and relationship goal. Do not infer the target from synthetic posts alone.
-Only return net-new keywords in uncovered themes when memory indicates existing themes are already saturated.`;
+Only return net-new keywords in uncovered themes when memory indicates existing themes are already saturated.`,
+    ]
+      .filter((section): section is string => Boolean(section))
+      .join("\n\n");
+
+    const userPrompt = `Extract prospecting keywords from these synthetic posts.
+
+**Synthetic Posts (realistic examples of what prospects would write):**
+${args.syntheticPosts.map((post, i) => `${i + 1}. "${post}"`).join("\n")}
+${formatDiscoveryContextBlock(discoveryContext)}`;
     const routing = args.routing ?? "onboarding";
     const routingTelemetry = getRoutingTelemetry(routing);
+    const cacheSessionId = `discovery-keywords:${args.workspaceId ? String(args.workspaceId) : "setup"}:${createStableHash(stableContext).slice(0, 16)}`;
 
     try {
       const generation =
@@ -801,6 +811,7 @@ Only return net-new keywords in uncovered themes when memory indicates existing 
               operation: "generateProspectingKeywords",
               schema: prospectingKeywordsSchema,
               system: buildProspectingKeywordsPrompt(args.useCaseKey),
+              stableContext,
               prompt: userPrompt,
               temperature: 0.7,
               maxRetries: 2,
@@ -810,7 +821,12 @@ Only return net-new keywords in uncovered themes when memory indicates existing 
               operation: "generateProspectingKeywords",
               schema: prospectingKeywordsSchema,
               system: buildProspectingKeywordsPrompt(args.useCaseKey),
+              stableContext,
               prompt: userPrompt,
+              promptCache: {
+                enabled: true,
+                sessionId: cacheSessionId,
+              },
               temperature: 0.7,
               maxRetries: 2,
               routing,
@@ -990,15 +1006,14 @@ export const convertToSocialQueriesAction = internalAction({
         )) as DiscoveryGenerationContext)
       : null;
 
-    const userPrompt = `Convert these keywords into platform-specific discovery queries for ${platformContext}.
-
-**Keywords to convert:**
-${args.keywords.map((kw, i) => `${i + 1}. ${kw}`).join("\n")}
-${args.businessContext ? `\n**Business context:**\n${args.businessContext}` : ""}
-${args.targetingSpec ? `\n**Authoritative targeting specification:**\n${JSON.stringify(args.targetingSpec, null, 2)}` : ""}
-${formatDiscoveryContextBlock(discoveryContext)}
-
-Return grouped queries that are net-new relative to the operational memory above.
+    const stableContext = [
+      args.businessContext
+        ? `**Business context:**\n${args.businessContext}`
+        : null,
+      args.targetingSpec
+        ? `**Authoritative targeting specification:**\n${JSON.stringify(args.targetingSpec, null, 2)}`
+        : null,
+      `Return grouped queries that are net-new relative to the operational memory above.
 
 Use the business context to preserve the user's original target and relationship goal. Build a precision-and-recall mix rather than making every query equally narrow.
 
@@ -1009,20 +1024,30 @@ When Twitter is requested:
 
 When LinkedIn is requested:
 - ${
-      includeLinkedInPosts
-        ? "generate linkedinPostQueries as short professional/topic phrases"
-        : "return an empty linkedinPostQueries array because this targeting specification requires a non-English profileLanguage that LinkedIn post search cannot filter"
-    }
+        includeLinkedInPosts
+          ? "generate linkedinPostQueries as short professional/topic phrases"
+          : "return an empty linkedinPostQueries array because this targeting specification requires a non-English profileLanguage that LinkedIn post search cannot filter"
+      }
 - ${
-      includeLinkedInPeople
-        ? "generate linkedinPeopleQueries as short role/title phrases"
-        : "return an empty linkedinPeopleQueries array because this targeting specification contains a required activity-only criterion that people search results cannot prove"
-    }
+        includeLinkedInPeople
+          ? "generate linkedinPeopleQueries as short role/title phrases"
+          : "return an empty linkedinPeopleQueries array because this targeting specification contains a required activity-only criterion that people search results cannot prove"
+      }
 
 For every query, include the source keyword, strict/balanced/broad stage, and only real criterion IDs from the targeting specification. Strict queries express a genuinely distinctive required signal; they do not need every named entity or preference. Generic role-only people queries are broad if practical usage is required. Balanced queries may omit preferences. Broad queries must never reverse core intent or include an exclusion. Do not create imaginary job titles containing the product name.
-If a platform is not requested, return an empty array for that group.`;
+If a platform is not requested, return an empty array for that group.`,
+    ]
+      .filter((section): section is string => Boolean(section))
+      .join("\n\n");
+
+    const userPrompt = `Convert these keywords into platform-specific discovery queries for ${platformContext}.
+
+**Keywords to convert:**
+${args.keywords.map((kw, i) => `${i + 1}. ${kw}`).join("\n")}
+${formatDiscoveryContextBlock(discoveryContext)}`;
     const routing = "onboarding" as const;
     const routingTelemetry = getRoutingTelemetry(routing);
+    const cacheSessionId = `discovery-queries:${args.workspaceId ? String(args.workspaceId) : "setup"}:${createStableHash(stableContext).slice(0, 16)}`;
 
     try {
       const generate = (coverageRepair = "") =>
@@ -1030,7 +1055,12 @@ If a platform is not requested, return an empty array for that group.`;
           operation: "convertToSocialQueries",
           schema: socialQueriesSchema,
           system: buildSocialQueryPrompt(args.useCaseKey),
+          stableContext,
           prompt: userPrompt + coverageRepair,
+          promptCache: {
+            enabled: true,
+            sessionId: cacheSessionId,
+          },
           temperature: 0.45,
           maxRetries: 1,
           routing,
@@ -1219,12 +1249,32 @@ export const generateFastSocialQueriesAction = internalAction({
       );
 
       const provider = createAIProvider();
+      const systemWithSchema = `${system}\n\nIMPORTANT: Respond with ONLY valid JSON matching the provided JSON Schema. No markdown fences or extra commentary.\n\nReturn exactly one JSON object matching this JSON Schema:\n${jsonSchema}`;
+      const useExplicitPromptCache =
+        supportsExplicitPromptCaching(MAIN_AGENT_MODEL);
+      const cacheSessionId = `discovery-fast-queries:${args.workspaceId ? String(args.workspaceId) : "setup"}:${createStableHash(systemWithSchema).slice(0, 16)}`;
+      const baseModel = provider(
+        MAIN_AGENT_MODEL,
+        useExplicitPromptCache
+          ? {
+              extraBody: {
+                ...EXPLICIT_PROMPT_CACHE_OPTIONS,
+                session_id: cacheSessionId,
+              },
+            }
+          : undefined
+      ) as any;
       // Omit temperature because MAIN_AGENT_MODEL (openai/gpt-6-luna) does not
       // advertise temperature support on OpenRouter.
       const generation = await generateText({
-        model: provider(MAIN_AGENT_MODEL) as any,
-        system: `${system}\n\nIMPORTANT: Respond with ONLY valid JSON matching the provided JSON Schema. No markdown fences or extra commentary.`,
-        prompt: `${prompt}\n\nReturn exactly one JSON object matching this JSON Schema:\n${jsonSchema}`,
+        model: useExplicitPromptCache
+          ? wrapLanguageModel({
+              model: baseModel,
+              middleware: [structuredPromptCacheMiddleware],
+            })
+          : baseModel,
+        system: systemWithSchema,
+        prompt,
         providerOptions: MAIN_AGENT_PROVIDER_OPTIONS,
         abortSignal: AbortSignal.timeout(FAST_SOCIAL_QUERY_GEN_TIMEOUT_MS),
       });

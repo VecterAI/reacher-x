@@ -22,6 +22,12 @@ import {
   isEvaluatorRelevantEventType,
   resolveDefaultMemoryWorkflowEventStatus,
 } from "./memoryEvaluatorCore";
+import {
+  isBatchableMemoryEvaluationEvent,
+  isCycleFlushTriggerEventType,
+  MEMORY_EVALUATION_BATCH_SCAN_LIMIT,
+  selectMemoryEvaluationWork,
+} from "./memoryEvaluationQueueCore";
 import type { TwitterProspectingSearchMode } from "./twitterProspectingSearchCore";
 
 type MemoryDbWriter = GenericDatabaseWriter<DataModel>;
@@ -494,6 +500,57 @@ export async function recordMemoryWorkflowEventRecord(
   return { eventId, created: true, eventKey, status: nextStatus };
 }
 
+export async function ensureMemoryEvaluationFlushScheduled(
+  ctx: Pick<MutationCtx, "db" | "scheduler">,
+  args: {
+    workspaceId: Id<"workspaces">;
+    flushAt: number;
+    now: number;
+  }
+): Promise<boolean> {
+  const queue = await ctx.db
+    .query("memoryEvaluationWorkspaceQueues")
+    .withIndex("by_workspace", (q) => q.eq("workspaceId", args.workspaceId))
+    .first();
+
+  if (
+    queue?.nextFlushAt !== undefined &&
+    queue.nextFlushAt > args.now &&
+    queue.nextFlushAt <= args.flushAt
+  ) {
+    return false;
+  }
+
+  if (queue) {
+    await ctx.db.patch("memoryEvaluationWorkspaceQueues", queue._id, {
+      nextFlushAt: args.flushAt,
+      updatedAt: args.now,
+    });
+  } else {
+    await ctx.db.insert("memoryEvaluationWorkspaceQueues", {
+      workspaceId: args.workspaceId,
+      status: "idle",
+      workId: undefined,
+      activeEventId: undefined,
+      activeEventIds: undefined,
+      nextFlushAt: args.flushAt,
+      forceFlushRequestedAt: undefined,
+      lastError: undefined,
+      lastEnqueuedAt: undefined,
+      lastStartedAt: undefined,
+      lastFinishedAt: undefined,
+      updatedAt: args.now,
+    });
+  }
+
+  await ctx.scheduler.runAfter(
+    Math.max(1, args.flushAt - args.now),
+    internal.workflows.memory.enqueueWorkspaceMemoryEvaluationInternal,
+    { workspaceId: args.workspaceId }
+  );
+  return true;
+}
+
 export async function recordMemoryWorkflowEvent(
   ctx: Pick<MutationCtx, "db" | "scheduler">,
   args: {
@@ -514,15 +571,72 @@ export async function recordMemoryWorkflowEvent(
   }
 ) {
   const result = await recordMemoryWorkflowEventRecord(ctx.db, args);
+  if (isCycleFlushTriggerEventType(args.eventType)) {
+    const pending = await ctx.db
+      .query("memoryWorkflowEvents")
+      .withIndex("by_workspace_status_occurred_at", (q) =>
+        q.eq("workspaceId", args.workspaceId).eq("status", "pending")
+      )
+      .first();
+    if (pending) {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.workflows.memory.enqueueWorkspaceMemoryEvaluationInternal,
+        { workspaceId: args.workspaceId, forceFlush: true }
+      );
+    }
+    return result;
+  }
+
   if (
-    result.status === "pending" &&
-    isEvaluatorRelevantEventType(args.eventType)
+    result.status !== "pending" ||
+    !isEvaluatorRelevantEventType(args.eventType)
   ) {
+    return result;
+  }
+
+  if (!isBatchableMemoryEvaluationEvent({ eventType: args.eventType })) {
     await ctx.scheduler.runAfter(
       0,
       internal.workflows.memory.enqueueWorkspaceMemoryEvaluationInternal,
       { workspaceId: args.workspaceId }
     );
+    return result;
   }
+
+  const workspace = await ctx.db.get("workspaces", args.workspaceId);
+  if (!workspace) {
+    return result;
+  }
+
+  const pendingEvents = await ctx.db
+    .query("memoryWorkflowEvents")
+    .withIndex("by_workspace_status_occurred_at", (q) =>
+      q.eq("workspaceId", args.workspaceId).eq("status", "pending")
+    )
+    .take(MEMORY_EVALUATION_BATCH_SCAN_LIMIT);
+  const now = getCurrentUTCTimestamp();
+  const selection = selectMemoryEvaluationWork({
+    pendingEvents,
+    priorityRepairEvent: null,
+    workspace,
+    now,
+    forceFlush: false,
+  });
+
+  if (selection.kind === "batch" || selection.kind === "single") {
+    await ctx.scheduler.runAfter(
+      0,
+      internal.workflows.memory.enqueueWorkspaceMemoryEvaluationInternal,
+      { workspaceId: args.workspaceId }
+    );
+  } else if (selection.kind === "buffered") {
+    await ensureMemoryEvaluationFlushScheduled(ctx, {
+      workspaceId: args.workspaceId,
+      flushAt: selection.flushAt,
+      now,
+    });
+  }
+
   return result;
 }
