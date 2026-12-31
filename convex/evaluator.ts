@@ -31,6 +31,7 @@ import {
 import {
   distillEnrichmentLearningDetailed,
   distillOutreachLearningDetailed,
+  distillQualificationBatchLearningDetailed,
   distillQualificationLearningDetailed,
 } from "./lib/learningCore";
 import { upsertQueryPerformanceRecord } from "./lib/memoryCore";
@@ -352,9 +353,10 @@ export const getLatestPlanForProspectInternal = internalQuery({
 export const claimMemoryWorkflowEventForEvaluationInternal = internalMutation({
   args: {
     eventId: v.id("memoryWorkflowEvents"),
+    batchEventIds: v.optional(v.array(v.id("memoryWorkflowEvents"))),
     workflowId: v.string(),
   },
-  handler: async (ctx, { eventId, workflowId }) => {
+  handler: async (ctx, { eventId, batchEventIds, workflowId }) => {
     const event = await ctx.db.get(eventId);
     if (!event) {
       return { status: "missing" as const };
@@ -434,7 +436,36 @@ export const claimMemoryWorkflowEventForEvaluationInternal = internalMutation({
       error: undefined,
     });
 
-    return { status: "claimed" as const, runId };
+    const claimedEventIds: Id<"memoryWorkflowEvents">[] = [eventId];
+    if (batchEventIds && batchEventIds.length > 0) {
+      const seen = new Set<string>([String(eventId)]);
+      for (const candidateId of batchEventIds) {
+        if (seen.has(String(candidateId))) {
+          continue;
+        }
+        seen.add(String(candidateId));
+        const candidate = await ctx.db.get(candidateId);
+        if (!candidate || candidate.workspaceId !== event.workspaceId) {
+          continue;
+        }
+        const canClaim =
+          candidate.status === "pending" ||
+          (candidate.status === "processing" &&
+            candidate.evaluatorWorkflowId === workflowId);
+        if (!canClaim) {
+          continue;
+        }
+        await ctx.db.patch(candidateId, {
+          status: "processing",
+          processedAt: undefined,
+          evaluatorWorkflowId: workflowId,
+          error: undefined,
+        });
+        claimedEventIds.push(candidateId);
+      }
+    }
+
+    return { status: "claimed" as const, runId, claimedEventIds };
   },
 });
 
@@ -442,6 +473,7 @@ export const finalizeMemoryEvaluatorRunInternal = internalMutation({
   args: {
     runId: v.id("memoryEvaluatorRuns"),
     eventId: v.id("memoryWorkflowEvents"),
+    batchEventIds: v.optional(v.array(v.id("memoryWorkflowEvents"))),
     status: memoryEvaluatorRunStatusValidator,
     promptVersion: v.optional(v.string()),
     model: v.optional(v.string()),
@@ -480,11 +512,21 @@ export const finalizeMemoryEvaluatorRunInternal = internalMutation({
         : args.status === "ignored"
           ? "ignored"
           : "failed";
-    await ctx.db.patch(args.eventId, {
-      status: eventStatus,
-      processedAt: eventStatus === "failed" ? undefined : now,
-      error: args.error,
-    });
+    const eventIdsToFinalize = new Set<Id<"memoryWorkflowEvents">>([
+      args.eventId,
+      ...(args.batchEventIds ?? []),
+    ]);
+    for (const targetEventId of eventIdsToFinalize) {
+      const targetEvent = await ctx.db.get(targetEventId);
+      if (!targetEvent) {
+        continue;
+      }
+      await ctx.db.patch(targetEventId, {
+        status: eventStatus,
+        processedAt: eventStatus === "failed" ? undefined : now,
+        error: args.error,
+      });
+    }
   },
 });
 
@@ -982,6 +1024,312 @@ export const buildMemoryEvaluationPlanInternal = internalAction({
   },
 });
 
+export const buildQualificationBatchMemoryEvaluationPlanInternal =
+  internalAction({
+    args: {
+      eventIds: v.array(v.id("memoryWorkflowEvents")),
+    },
+    handler: async (ctx, { eventIds }): Promise<MemoryEvaluationPlan> => {
+      const emptyPlan = (
+        ignoredReason: string,
+        summary: string
+      ): MemoryEvaluationPlan => ({
+        status: "ignored",
+        ignoredReason,
+        summary,
+        promptVersion: MEMORY_EVALUATOR_PROMPT_VERSION,
+        drafts: [],
+        queryPerformanceUpdates: [],
+        retrievalStats: {
+          relevantMemories: 0,
+          semanticMatches: 0,
+          matchedQueries: 0,
+        },
+      });
+
+      if (eventIds.length === 0) {
+        return emptyPlan(
+          "empty_batch",
+          "Qualification batch contained no events."
+        );
+      }
+
+      const events = (
+        await Promise.all(
+          eventIds.map((eventId) =>
+            ctx.runQuery(
+              internal.evaluator.getMemoryWorkflowEventByIdInternal,
+              { eventId }
+            )
+          )
+        )
+      ).filter(
+        (event): event is Doc<"memoryWorkflowEvents"> =>
+          event !== null && event.eventType === "qualification_completed"
+      );
+
+      if (events.length === 0) {
+        return emptyPlan(
+          "missing_events",
+          "Qualification batch events no longer exist."
+        );
+      }
+
+      const workspace = await ctx.runQuery(internal.workspaces.getById, {
+        workspaceId: events[0].workspaceId,
+      });
+      if (!workspace) {
+        return emptyPlan(
+          "missing_workspace",
+          "Workspace no longer exists for qualification batch."
+        );
+      }
+
+      const validEntries: Array<{
+        event: Doc<"memoryWorkflowEvents">;
+        prospect: Doc<"prospects">;
+        matchedKeywords: string[];
+        score: number;
+        qualified: boolean;
+        reasoning: string;
+        evidenceHighlights: string[];
+      }> = [];
+
+      for (const event of events) {
+        if (event.workspaceId !== workspace._id || !event.prospectId) {
+          continue;
+        }
+        if (!isCurrentTargetingLearning(event, workspace)) {
+          continue;
+        }
+        const prospect = await ctx.runQuery(
+          internal.prospects.getProspectInternal,
+          { prospectId: event.prospectId }
+        );
+        if (!prospect || prospect.workspaceId !== workspace._id) {
+          continue;
+        }
+        if (
+          !isUsableQualificationVerification(prospect.qualificationVerification)
+        ) {
+          continue;
+        }
+        const matchedKeywords = coerceStringArray(
+          prospect.qualificationVerification?.discoveryQueries
+        );
+        const qualified =
+          (isRecord(event.payload) && event.payload.qualified === true) ||
+          prospect.qualificationStatus === "qualified";
+        const score =
+          isRecord(event.payload) && typeof event.payload.score === "number"
+            ? event.payload.score
+            : (prospect.qualificationScore ?? 0);
+        const reasoning =
+          (isRecord(event.payload)
+            ? getStringProperty(event.payload, "reasoning")
+            : undefined) ||
+          prospect.matchReason ||
+          "No reasoning recorded";
+        validEntries.push({
+          event,
+          prospect,
+          matchedKeywords,
+          score,
+          qualified,
+          reasoning,
+          evidenceHighlights:
+            extractVerifiedQualificationEvidenceHighlights(prospect),
+        });
+      }
+
+      if (validEntries.length === 0) {
+        return emptyPlan(
+          "no_valid_qualification_events_in_batch",
+          `Skipped batch of ${events.length} qualification event(s) because none had current targeting and validated evidence.`
+        );
+      }
+
+      if (validEntries.length === 1) {
+        return await ctx.runAction(
+          internal.evaluator.buildMemoryEvaluationPlanInternal,
+          { eventId: validEntries[0].event._id }
+        );
+      }
+
+      const keywordStats = new Map<
+        string,
+        { keyword: string; total: number; qualified: number }
+      >();
+      let qualifiedCount = 0;
+      let scoreSum = 0;
+      const qualifiedSamples: Array<{
+        title?: string;
+        score: number;
+        matchedKeywords: string[];
+        reasoning: string;
+        evidenceHighlights?: string[];
+      }> = [];
+      const disqualifiedSamples: Array<{
+        title?: string;
+        score: number;
+        matchedKeywords: string[];
+        reasoning: string;
+      }> = [];
+
+      for (const entry of validEntries) {
+        scoreSum += entry.score;
+        if (entry.qualified) {
+          qualifiedCount += 1;
+          qualifiedSamples.push({
+            title: entry.prospect.title,
+            score: entry.score,
+            matchedKeywords: entry.matchedKeywords,
+            reasoning: entry.reasoning,
+            evidenceHighlights: entry.evidenceHighlights,
+          });
+        } else {
+          disqualifiedSamples.push({
+            title: entry.prospect.title,
+            score: entry.score,
+            matchedKeywords: entry.matchedKeywords,
+            reasoning: entry.reasoning,
+          });
+        }
+
+        const seenCanonicalHashesForProspect = new Set<string>();
+        for (const rawKeyword of entry.matchedKeywords) {
+          const normalized = rawKeyword.trim();
+          if (!normalized) continue;
+          const canonicalHash = buildKeywordCanonicalRecord({
+            type: "social_query",
+            value: normalized,
+          }).canonicalHash;
+          if (seenCanonicalHashesForProspect.has(canonicalHash)) continue;
+          seenCanonicalHashesForProspect.add(canonicalHash);
+          const existing = keywordStats.get(canonicalHash) ?? {
+            keyword: normalized,
+            total: 0,
+            qualified: 0,
+          };
+          existing.total += 1;
+          if (entry.qualified) {
+            existing.qualified += 1;
+          }
+          keywordStats.set(canonicalHash, existing);
+        }
+      }
+
+      const topMatchedKeywords = [...keywordStats.values()].sort(
+        (left, right) =>
+          right.qualified - left.qualified || right.total - left.total
+      );
+      const priorMemoryContext = await ctx.runQuery(
+        internal.memory.findRelevantBuiltInAgentMemoriesInternal,
+        {
+          userId: String(workspace.userId),
+          workspaceId: String(workspace._id),
+          query: [
+            workspace.description,
+            ...topMatchedKeywords.slice(0, 8).map((item) => item.keyword),
+          ]
+            .filter(Boolean)
+            .join(" "),
+          limit: 6,
+        }
+      );
+
+      const distillation = await distillQualificationBatchLearningDetailed({
+        workspaceName: workspace.name,
+        workspaceDescription: workspace.description,
+        useCaseKey: workspace.useCaseKey,
+        totalChecked: validEntries.length,
+        qualifiedCount,
+        disqualifiedCount: validEntries.length - qualifiedCount,
+        averageScore: scoreSum / validEntries.length,
+        topMatchedKeywords,
+        qualifiedSamples,
+        disqualifiedSamples,
+        priorMemoryContext: priorMemoryContext.map(
+          (memory: { promptLine: string }) => memory.promptLine
+        ),
+      });
+
+      const now = getCurrentUTCTimestamp();
+      const qualifiedKeywords = topMatchedKeywords
+        .filter((item) => item.qualified > 0)
+        .map((item) => item.keyword);
+      const baseQueryUpdates = await resolveMatchedQueryPerformanceUpdates(
+        ctx,
+        {
+          workspaceId: workspace._id,
+          matchedKeywords: qualifiedKeywords,
+          lastUsedAt: now,
+        }
+      );
+      const qualifiedCountByCanonicalHash = new Map<string, number>();
+      for (const item of topMatchedKeywords) {
+        if (item.qualified <= 0) continue;
+        const canonical = buildKeywordCanonicalRecord({
+          type: "social_query",
+          value: item.keyword,
+        });
+        qualifiedCountByCanonicalHash.set(
+          canonical.canonicalHash,
+          (qualifiedCountByCanonicalHash.get(canonical.canonicalHash) ?? 0) +
+            item.qualified
+        );
+      }
+      const queryPerformanceUpdates = baseQueryUpdates.map((update) => ({
+        ...update,
+        qualifiedCountDelta:
+          qualifiedCountByCanonicalHash.get(update.canonicalHash) ?? undefined,
+      }));
+
+      const relatedQueries = topMatchedKeywords
+        .slice(0, 5)
+        .map((item) => item.keyword);
+
+      return {
+        status: "apply",
+        summary: `Qualification batch evaluator distilled ${distillation.drafts.length} reusable lesson(s) from ${validEntries.length} prospect(s).`,
+        promptVersion: MEMORY_EVALUATOR_PROMPT_VERSION,
+        model: distillation.telemetry.model,
+        workspaceId: String(workspace._id),
+        drafts: distillation.drafts.map((draft) => ({
+          source: "qualification",
+          category: draft.category,
+          title: draft.title,
+          summary: draft.summary,
+          confidence: draft.confidence,
+          impactScore: draft.impactScore ?? 0.5,
+          prospectId: undefined,
+          signals: draft.signals ?? [],
+          evidence: draft.evidence ?? [],
+          relatedQueries: draft.relatedQueries ?? relatedQueries,
+          narrative: draft.narrative ?? draft.summary,
+        })),
+        queryPerformanceUpdates,
+        retrievalStats: {
+          relevantMemories: priorMemoryContext.length,
+          semanticMatches: 0,
+          matchedQueries: queryPerformanceUpdates.length,
+        },
+        telemetry: buildTelemetryPayload({
+          event: validEntries[0].event,
+          model: distillation.telemetry.model,
+          request: {
+            batchSize: validEntries.length,
+            eventIds: validEntries.map((entry) => String(entry.event._id)),
+            distillation: distillation.telemetry.request,
+          },
+          response: distillation.telemetry.response,
+          providerMetadata: distillation.telemetry.providerMetadata,
+          usage: distillation.telemetry.usage,
+        }),
+      };
+    },
+  });
+
 export const indexPromotedAgentMemoryInternal = internalAction({
   args: {
     workspaceId: v.string(),
@@ -1074,6 +1422,8 @@ export const applyMemoryEvaluationPlanInternal = internalMutation({
     telemetryResponse: v.optional(v.any()),
     telemetryProviderMetadata: v.optional(v.any()),
     telemetryUsage: v.optional(v.any()),
+    isBatch: v.optional(v.boolean()),
+    batchEventIds: v.optional(v.array(v.id("memoryWorkflowEvents"))),
     styleMetadata: v.optional(
       v.object({
         platform: v.union(v.literal("twitter"), v.literal("linkedin")),
@@ -1110,7 +1460,46 @@ export const applyMemoryEvaluationPlanInternal = internalMutation({
     }
     // A preview can be removed while model evaluation is in flight. Validate
     // and apply atomically so deleted sources never promote stale lessons.
-    if (event.prospectId) {
+    // For multi-prospect batches, only skip when every source prospect in the
+    // batch has been removed while the evaluator ran.
+    if (args.isBatch) {
+      const sourceEvents =
+        args.batchEventIds && args.batchEventIds.length > 0
+          ? (
+              await Promise.all(args.batchEventIds.map((id) => ctx.db.get(id)))
+            ).filter((row): row is Doc<"memoryWorkflowEvents"> => row !== null)
+          : [event];
+      const prospectIds = Array.from(
+        new Set(
+          sourceEvents
+            .map((row) => row.prospectId)
+            .filter((id): id is Id<"prospects"> => id !== undefined)
+        )
+      );
+      if (prospectIds.length > 0) {
+        const existingProspects = await Promise.all(
+          prospectIds.map((id) => ctx.db.get(id))
+        );
+        const validProspects = existingProspects.filter(
+          (row): row is Doc<"prospects"> => row !== null
+        );
+        if (validProspects.length === 0) {
+          return {
+            skipped: true,
+            promotedMemoryIds: [],
+            suggestionIds: [],
+            promotedMemoryCount: 0,
+            suggestedMemoryCount: 0,
+            queryPerformanceUpdateCount: 0,
+          };
+        }
+        if (
+          validProspects.some((row) => row.workspaceId !== args.workspaceId)
+        ) {
+          throw new Error("Memory evaluation prospect workspace mismatch");
+        }
+      }
+    } else if (event.prospectId) {
       const prospect = await ctx.db.get(event.prospectId);
       if (!prospect) {
         return {
@@ -1487,6 +1876,7 @@ export const retryWorkspaceMemoryEvaluations = action({
         internal.workflows.memory.enqueueWorkspaceMemoryEvaluationInternal,
         {
           workspaceId,
+          forceFlush: true,
         }
       );
     }

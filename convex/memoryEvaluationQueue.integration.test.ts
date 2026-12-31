@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import schema from "./schema";
+import { MEMORY_EVALUATION_LEGACY_WORK_STALE_MS } from "./lib/memoryEvaluationQueueCore";
 
 const modules = import.meta.glob("./**/*.ts");
 const WORKPOOL_NAMES = [
@@ -500,5 +501,233 @@ describe("memory evaluation workspace queue", () => {
         }
       )
     ).toEqual({ eventId, workId: "new-work" });
+  });
+
+  test("buffers fresh qualification events, flushes at threshold of 20, and caps at 25", async () => {
+    vi.useFakeTimers();
+    const baseTime = Date.parse("2026-12-31T10:00:00.000Z");
+    vi.setSystemTime(baseTime);
+    const t = convexTest(schema, modules);
+    const workspace = await seedWorkspace(t, "batch-threshold");
+
+    for (let i = 0; i < 19; i++) {
+      await insertEvent(t, {
+        workspaceId: workspace.workspaceId,
+        suffix: `batch-q-${i}`,
+        occurredAt: baseTime + i,
+      });
+    }
+
+    const buffered = await t.mutation(
+      internal.workflows.memory.prepareMemoryEvaluationQueueEnqueueInternal,
+      { workspaceId: workspace.workspaceId }
+    );
+    expect(buffered).toEqual({
+      shouldEnqueue: false,
+      reason: "buffered",
+      eventId: null,
+      enqueueToken: null,
+    });
+
+    await insertEvent(t, {
+      workspaceId: workspace.workspaceId,
+      suffix: "batch-q-19",
+      occurredAt: baseTime + 19,
+    });
+
+    const ready = await t.mutation(
+      internal.workflows.memory.prepareMemoryEvaluationQueueEnqueueInternal,
+      { workspaceId: workspace.workspaceId }
+    );
+    expect(ready.shouldEnqueue).toBe(true);
+    expect(ready.reason).toBe("queued");
+
+    const begun = await t.mutation(
+      internal.workflows.memory.beginMemoryEvaluationQueueWorkInternal,
+      {
+        workspaceId: workspace.workspaceId,
+        enqueueToken: ready.enqueueToken ?? undefined,
+      }
+    );
+    expect(begun.eventId).not.toBeNull();
+    if (begun.eventId === null) throw new Error("Expected batch event");
+    expect(begun.batchEventIds).toHaveLength(20);
+  });
+
+  test("flushes a partial buffered batch on forceFlush (cycle end) or after 10 minutes", async () => {
+    vi.useFakeTimers();
+    const baseTime = Date.parse("2026-12-31T10:00:00.000Z");
+    vi.setSystemTime(baseTime);
+    const t = convexTest(schema, modules);
+    const workspace = await seedWorkspace(t, "batch-flush-triggers");
+
+    await insertEvent(t, {
+      workspaceId: workspace.workspaceId,
+      suffix: "partial-1",
+      occurredAt: baseTime,
+    });
+    await insertEvent(t, {
+      workspaceId: workspace.workspaceId,
+      suffix: "partial-2",
+      occurredAt: baseTime + 1,
+    });
+
+    expect(
+      (
+        await t.mutation(
+          internal.workflows.memory.prepareMemoryEvaluationQueueEnqueueInternal,
+          { workspaceId: workspace.workspaceId }
+        )
+      ).reason
+    ).toBe("buffered");
+
+    // Cycle end force-flush drains the partial batch immediately.
+    const forced = await t.mutation(
+      internal.workflows.memory.prepareMemoryEvaluationQueueEnqueueInternal,
+      { workspaceId: workspace.workspaceId, forceFlush: true }
+    );
+    expect(forced.shouldEnqueue).toBe(true);
+    expect(forced.reason).toBe("queued");
+
+    // Staleness window drains a fresh partial batch after 10 minutes.
+    const staleWorkspace = await seedWorkspace(t, "batch-staleness");
+    await insertEvent(t, {
+      workspaceId: staleWorkspace.workspaceId,
+      suffix: "stale-1",
+      occurredAt: baseTime,
+    });
+    await insertEvent(t, {
+      workspaceId: staleWorkspace.workspaceId,
+      suffix: "stale-2",
+      occurredAt: baseTime + 1,
+    });
+    expect(
+      (
+        await t.mutation(
+          internal.workflows.memory.prepareMemoryEvaluationQueueEnqueueInternal,
+          { workspaceId: staleWorkspace.workspaceId }
+        )
+      ).reason
+    ).toBe("buffered");
+
+    vi.setSystemTime(baseTime + 10 * 60 * 1000);
+    const afterStale = await t.mutation(
+      internal.workflows.memory.prepareMemoryEvaluationQueueEnqueueInternal,
+      { workspaceId: staleWorkspace.workspaceId }
+    );
+    expect(afterStale.shouldEnqueue).toBe(true);
+    expect(afterStale.reason).toBe("queued");
+  });
+
+  test("never mixes targetingFingerprint groups and recovers all activeEventIds on stale batch work", async () => {
+    vi.useFakeTimers();
+    const baseTime = Date.parse("2026-12-31T10:00:00.000Z");
+    vi.setSystemTime(baseTime);
+    const t = convexTest(schema, modules);
+    const workspace = await seedWorkspace(t, "batch-fp-isolation");
+
+    const fpAIds: Id<"memoryWorkflowEvents">[] = [];
+    const fpBIds: Id<"memoryWorkflowEvents">[] = [];
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 2; i++) {
+        fpAIds.push(
+          await ctx.db.insert("memoryWorkflowEvents", {
+            workspaceId: workspace.workspaceId,
+            targetingFingerprint: "fp-a",
+            eventType: "qualification_completed",
+            status: "pending",
+            sourceType: "prospect",
+            sourceId: `a-${i}`,
+            eventKey: `fp-a-${i}`,
+            occurredAt: baseTime + i,
+          })
+        );
+      }
+      fpBIds.push(
+        await ctx.db.insert("memoryWorkflowEvents", {
+          workspaceId: workspace.workspaceId,
+          targetingFingerprint: "fp-b",
+          eventType: "qualification_completed",
+          status: "pending",
+          sourceType: "prospect",
+          sourceId: "b-0",
+          eventKey: "fp-b-0",
+          occurredAt: baseTime + 10,
+        })
+      );
+    });
+
+    const prepared = await t.mutation(
+      internal.workflows.memory.prepareMemoryEvaluationQueueEnqueueInternal,
+      { workspaceId: workspace.workspaceId, forceFlush: true }
+    );
+    expect(prepared.shouldEnqueue).toBe(true);
+
+    const begun = await t.mutation(
+      internal.workflows.memory.beginMemoryEvaluationQueueWorkInternal,
+      {
+        workspaceId: workspace.workspaceId,
+        enqueueToken: prepared.enqueueToken ?? undefined,
+      }
+    );
+    expect(begun.eventId).not.toBeNull();
+    if (begun.eventId === null) throw new Error("Expected batch event");
+    expect(begun.batchEventIds).toEqual(fpAIds);
+    expect(begun.batchEventIds).not.toContain(fpBIds[0]);
+
+    // Simulate stale in-flight batch work and verify ALL events return to pending.
+    await t.run(async (ctx) => {
+      for (const id of fpAIds) {
+        await ctx.db.patch(id, {
+          status: "processing",
+          evaluatorWorkflowId: begun.workId ?? undefined,
+        });
+      }
+    });
+    vi.setSystemTime(baseTime + MEMORY_EVALUATION_LEGACY_WORK_STALE_MS + 1);
+    await t.mutation(
+      internal.workflows.memory.prepareMemoryEvaluationQueueEnqueueInternal,
+      { workspaceId: workspace.workspaceId }
+    );
+
+    const recovered = await t.run(async (ctx) =>
+      Promise.all(fpAIds.map((id) => ctx.db.get("memoryWorkflowEvents", id)))
+    );
+    expect(recovered.every((row) => row?.status === "pending")).toBe(true);
+    expect(
+      recovered.every((row) => row?.evaluatorWorkflowId === undefined)
+    ).toBe(true);
+  });
+
+  test("paused workspace never flushes buffered qualification events", async () => {
+    vi.useFakeTimers();
+    const baseTime = Date.parse("2026-12-31T10:00:00.000Z");
+    vi.setSystemTime(baseTime);
+    const t = convexTest(schema, modules);
+    const workspace = await seedWorkspace(t, "batch-paused");
+    await t.run(async (ctx) => {
+      await ctx.db.patch(workspace.workspaceId, {
+        prospectingWorkflowStatus: "stopped",
+      });
+    });
+
+    for (let i = 0; i < 20; i++) {
+      await insertEvent(t, {
+        workspaceId: workspace.workspaceId,
+        suffix: `paused-q-${i}`,
+        occurredAt: baseTime - 60_000 + i,
+      });
+    }
+
+    const prepared = await t.mutation(
+      internal.workflows.memory.prepareMemoryEvaluationQueueEnqueueInternal,
+      { workspaceId: workspace.workspaceId, forceFlush: true }
+    );
+    expect(prepared).toEqual({
+      shouldEnqueue: false,
+      reason: "workspace_paused",
+      eventId: null,
+      enqueueToken: null,
+    });
   });
 });

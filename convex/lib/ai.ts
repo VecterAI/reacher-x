@@ -7,6 +7,7 @@ import {
   generateText,
   NoObjectGeneratedError,
   Output,
+  wrapLanguageModel,
   type JSONValue,
 } from "ai";
 import { z } from "zod";
@@ -16,6 +17,7 @@ import { env } from "../_generated/server";
 import type { ActionCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
 import { internal } from "../_generated/api";
+import { structuredPromptCacheMiddleware } from "./agentMetadata";
 import { getConfiguredModel } from "./modelConfigHelpers";
 import {
   combineStructuredGenerationErrors,
@@ -434,16 +436,18 @@ export const OUTREACH_AGENT_PROVIDER_OPTIONS: OpenRouterProviderOptions =
 
 /**
  * OpenAI GPT-5.6+ and GPT-6 models support OpenRouter's explicit prompt-cache
- * mode. The corresponding cache breakpoint is added by
- * outreachPromptCacheMiddleware after the stable agent instructions and
- * current workspace context.
+ * mode. The corresponding cache breakpoint is added by prompt-cache middleware
+ * after the stable instructions and workspace context.
  */
-export const OUTREACH_AGENT_PROMPT_CACHE_OPTIONS = {
+export const EXPLICIT_PROMPT_CACHE_OPTIONS = {
   prompt_cache_options: {
     mode: "explicit",
     ttl: "30m",
   },
 } as const satisfies Record<string, JSONValue>;
+
+export const OUTREACH_AGENT_PROMPT_CACHE_OPTIONS =
+  EXPLICIT_PROMPT_CACHE_OPTIONS;
 
 /**
  * Vision-capable turns are pinned to Kimi and must stay on a true multimodal
@@ -619,8 +623,17 @@ export function extractUsage(result: {
     rawCost !== undefined ? parseFloat(String(rawCost)) : undefined;
   const cost =
     parsedCost !== undefined && isFinite(parsedCost) ? parsedCost : undefined;
+  const rawMetadataCachedTokens =
+    metadata?.usage?.prompt_tokens_details?.cached_tokens;
+  const parsedMetadataCachedTokens =
+    typeof rawMetadataCachedTokens === "number" &&
+    Number.isFinite(rawMetadataCachedTokens)
+      ? rawMetadataCachedTokens
+      : undefined;
   const cacheReadTokens =
-    usage.inputTokenDetails?.cacheReadTokens ?? usage.cachedInputTokens;
+    usage.inputTokenDetails?.cacheReadTokens ??
+    usage.cachedInputTokens ??
+    parsedMetadataCachedTokens;
 
   return {
     inputTokens: usage.inputTokens ?? usage.promptTokens ?? 0,
@@ -766,6 +779,19 @@ interface RobustGenerateObjectOptions<T> {
    * intentionally recover with deterministic fallback data.
    */
   failureLogLevel?: JsonFailureLogLevel;
+  /**
+   * Workspace-stable context placed inside the cacheable system prefix, after
+   * `system` and before the volatile user `prompt`.
+   */
+  stableContext?: string;
+  /**
+   * Enable OpenRouter explicit prompt caching + optional sticky `session_id`
+   * when the resolved model supports explicit caching.
+   */
+  promptCache?: {
+    enabled?: boolean;
+    sessionId?: string;
+  };
   /** Optional per-attempt usage telemetry into agentUsageEvents. */
   telemetry?: StructuredGenerationTelemetry;
 }
@@ -779,6 +805,7 @@ export async function robustGenerateObject<T>({
   operation,
   schema,
   system,
+  stableContext,
   prompt,
   temperature = 0.5,
   maxOutputTokens,
@@ -789,6 +816,7 @@ export async function robustGenerateObject<T>({
   nativeStructuredOutput = false,
   normalizeParsed,
   failureLogLevel = "error",
+  promptCache,
   telemetry,
 }: RobustGenerateObjectOptions<T>): Promise<{
   object: T;
@@ -802,6 +830,7 @@ export async function robustGenerateObject<T>({
         operation,
         schema,
         system,
+        stableContext,
         prompt,
         temperature,
         maxOutputTokens,
@@ -811,6 +840,7 @@ export async function robustGenerateObject<T>({
         nativeStructuredOutput,
         normalizeParsed,
         failureLogLevel,
+        promptCache,
         telemetry,
       });
     } catch (error) {
@@ -827,6 +857,7 @@ export async function robustGenerateObject<T>({
           operation,
           schema,
           system,
+          stableContext,
           prompt,
           temperature,
           maxOutputTokens,
@@ -837,6 +868,7 @@ export async function robustGenerateObject<T>({
           nativeStructuredOutput,
           normalizeParsed,
           failureLogLevel,
+          promptCache,
           telemetry,
         });
       } catch (fallbackError) {
@@ -853,6 +885,7 @@ export async function robustGenerateObject<T>({
       operation,
       schema,
       system,
+      stableContext,
       prompt,
       temperature,
       maxOutputTokens,
@@ -862,6 +895,7 @@ export async function robustGenerateObject<T>({
       nativeStructuredOutput,
       normalizeParsed,
       failureLogLevel,
+      promptCache,
       telemetry,
     });
   } catch (error) {
@@ -878,6 +912,7 @@ export async function robustGenerateObject<T>({
         operation,
         schema,
         system,
+        stableContext,
         prompt,
         temperature,
         maxOutputTokens,
@@ -887,6 +922,7 @@ export async function robustGenerateObject<T>({
         nativeStructuredOutput,
         normalizeParsed,
         failureLogLevel,
+        promptCache,
         telemetry,
       });
     } catch (fallbackError) {
@@ -906,6 +942,7 @@ export async function generateTextWithJsonParse<T>({
   operation,
   schema,
   system,
+  stableContext,
   prompt,
   temperature = 0.5,
   maxOutputTokens,
@@ -915,6 +952,7 @@ export async function generateTextWithJsonParse<T>({
   nativeStructuredOutput = false,
   normalizeParsed,
   failureLogLevel = "error",
+  promptCache,
   telemetry,
 }: RobustGenerateObjectOptions<T>): Promise<{
   object: T;
@@ -925,6 +963,32 @@ export async function generateTextWithJsonParse<T>({
   const provider = createAIProvider();
   const modelConfig = getModelForRouting(routing);
   const jsonSchema = JSON.stringify(z.toJSONSchema(schema), null, 2);
+  const systemWithSchema = `${system}\n\nIMPORTANT: You MUST respond with ONLY valid JSON. No markdown, no explanations, just one JSON object that validates against the provided JSON Schema.\n\nReturn exactly one JSON object matching this JSON Schema:\n${jsonSchema}\n\nDo not rename keys. Do not wrap the object in another property. Do not return an array unless the schema root is an array.`;
+  const trimmedStableContext = stableContext?.trim();
+  const effectiveSystem = trimmedStableContext
+    ? `${systemWithSchema}\n\n${trimmedStableContext}`
+    : systemWithSchema;
+  const useExplicitPromptCache = Boolean(
+    promptCache?.enabled && supportsExplicitPromptCaching(modelConfig.model)
+  );
+  const providerModelSettings =
+    nativeStructuredOutput || useExplicitPromptCache
+      ? {
+          ...(nativeStructuredOutput
+            ? { plugins: [{ id: "response-healing" }] }
+            : {}),
+          ...(useExplicitPromptCache
+            ? {
+                extraBody: {
+                  ...EXPLICIT_PROMPT_CACHE_OPTIONS,
+                  ...(promptCache?.sessionId
+                    ? { session_id: promptCache.sessionId.slice(0, 256) }
+                    : {}),
+                },
+              }
+            : {}),
+        }
+      : undefined;
   const attempts: StructuredGenerationAttempt[] = [];
   const ignoredProviders = new Set<string>();
 
@@ -945,15 +1009,20 @@ export async function generateTextWithJsonParse<T>({
     let stepUsage: ReturnType<typeof extractUsage> | undefined;
 
     try {
+      const baseModel = provider(
+        modelConfig.model,
+        providerModelSettings as any
+      ) as any;
+      const model = useExplicitPromptCache
+        ? wrapLanguageModel({
+            model: baseModel,
+            middleware: [structuredPromptCacheMiddleware],
+          })
+        : baseModel;
       const result = await generateText({
-        model: provider(
-          modelConfig.model,
-          nativeStructuredOutput
-            ? { plugins: [{ id: "response-healing" }] }
-            : undefined
-        ) as any,
-        system: `${system}\n\nIMPORTANT: You MUST respond with ONLY valid JSON. No markdown, no explanations, just one JSON object that validates against the provided JSON Schema.`,
-        prompt: `${prompt}\n\nReturn exactly one JSON object matching this JSON Schema:\n${jsonSchema}\n\nDo not rename keys. Do not wrap the object in another property. Do not return an array unless the schema root is an array.`,
+        model,
+        system: effectiveSystem,
+        prompt,
         temperature,
         ...(maxOutputTokens ? { maxOutputTokens } : {}),
         ...(nativeStructuredOutput

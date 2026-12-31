@@ -12,6 +12,7 @@ import {
   type StructuredGenerationTelemetry,
 } from "./ai";
 import { runWithWorkspaceMemoryCompliance } from "./workspaceMemoryCompliance";
+import { createStableHash } from "./memoryHelpers";
 import { logger } from "../../shared/lib/logger";
 import { getCurrentUTCTimestamp } from "../../shared/lib/utils/time/timeUtils";
 import type { WorkspaceUseCaseKey } from "../../shared/lib/workspaceUseCases";
@@ -384,31 +385,13 @@ export async function qualifyProspectCore(
     })
     .join("\n\n");
 
-  const prompt = `## ICP (Ideal Customer Profile)
-${icpDescription || "No description provided - use general B2B prospect criteria"}
-
-${syntheticTargetingExamples || ""}
-
-## Authoritative Workspace Targeting Specification
-\`\`\`json
-${JSON.stringify(targetingSpec, null, 2)}
-\`\`\`
-
-## Target Pain Points
-${(icpPainPoints || []).join(", ") || "None specified"}
-
-## Discovery Queries (routing metadata only; never proof)
-${discoveryQueries.join(", ") || "None"}
-
-## Prospect Profile Data
-\`\`\`json
-${JSON.stringify(profileData, null, 2)}
-\`\`\`
-
-## Persisted Prospect-Authored Candidate Sources
-${sourcesContext}
-
-For every candidate source, return one evidenceDecisions entry using its exact Candidate ID.
+  const stableContext = [
+    `## ICP (Ideal Customer Profile)\n${icpDescription || "No description provided - use general B2B prospect criteria"}`,
+    syntheticTargetingExamples?.trim() || null,
+    `## Authoritative Workspace Targeting Specification\n\`\`\`json\n${JSON.stringify(targetingSpec, null, 2)}\n\`\`\``,
+    `## Target Pain Points\n${(icpPainPoints || []).join(", ") || "None specified"}`,
+    `## Current Date Context\nToday (UTC): ${formatUtcDate(now)}`,
+    `For every candidate source, return one evidenceDecisions entry using its exact Candidate ID.
 Set supportsQualification=true only when that source's own persisted text supports ICP fit.
 When true, supportingQuote must be an exact verbatim substring of Persisted text.
 When false, supportingQuote must be an empty string.
@@ -434,10 +417,21 @@ Return exactly one criterionResults entry for every targeting criterion ID.
 - Judge whether the author has the relationship requested by this workspace, not merely whether the topic occurs. An intermediary discussing someone else's need is not automatically the company-side decision-maker, but intermediaries are valid when the user's goal includes them.
 - supportsQualification must reflect usefulness for the stated goal, not just a topic match. An explicit refusal of the very service the user wants to offer is counterevidence of that fit. This is contextual, never a universal ban on any profession or account type.
 - Prior lessons and generated ICPs are context, not authority to invent mandatory criteria. Keep criterion verdicts factual and identical for the same evidence even when the criterion changes from preferred to required; importance changes scoring, not facts.
-- Do not convert preferences into requirements and do not ignore explicit exclusions.
+- Do not convert preferences into requirements and do not ignore explicit exclusions.`,
+  ]
+    .filter((section): section is string => Boolean(section))
+    .join("\n\n");
 
-## Current Date Context
-Today (UTC): ${formatUtcDate(now)}
+  const prompt = `## Discovery Queries (routing metadata only; never proof)
+${discoveryQueries.join(", ") || "None"}
+
+## Prospect Profile Data
+\`\`\`json
+${JSON.stringify(profileData, null, 2)}
+\`\`\`
+
+## Persisted Prospect-Authored Candidate Sources
+${sourcesContext}
 
 ## Candidate Evidence Recency
 ${buildEvidenceRecencySummary({
@@ -456,6 +450,8 @@ ${similarDisqualifiedCases?.join("\n") || "None"}
 
 Evaluate this prospect against the ICP.`;
 
+  const cacheSessionId = `qualify:${telemetry?.workspaceId ? String(telemetry.workspaceId) : "replay"}:${createStableHash(stableContext).slice(0, 16)}`;
+
   try {
     const generateQualificationCandidate = async (repairInstruction?: string) =>
       await robustGenerateObject({
@@ -464,9 +460,14 @@ Evaluate this prospect against the ICP.`;
         system: [buildQualificationPrompt(useCaseKey), workspaceMemoryPolicy]
           .filter(Boolean)
           .join("\n\n"),
+        stableContext,
         prompt: repairInstruction
           ? `${prompt}\n\nThe previous candidate violated workspace policy. Regenerate the complete object with this repair: ${repairInstruction}`
           : prompt,
+        promptCache: {
+          enabled: true,
+          sessionId: cacheSessionId,
+        },
         routing,
         maxOutputTokens: MAX_QUALIFICATION_OUTPUT_TOKENS,
         // The onboarding route uses the established JSON + schema validation
@@ -478,7 +479,7 @@ Evaluate this prospect against the ICP.`;
       Awaited<ReturnType<typeof generateQualificationCandidate>>
     >({
       instructions: complianceInstructions ?? [],
-      taskContext: prompt,
+      taskContext: `${stableContext}\n\n${prompt}`,
       maxAttempts: 2,
       serialize: (result) => JSON.stringify(result.object),
       generate: generateQualificationCandidate,

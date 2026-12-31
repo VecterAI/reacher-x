@@ -313,6 +313,97 @@ export async function distillQualificationLearning(
   return result.drafts;
 }
 
+export type QualificationBatchSample = {
+  title?: string;
+  score: number;
+  matchedKeywords: string[];
+  reasoning: string;
+  evidenceHighlights?: string[];
+};
+
+export async function distillQualificationBatchLearningDetailed(
+  args: DistillBaseArgs & {
+    totalChecked: number;
+    qualifiedCount: number;
+    disqualifiedCount: number;
+    averageScore: number;
+    topMatchedKeywords: Array<{
+      keyword: string;
+      total: number;
+      qualified: number;
+    }>;
+    qualifiedSamples: QualificationBatchSample[];
+    disqualifiedSamples: QualificationBatchSample[];
+    priorMemoryContext?: string[];
+  }
+): Promise<DistillationResult> {
+  const system = `You distill reusable qualification lessons from a batch of checked prospects for a self-improving prospecting system.
+
+Look strictly for recurring patterns that show up across multiple prospects in the batch.
+Ignore one-off quirks about a single person or company.
+If the batch does not reveal any durable recurring pattern, return {"memories": []}.
+
+Memory categories:
+- qualification_win_pattern: a recurring positive signal that predicts qualification across multiple wins
+- qualification_false_positive_pattern: a recurring misleading signal or false-positive pattern across multiple disqualifications`;
+
+  const formatSample = (sample: QualificationBatchSample, index: number) => {
+    const quotes = (sample.evidenceHighlights ?? [])
+      .slice(0, 2)
+      .map((quote) => `"${truncateMemoryText(quote, 140)}"`)
+      .join("; ");
+    const parts = [
+      `${index + 1}. Title: ${sample.title || "Unknown"}`,
+      `Score: ${sample.score}`,
+      `Keywords: ${sample.matchedKeywords.join(", ") || "None"}`,
+      `Reason: ${truncateMemoryText(sample.reasoning, 220)}`,
+    ];
+    if (quotes) {
+      parts.push(`Quotes: ${quotes}`);
+    }
+    return `- ${parts.join(" | ")}`;
+  };
+
+  const keywordLines = args.topMatchedKeywords
+    .slice(0, 12)
+    .map(
+      (item) => `- ${item.keyword}: ${item.qualified}/${item.total} qualified`
+    )
+    .join("\n");
+
+  const prompt = `Workspace: ${args.workspaceName}
+Workspace description:
+${args.workspaceDescription}
+
+${buildUseCaseContext(args.useCaseKey)}
+
+Batch summary:
+- Total checked: ${args.totalChecked}
+- Qualified: ${args.qualifiedCount}
+- Disqualified: ${args.disqualifiedCount}
+- Average score: ${Math.round(args.averageScore)}
+
+Top matched keywords (qualified/total):
+${keywordLines || "- None"}
+
+Qualified samples (${args.qualifiedSamples.length}):
+${args.qualifiedSamples.slice(0, 10).map(formatSample).join("\n") || "- None"}
+
+Disqualified samples (${args.disqualifiedSamples.length}):
+${args.disqualifiedSamples.slice(0, 15).map(formatSample).join("\n") || "- None"}
+
+Prior memory context:
+${args.priorMemoryContext?.map((line) => `- ${line}`).join("\n") || "- None"}
+
+Distill up to 2 durable, recurring qualification lessons across this batch. Prefer one strong cross-batch pattern over two weak ones. Return {"memories": []} if nothing clearly repeats.`;
+
+  return await runDistillation({
+    operation: "distillQualificationBatchLearning",
+    system,
+    prompt,
+  });
+}
+
 export async function distillEnrichmentLearningDetailed(
   args: DistillBaseArgs & {
     prospectName: string;

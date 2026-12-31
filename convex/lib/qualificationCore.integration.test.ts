@@ -290,14 +290,68 @@ describe("direct strong qualification and profile evidence", () => {
       response("not_matched")
     );
     await qualifyProspectCore(params);
-    const prompt = vi.mocked(robustGenerateObject).mock.calls[0]?.[0].prompt;
-    expect(prompt).toContain("profile or either language criterion");
-    expect(prompt).toContain("profileLanguage / LinkedIn profile language");
-    expect(prompt).toContain("Английский");
-    expect(prompt).toContain(
+    const stableContext =
+      vi.mocked(robustGenerateObject).mock.calls[0]?.[0].stableContext;
+    expect(stableContext).toContain("profile or either language criterion");
+    expect(stableContext).toContain(
+      "profileLanguage / LinkedIn profile language"
+    );
+    expect(stableContext).toContain("Английский");
+    expect(stableContext).toContain(
       "Do not treat omitting that language from a languages list as counterevidence"
     );
-    expect(prompt).toContain("bare headline or job title");
+    expect(stableContext).toContain("bare headline or job title");
+  });
+
+  test("two candidates in the same workspace share identical cached prefix and session ID while volatile data stays in prompt", async () => {
+    vi.mocked(robustGenerateObject)
+      .mockResolvedValueOnce(response("not_matched"))
+      .mockResolvedValueOnce(response("not_matched"));
+
+    await qualifyProspectCore({
+      ...params,
+      routing: "onboarding",
+      profileData: { id_str: "candidate-a", bio: "Candidate Alpha" },
+      evidencePosts: [
+        {
+          id_str: "post-a",
+          url: "https://x.com/alpha/status/post-a",
+          full_text: "Alpha unique tweet text",
+          user: { id_str: "candidate-a" },
+          created_at: "2026-09-04T12:00:00Z",
+        },
+      ],
+      now: Date.parse("2026-09-05T12:00:00Z"),
+    });
+    await qualifyProspectCore({
+      ...params,
+      routing: "onboarding",
+      profileData: { id_str: "candidate-b", bio: "Candidate Beta" },
+      evidencePosts: [
+        {
+          id_str: "post-b",
+          url: "https://x.com/beta/status/post-b",
+          full_text: "Beta unique tweet text",
+          user: { id_str: "candidate-b" },
+          created_at: "2026-09-04T12:00:00Z",
+        },
+      ],
+      now: Date.parse("2026-09-05T12:00:00Z"),
+    });
+
+    const firstCall = vi.mocked(robustGenerateObject).mock.calls[0]?.[0];
+    const secondCall = vi.mocked(robustGenerateObject).mock.calls[1]?.[0];
+    expect(firstCall?.system).toBe(secondCall?.system);
+    expect(firstCall?.stableContext).toBe(secondCall?.stableContext);
+    expect(firstCall?.promptCache).toEqual(secondCall?.promptCache);
+    expect(firstCall?.promptCache?.enabled).toBe(true);
+    expect(firstCall?.stableContext).toContain(spec.summary);
+    expect(firstCall?.stableContext).not.toContain("Candidate Alpha");
+    expect(firstCall?.stableContext).not.toContain("Alpha unique tweet text");
+    expect(firstCall?.prompt).toContain("Candidate Alpha");
+    expect(firstCall?.prompt).toContain("Alpha unique tweet text");
+    expect(secondCall?.prompt).toContain("Candidate Beta");
+    expect(secondCall?.prompt).toContain("Beta unique tweet text");
   });
 
   test("passive LinkedIn recruiting candidates qualify with concrete profile proof while thin low-confidence profiles still fail", async () => {

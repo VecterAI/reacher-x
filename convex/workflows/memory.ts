@@ -13,13 +13,18 @@ import { completeTenantJob } from "../lib/tenantSchedulerHelpers";
 import {
   isMemoryEvaluationLegacyWorkStale,
   isPriorityMemoryEvaluationEvent,
+  MEMORY_EVALUATION_BATCH_SCAN_LIMIT,
   MEMORY_EVALUATION_PRIORITY_SCAN_LIMIT,
+  selectMemoryEvaluationWork,
+  type MemoryEvaluationWorkSelection,
 } from "../lib/memoryEvaluationQueueCore";
+import { ensureMemoryEvaluationFlushScheduled } from "../lib/memoryCore";
 import { isWorkspaceAutomationActive } from "../lib/workspaceSystem";
 
 type MemoryEvaluationEnqueueReason =
   | "missing_event"
   | "no_pending"
+  | "buffered"
   | "queued"
   | "running"
   | "workspace_paused";
@@ -58,28 +63,50 @@ async function getWorkspaceQueueRow(
     .first();
 }
 
-async function getNextPendingMemoryWorkflowEvent(
+async function getNextPendingMemoryEvaluationWork(
   ctx: Pick<MutationCtx, "db">,
-  workspaceId: Id<"workspaces">
-) {
+  args: {
+    workspaceId: Id<"workspaces">;
+    workspace: Doc<"workspaces">;
+    now: number;
+    forceFlush?: boolean;
+  }
+): Promise<MemoryEvaluationWorkSelection<Doc<"memoryWorkflowEvents">>> {
   const recentStyleEvents = await ctx.db
     .query("memoryWorkflowEvents")
     .withIndex("by_workspace_event_type_occurred_at", (q) =>
       q
-        .eq("workspaceId", workspaceId)
+        .eq("workspaceId", args.workspaceId)
         .eq("eventType", "style_content_backfill_completed")
     )
     .order("desc")
     .take(MEMORY_EVALUATION_PRIORITY_SCAN_LIMIT);
-  const priorityEvent = recentStyleEvents.find(isPriorityMemoryEvaluationEvent);
-  if (priorityEvent) return priorityEvent;
+  const priorityRepairEvent =
+    recentStyleEvents.find(isPriorityMemoryEvaluationEvent) ?? null;
 
-  return await ctx.db
+  const pendingEvents = await ctx.db
     .query("memoryWorkflowEvents")
     .withIndex("by_workspace_status_occurred_at", (q) =>
-      q.eq("workspaceId", workspaceId).eq("status", "pending")
+      q.eq("workspaceId", args.workspaceId).eq("status", "pending")
     )
-    .first();
+    .take(MEMORY_EVALUATION_BATCH_SCAN_LIMIT);
+
+  return selectMemoryEvaluationWork({
+    pendingEvents,
+    priorityRepairEvent,
+    workspace: args.workspace,
+    now: args.now,
+    forceFlush: args.forceFlush,
+  });
+}
+
+function getQueueActiveEventIds(
+  queue: Doc<"memoryEvaluationWorkspaceQueues">
+): Id<"memoryWorkflowEvents">[] {
+  if (queue.activeEventIds && queue.activeEventIds.length > 0) {
+    return queue.activeEventIds;
+  }
+  return queue.activeEventId ? [queue.activeEventId] : [];
 }
 
 async function getMemoryEvaluationQueueWorkState(
@@ -132,8 +159,9 @@ async function recoverStaleMemoryEvaluationQueue(
     }
   }
 
-  if (queue.activeEventId) {
-    const event = await ctx.db.get("memoryWorkflowEvents", queue.activeEventId);
+  const activeEventIds = getQueueActiveEventIds(queue);
+  for (const activeEventId of activeEventIds) {
+    const event = await ctx.db.get("memoryWorkflowEvents", activeEventId);
     if (
       event?.status === "processing" &&
       event.evaluatorWorkflowId === queue.workId
@@ -169,6 +197,7 @@ async function recoverStaleMemoryEvaluationQueue(
     activeEventId: queue.activeEventId
       ? String(queue.activeEventId)
       : undefined,
+    activeEventCount: activeEventIds.length,
     queueUpdatedAt: queue.updatedAt,
   });
 
@@ -176,6 +205,7 @@ async function recoverStaleMemoryEvaluationQueue(
     status: "queued",
     workId: undefined,
     activeEventId: undefined,
+    activeEventIds: undefined,
     lastError: "Recovered stale memory evaluation queue work",
     lastEnqueuedAt: enqueueToken,
     updatedAt: now,
@@ -229,7 +259,8 @@ async function cancelMemoryEvaluationQueueWork(
 
 async function enqueueWorkspaceMemoryEvaluation(
   ctx: ActionCtx,
-  workspaceId: Id<"workspaces">
+  workspaceId: Id<"workspaces">,
+  options?: { forceFlush?: boolean }
 ): Promise<MemoryEvaluationEnqueueResult> {
   const prepared: {
     shouldEnqueue: boolean;
@@ -240,6 +271,7 @@ async function enqueueWorkspaceMemoryEvaluation(
     internal.workflows.memory.prepareMemoryEvaluationQueueEnqueueInternal,
     {
       workspaceId,
+      forceFlush: options?.forceFlush,
     }
   );
   if (!prepared.shouldEnqueue) {
@@ -330,20 +362,28 @@ async function processMemoryWorkflowEvent(
   ctx: ActionCtx,
   args: {
     eventId: Id<"memoryWorkflowEvents">;
+    batchEventIds?: Id<"memoryWorkflowEvents">[];
     workId: string;
   }
 ): Promise<MemoryEvaluationProcessResult> {
+  const isBatchRequest = Boolean(
+    args.batchEventIds && args.batchEventIds.length > 1
+  );
   const claim:
     | { status: "missing" | "terminal" | "failed" }
     | { status: "already_processing"; workflowId?: string }
-    | { status: "claimed"; runId?: Id<"memoryEvaluatorRuns"> } =
-    await ctx.runMutation(
-      internal.evaluator.claimMemoryWorkflowEventForEvaluationInternal,
-      {
-        eventId: args.eventId,
-        workflowId: args.workId,
-      }
-    );
+    | {
+        status: "claimed";
+        runId?: Id<"memoryEvaluatorRuns">;
+        claimedEventIds?: Id<"memoryWorkflowEvents">[];
+      } = await ctx.runMutation(
+    internal.evaluator.claimMemoryWorkflowEventForEvaluationInternal,
+    {
+      eventId: args.eventId,
+      batchEventIds: isBatchRequest ? args.batchEventIds : undefined,
+      workflowId: args.workId,
+    }
+  );
 
   if (claim.status !== "claimed" || !claim.runId) {
     return {
@@ -357,14 +397,26 @@ async function processMemoryWorkflowEvent(
   }
 
   const runId = claim.runId as Id<"memoryEvaluatorRuns">;
+  const claimedEventIds =
+    isBatchRequest && claim.claimedEventIds && claim.claimedEventIds.length > 1
+      ? claim.claimedEventIds
+      : undefined;
 
   try {
-    const plan = await ctx.runAction(
-      internal.evaluator.buildMemoryEvaluationPlanInternal,
-      {
-        eventId: args.eventId,
-      }
-    );
+    const plan = claimedEventIds
+      ? await ctx.runAction(
+          internal.evaluator
+            .buildQualificationBatchMemoryEvaluationPlanInternal,
+          {
+            eventIds: claimedEventIds,
+          }
+        )
+      : await ctx.runAction(
+          internal.evaluator.buildMemoryEvaluationPlanInternal,
+          {
+            eventId: args.eventId,
+          }
+        );
 
     if (plan.status === "ignored") {
       await ctx.runMutation(
@@ -372,6 +424,7 @@ async function processMemoryWorkflowEvent(
         {
           runId,
           eventId: args.eventId,
+          batchEventIds: claimedEventIds,
           status: "ignored",
           promptVersion: plan.promptVersion,
           model: plan.model,
@@ -411,6 +464,8 @@ async function processMemoryWorkflowEvent(
         telemetryResponse: plan.telemetry?.response,
         telemetryProviderMetadata: plan.telemetry?.providerMetadata,
         telemetryUsage: plan.telemetry?.usage,
+        isBatch: Boolean(claimedEventIds),
+        batchEventIds: claimedEventIds,
         styleMetadata: plan.styleMetadata,
       })
     );
@@ -419,6 +474,7 @@ async function processMemoryWorkflowEvent(
       ctx.runMutation(internal.evaluator.finalizeMemoryEvaluatorRunInternal, {
         runId,
         eventId: args.eventId,
+        batchEventIds: claimedEventIds,
         status: applied.skipped ? "ignored" : "completed",
         ignoredReason: applied.skipped
           ? "Source prospect was removed during evaluation."
@@ -448,6 +504,7 @@ async function processMemoryWorkflowEvent(
       {
         runId,
         eventId: args.eventId,
+        batchEventIds: claimedEventIds,
         status: "failed",
         error: message,
       }
@@ -464,11 +521,13 @@ async function processMemoryWorkflowEvent(
 export const prepareMemoryEvaluationQueueEnqueueInternal = internalMutation({
   args: {
     workspaceId: v.id("workspaces"),
+    forceFlush: v.optional(v.boolean()),
   },
   returns: v.object({
     shouldEnqueue: v.boolean(),
     reason: v.union(
       v.literal("no_pending"),
+      v.literal("buffered"),
       v.literal("queued"),
       v.literal("running"),
       v.literal("workspace_paused")
@@ -476,7 +535,7 @@ export const prepareMemoryEvaluationQueueEnqueueInternal = internalMutation({
     eventId: v.union(v.id("memoryWorkflowEvents"), v.null()),
     enqueueToken: v.union(v.number(), v.null()),
   }),
-  handler: async (ctx, { workspaceId }) => {
+  handler: async (ctx, { workspaceId, forceFlush }) => {
     const now = getCurrentUTCTimestamp();
 
     // Memory evaluation distills learning with LLM calls, so it must never
@@ -496,6 +555,7 @@ export const prepareMemoryEvaluationQueueEnqueueInternal = internalMutation({
             status: "idle",
             workId: undefined,
             activeEventId: undefined,
+            activeEventIds: undefined,
             lastError: undefined,
             updatedAt: now,
             lastFinishedAt: now,
@@ -528,30 +588,55 @@ export const prepareMemoryEvaluationQueueEnqueueInternal = internalMutation({
       );
     }
 
-    const nextPending = await getNextPendingMemoryWorkflowEvent(
-      ctx,
-      workspaceId
+    const effectiveForceFlush = Boolean(
+      forceFlush || queue?.forceFlushRequestedAt !== undefined
     );
+    const selection = await getNextPendingMemoryEvaluationWork(ctx, {
+      workspaceId,
+      workspace,
+      now,
+      forceFlush: effectiveForceFlush,
+    });
+    const nextPendingEvent =
+      selection.kind === "single"
+        ? selection.event
+        : selection.kind === "batch"
+          ? selection.primaryEvent
+          : null;
 
     if (
       queue &&
       queueWorkState === "active" &&
       (queue.status === "queued" || queue.status === "running")
     ) {
+      if (forceFlush && queue.forceFlushRequestedAt === undefined) {
+        await ctx.db.patch(queue._id, {
+          forceFlushRequestedAt: now,
+          updatedAt: now,
+        });
+      }
       return {
         shouldEnqueue: false as const,
         reason: queue.status,
-        eventId: queue.activeEventId ?? nextPending?._id ?? null,
+        eventId: queue.activeEventId ?? nextPendingEvent?._id ?? null,
         enqueueToken: queue.lastEnqueuedAt ?? null,
       };
     }
 
-    if (!nextPending) {
-      if (queue && queue.status !== "idle") {
+    if (selection.kind === "none") {
+      if (
+        queue &&
+        (queue.status !== "idle" ||
+          queue.nextFlushAt !== undefined ||
+          queue.forceFlushRequestedAt !== undefined)
+      ) {
         await ctx.db.patch(queue._id, {
           status: "idle",
           workId: undefined,
           activeEventId: undefined,
+          activeEventIds: undefined,
+          nextFlushAt: undefined,
+          forceFlushRequestedAt: undefined,
           updatedAt: now,
           lastFinishedAt: now,
         });
@@ -565,20 +650,54 @@ export const prepareMemoryEvaluationQueueEnqueueInternal = internalMutation({
       };
     }
 
+    if (selection.kind === "buffered") {
+      if (
+        queue &&
+        (queue.status !== "idle" || queue.forceFlushRequestedAt !== undefined)
+      ) {
+        await ctx.db.patch(queue._id, {
+          status: "idle",
+          workId: undefined,
+          activeEventId: undefined,
+          activeEventIds: undefined,
+          forceFlushRequestedAt: undefined,
+          updatedAt: now,
+          lastFinishedAt: now,
+        });
+      }
+      await ensureMemoryEvaluationFlushScheduled(ctx, {
+        workspaceId,
+        flushAt: selection.flushAt,
+        now,
+      });
+      return {
+        shouldEnqueue: false as const,
+        reason: "buffered" as const,
+        eventId: null,
+        enqueueToken: null,
+      };
+    }
+
     if (queue && (queue.status === "queued" || queueWorkState === "stale")) {
       const enqueueToken =
         recoveredEnqueueToken ??
         (queue.lastEnqueuedAt === undefined ? now : queue.lastEnqueuedAt);
-      if (queue.lastEnqueuedAt !== enqueueToken) {
+      if (
+        queue.lastEnqueuedAt !== enqueueToken ||
+        (forceFlush && queue.forceFlushRequestedAt === undefined)
+      ) {
         await ctx.db.patch(queue._id, {
           lastEnqueuedAt: enqueueToken,
+          ...(forceFlush && queue.forceFlushRequestedAt === undefined
+            ? { forceFlushRequestedAt: now }
+            : {}),
           updatedAt: now,
         });
       }
       return {
         shouldEnqueue: true as const,
         reason: "queued" as const,
-        eventId: nextPending._id,
+        eventId: nextPendingEvent!._id,
         enqueueToken,
       };
     }
@@ -587,6 +706,9 @@ export const prepareMemoryEvaluationQueueEnqueueInternal = internalMutation({
       await ctx.db.patch(queue._id, {
         status: "queued",
         activeEventId: undefined,
+        activeEventIds: undefined,
+        nextFlushAt: undefined,
+        forceFlushRequestedAt: forceFlush ? now : queue.forceFlushRequestedAt,
         lastError: undefined,
         lastEnqueuedAt: now,
         updatedAt: now,
@@ -597,6 +719,9 @@ export const prepareMemoryEvaluationQueueEnqueueInternal = internalMutation({
         status: "queued",
         workId: undefined,
         activeEventId: undefined,
+        activeEventIds: undefined,
+        nextFlushAt: undefined,
+        forceFlushRequestedAt: forceFlush ? now : undefined,
         lastError: undefined,
         lastEnqueuedAt: now,
         lastStartedAt: undefined,
@@ -608,7 +733,7 @@ export const prepareMemoryEvaluationQueueEnqueueInternal = internalMutation({
     return {
       shouldEnqueue: true as const,
       reason: "queued" as const,
-      eventId: nextPending._id,
+      eventId: nextPendingEvent!._id,
       enqueueToken: now,
     };
   },
@@ -656,6 +781,7 @@ export const beginMemoryEvaluationQueueWorkInternal = internalMutation({
   returns: v.object({
     eventId: v.union(v.id("memoryWorkflowEvents"), v.null()),
     workId: v.union(v.string(), v.null()),
+    batchEventIds: v.optional(v.array(v.id("memoryWorkflowEvents"))),
   }),
   handler: async (
     ctx,
@@ -691,22 +817,36 @@ export const beginMemoryEvaluationQueueWorkInternal = internalMutation({
       return {
         eventId: queue.activeEventId,
         workId: queue.workId,
+        ...(queue.activeEventIds && queue.activeEventIds.length > 1
+          ? { batchEventIds: queue.activeEventIds }
+          : {}),
       };
     }
 
-    const nextPending = await getNextPendingMemoryWorkflowEvent(
-      ctx,
-      workspaceId
-    );
+    const selection = await getNextPendingMemoryEvaluationWork(ctx, {
+      workspaceId,
+      workspace,
+      now,
+      forceFlush: queue.forceFlushRequestedAt !== undefined,
+    });
 
-    if (!nextPending) {
+    if (selection.kind === "none" || selection.kind === "buffered") {
       await ctx.db.patch(queue._id, {
         status: "idle",
         workId: undefined,
         activeEventId: undefined,
+        activeEventIds: undefined,
+        forceFlushRequestedAt: undefined,
         updatedAt: now,
         lastFinishedAt: now,
       });
+      if (selection.kind === "buffered") {
+        await ensureMemoryEvaluationFlushScheduled(ctx, {
+          workspaceId,
+          flushAt: selection.flushAt,
+          now,
+        });
+      }
 
       return {
         eventId: null,
@@ -714,30 +854,40 @@ export const beginMemoryEvaluationQueueWorkInternal = internalMutation({
       };
     }
 
+    const primaryEvent =
+      selection.kind === "single" ? selection.event : selection.primaryEvent;
+    const batchEventIds =
+      selection.kind === "batch" && selection.events.length > 1
+        ? selection.events.map((event) => event._id)
+        : undefined;
+
     const workId =
       queue.workId ??
       expectedWorkId ??
-      `memory-eval:${workspaceId}:${nextPending._id}`;
+      `memory-eval:${workspaceId}:${primaryEvent._id}`;
 
-    if (isPriorityMemoryEvaluationEvent(nextPending)) {
+    if (isPriorityMemoryEvaluationEvent(primaryEvent)) {
       console.warn("[MemoryEvaluationQueue] Prioritizing repair event", {
         workspaceId: String(workspaceId),
-        eventId: String(nextPending._id),
-        eventType: nextPending.eventType,
+        eventId: String(primaryEvent._id),
+        eventType: primaryEvent.eventType,
       });
     }
 
     await ctx.db.patch(queue._id, {
       status: "running",
       workId,
-      activeEventId: nextPending._id,
+      activeEventId: primaryEvent._id,
+      activeEventIds: batchEventIds ?? [primaryEvent._id],
+      nextFlushAt: undefined,
       updatedAt: now,
       lastStartedAt: now,
     });
 
     return {
-      eventId: nextPending._id,
+      eventId: primaryEvent._id,
       workId,
+      ...(batchEventIds ? { batchEventIds } : {}),
     };
   },
 });
@@ -758,24 +908,40 @@ export const completeMemoryEvaluationQueueWorkInternal = internalMutation({
     }
 
     const now = getCurrentUTCTimestamp();
+    const workspace = await ctx.db.get("workspaces", workspaceId);
+    const nextSelection = workspace
+      ? await getNextPendingMemoryEvaluationWork(ctx, {
+          workspaceId,
+          workspace,
+          now,
+          forceFlush: queue.forceFlushRequestedAt !== undefined,
+        })
+      : ({ kind: "none" } as const);
+    const hasMorePending =
+      nextSelection.kind === "single" || nextSelection.kind === "batch";
 
     await ctx.db.patch(queue._id, {
       status: "idle",
       workId: undefined,
       activeEventId: undefined,
+      activeEventIds: undefined,
+      forceFlushRequestedAt: hasMorePending
+        ? queue.forceFlushRequestedAt
+        : undefined,
+      nextFlushAt:
+        nextSelection.kind === "none" ? undefined : queue.nextFlushAt,
       lastError: error,
       updatedAt: now,
       lastFinishedAt: now,
     });
 
-    const hasMorePending = Boolean(
-      await ctx.db
-        .query("memoryWorkflowEvents")
-        .withIndex("by_workspace_status_occurred_at", (q) =>
-          q.eq("workspaceId", workspaceId).eq("status", "pending")
-        )
-        .first()
-    );
+    if (nextSelection.kind === "buffered") {
+      await ensureMemoryEvaluationFlushScheduled(ctx, {
+        workspaceId,
+        flushAt: nextSelection.flushAt,
+        now,
+      });
+    }
 
     return {
       cleared: true as const,
@@ -817,50 +983,61 @@ export const handleMemoryEvaluationQueueWorkCompletionInternal =
 
       const now = getCurrentUTCTimestamp();
 
-      if (args.result.kind !== "success" && queue.activeEventId) {
-        const activeEventId = queue.activeEventId;
-        const event = await ctx.db.get(activeEventId);
-        if (
-          event &&
-          event.status === "processing" &&
-          event.evaluatorWorkflowId === expectedWorkId
-        ) {
-          await ctx.db.patch(event._id, {
-            status: "pending",
-            evaluatorWorkflowId: undefined,
-            processedAt: undefined,
-            error:
-              args.result.kind === "failed" ? args.result.error : "Canceled",
-          });
-        }
+      if (args.result.kind !== "success") {
+        const activeEventIds = getQueueActiveEventIds(queue);
+        for (const activeEventId of activeEventIds) {
+          const event = await ctx.db.get(activeEventId);
+          if (
+            event &&
+            event.status === "processing" &&
+            event.evaluatorWorkflowId === expectedWorkId
+          ) {
+            await ctx.db.patch(event._id, {
+              status: "pending",
+              evaluatorWorkflowId: undefined,
+              processedAt: undefined,
+              error:
+                args.result.kind === "failed" ? args.result.error : "Canceled",
+            });
+          }
 
-        const existingRun = await ctx.db
-          .query("memoryEvaluatorRuns")
-          .withIndex("by_event", (q) => q.eq("eventId", activeEventId))
-          .first();
-        if (existingRun && existingRun.workflowId === expectedWorkId) {
-          await ctx.db.patch(existingRun._id, {
-            status: "failed",
-            error:
-              args.result.kind === "failed" ? args.result.error : "Canceled",
-            updatedAt: now,
-          });
+          const existingRun = await ctx.db
+            .query("memoryEvaluatorRuns")
+            .withIndex("by_event", (q) => q.eq("eventId", activeEventId))
+            .first();
+          if (existingRun && existingRun.workflowId === expectedWorkId) {
+            await ctx.db.patch(existingRun._id, {
+              status: "failed",
+              error:
+                args.result.kind === "failed" ? args.result.error : "Canceled",
+              updatedAt: now,
+            });
+          }
         }
       }
 
-      const hasMorePending = Boolean(
-        await ctx.db
-          .query("memoryWorkflowEvents")
-          .withIndex("by_workspace_status_occurred_at", (q) =>
-            q.eq("workspaceId", workspaceId).eq("status", "pending")
-          )
-          .first()
-      );
+      const workspace = await ctx.db.get("workspaces", workspaceId);
+      const nextSelection = workspace
+        ? await getNextPendingMemoryEvaluationWork(ctx, {
+            workspaceId,
+            workspace,
+            now,
+            forceFlush: queue.forceFlushRequestedAt !== undefined,
+          })
+        : ({ kind: "none" } as const);
+      const hasMorePending =
+        nextSelection.kind === "single" || nextSelection.kind === "batch";
 
       await ctx.db.patch(queue._id, {
         status: "idle",
         workId: undefined,
         activeEventId: undefined,
+        activeEventIds: undefined,
+        forceFlushRequestedAt: hasMorePending
+          ? queue.forceFlushRequestedAt
+          : undefined,
+        nextFlushAt:
+          nextSelection.kind === "none" ? undefined : queue.nextFlushAt,
         lastError:
           args.result.kind === "failed" ? args.result.error : queue.lastError,
         updatedAt: now,
@@ -873,8 +1050,17 @@ export const handleMemoryEvaluationQueueWorkCompletionInternal =
           internal.workflows.memory.enqueueWorkspaceMemoryEvaluationInternal,
           {
             workspaceId,
+            ...(queue.forceFlushRequestedAt !== undefined
+              ? { forceFlush: true }
+              : {}),
           }
         );
+      } else if (nextSelection.kind === "buffered") {
+        await ensureMemoryEvaluationFlushScheduled(ctx, {
+          workspaceId,
+          flushAt: nextSelection.flushAt,
+          now,
+        });
       }
 
       return { recovered: true as const };
@@ -920,6 +1106,7 @@ export const runQueuedWorkspaceMemoryEvaluationInternal = internalAction({
 
     const result = await processMemoryWorkflowEvent(ctx, {
       eventId: queueWork.eventId,
+      batchEventIds: queueWork.batchEventIds,
       workId: queueWork.workId,
     });
 
@@ -943,12 +1130,15 @@ export const runQueuedWorkspaceMemoryEvaluationInternal = internalAction({
 export const enqueueWorkspaceMemoryEvaluationInternal = internalAction({
   args: {
     workspaceId: v.id("workspaces"),
+    forceFlush: v.optional(v.boolean()),
   },
   handler: async (
     ctx,
-    { workspaceId }
+    { workspaceId, forceFlush }
   ): Promise<MemoryEvaluationEnqueueResult> => {
-    return await enqueueWorkspaceMemoryEvaluation(ctx, workspaceId);
+    return await enqueueWorkspaceMemoryEvaluation(ctx, workspaceId, {
+      forceFlush,
+    });
   },
 });
 

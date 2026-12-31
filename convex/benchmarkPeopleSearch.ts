@@ -1020,11 +1020,11 @@ export const resumeHeldWorkspace = internalAction({
         totals.leasesReleased += result.leasesReleased;
       }
     );
-    // Lesson writing drains the workspace's pending events one at a time.
+    // Lesson writing drains the workspace's pending events in batches.
     await ctx.scheduler.runAfter(
       0,
       internal.workflows.memory.enqueueWorkspaceMemoryEvaluationInternal,
-      { workspaceId }
+      { workspaceId, forceFlush: true }
     );
     return { ...totals, cycleStartsCanceled, truncated: !complete };
   },
