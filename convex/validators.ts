@@ -3254,3 +3254,36 @@ export const accountConnectionSnapshotValidator = v.union(
     status: linkedinAccountStatusValidator,
   })
 );
+
+export const aiBatchWorkloadKindValidator = v.union(
+  v.literal("memory_qualification_batch"),
+  v.literal("memory_enrichment"),
+  v.literal("qualification_replay_eval"),
+  v.literal("prospect_rescore_backfill")
+);
+
+export const aiBatchItemStatusValidator = v.union(
+  v.literal("queued"),
+  v.literal("submitting"),
+  v.literal("submitted"),
+  v.literal("completed"),
+  v.literal("failed"),
+  v.literal("fallback_sync")
+);
+
+export const aiBatchJobStatusValidator = v.union(
+  v.literal("validating"),
+  v.literal("in_progress"),
+  v.literal("finalizing"),
+  v.literal("completed"),
+  v.literal("failed"),
+  v.literal("expired"),
+  v.literal("cancelled")
+);
+
+export const aiBatchIngestionStatusValidator = v.union(
+  v.literal("pending"),
+  v.literal("ingesting"),
+  v.literal("ingested"),
+  v.literal("failed")
+);

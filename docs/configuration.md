@@ -342,6 +342,18 @@ Do **not** use free OpenRouter models (such as Nvidia Nemotron `:free` variants)
 
 `DISCOVERY_FAST_QUERY_GEN_ENABLED` defaults to `false` (off). When set to `true` or `1`, prospecting cycles generate up to 8 candidate queries per active surface in one `AI_MAIN_AGENT_MODEL` call and rank them with one parallel `AI_JEV_MODEL` Decisions call while preserving a clean standalone named-entity anchor from `targetingSpec.searchHints.entities`. If Jev fails, it keeps the top 5 un-filtered pool candidates; if the fast action fails, the workflow falls back automatically to the existing two-step keyword and query conversion actions. Because changing this flag alters the workflow step sequence, toggle it when no prospecting cycles are mid-step.
 
+### OpenRouter Batch API (Lifecycle-Aware Background Lane)
+
+Steady-state background memory distillation (`qualification_completed` batches and `enrichment_completed`) and offline qualification replay evaluations can run on the OpenRouter Batch API (`POST /api/v1/batches`) for models with verified batch discounts (`openai/gpt-6-luna-pro` 50% off, `openai/gpt-6-luna` 50% off, `openai/gpt-oss-120b` ~62-67% off). Interactive flows, live qualification, style repairs, outreach outcomes, benchmark live workspaces, and workspaces still in initial bootstrap or warmup always stay synchronous.
+
+| Variable                            | Default                                                           | Purpose                                                                                                                                  |
+| ----------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `OPENROUTER_BATCH_ENABLED`          | `true`                                                            | Set to `false` to keep every background workload synchronous                                                                             |
+| `OPENROUTER_BATCH_WARMUP_HOURS`     | `24`                                                              | Hours after setup completion before a workspace may use the async batch lane                                                             |
+| `OPENROUTER_BATCH_MAX_ESTIMATE_USD` | `2.0`                                                             | Maximum estimated spend per submitted OpenRouter batch chunk                                                                             |
+| `OPENROUTER_BATCH_WEBHOOK_SECRET`   | unset                                                             | Signing secret used to verify `X-OpenRouter-Signature` at `/openrouter/batch-webhook` (cron polling still runs every 5 minutes if unset) |
+| `OPENROUTER_BATCH_CALLBACK_URL`     | `<CONVEX_SITE_URL>/openrouter/batch-webhook` (when secret is set) | Explicit HTTPS callback URL passed to OpenRouter when submitting batches                                                                 |
+
 ### Stateful Agent Model Continuity
 
 Setup chat threads use `AI_SETUP_AGENT_MODEL`, interactive workspace main chat

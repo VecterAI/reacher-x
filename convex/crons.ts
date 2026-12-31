@@ -120,4 +120,16 @@ crons.interval(
   {}
 );
 
+crons.interval(
+  "flush queued OpenRouter batch items",
+  { minutes: 2 },
+  internal.aiBatchActions.flushQueuedAiBatchItemsCron
+);
+
+crons.interval(
+  "poll pending OpenRouter batch jobs",
+  { minutes: 5 },
+  internal.aiBatchActions.pollPendingAiBatchJobsCron
+);
+
 export default crons;

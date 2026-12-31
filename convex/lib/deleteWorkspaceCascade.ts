@@ -271,6 +271,16 @@ export async function deleteWorkspaceCascade(
     await ctx.db.delete(row._id);
   }
 
+  const batchItems = await ctx.db
+    .query("aiBatchItems")
+    .withIndex("by_workspace_created_at", (q) =>
+      q.eq("workspaceId", workspaceId)
+    )
+    .collect();
+  for (const row of batchItems) {
+    await ctx.db.delete(row._id);
+  }
+
   const notifs = await ctx.db
     .query("outreachNotifications")
     .withIndex("by_workspace", (q) => q.eq("workspaceId", workspaceId))

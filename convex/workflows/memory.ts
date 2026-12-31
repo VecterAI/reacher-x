@@ -20,6 +20,8 @@ import {
 } from "../lib/memoryEvaluationQueueCore";
 import { ensureMemoryEvaluationFlushScheduled } from "../lib/memoryCore";
 import { isWorkspaceAutomationActive } from "../lib/workspaceSystem";
+import { FAST_MODEL } from "../lib/ai";
+import { resolveWorkspaceAiExecutionLane } from "../lib/aiBatchCore";
 
 type MemoryEvaluationEnqueueReason =
   | "missing_event"
@@ -360,12 +362,157 @@ async function enqueueWorkspaceMemoryEvaluation(
   };
 }
 
+async function runMemoryEvaluationPlanAndApply(
+  ctx: ActionCtx,
+  args: {
+    runId: Id<"memoryEvaluatorRuns">;
+    eventId: Id<"memoryWorkflowEvents">;
+    claimedEventIds?: Id<"memoryWorkflowEvents">[];
+  }
+): Promise<MemoryEvaluationProcessResult> {
+  const { runId, eventId, claimedEventIds } = args;
+  try {
+    const plan = claimedEventIds
+      ? await ctx.runAction(
+          internal.evaluator
+            .buildQualificationBatchMemoryEvaluationPlanInternal,
+          {
+            eventIds: claimedEventIds,
+          }
+        )
+      : await ctx.runAction(
+          internal.evaluator.buildMemoryEvaluationPlanInternal,
+          {
+            eventId,
+          }
+        );
+
+    if (plan.status === "ignored") {
+      await ctx.runMutation(
+        internal.evaluator.finalizeMemoryEvaluatorRunInternal,
+        {
+          runId,
+          eventId,
+          batchEventIds: claimedEventIds,
+          status: "ignored",
+          promptVersion: plan.promptVersion,
+          model: plan.model,
+          summary: plan.summary,
+          ignoredReason: plan.ignoredReason,
+          retrievalStats: plan.retrievalStats,
+          promotedMemoryIds: [],
+          suggestionIds: [],
+          promotedMemoryCount: 0,
+          suggestedMemoryCount: 0,
+          queryPerformanceUpdateCount: 0,
+        }
+      );
+
+      return {
+        status: "ignored" as const,
+        runId,
+      };
+    }
+
+    if (!plan.workspaceId) {
+      throw new Error("Memory evaluation plan is missing workspace context");
+    }
+
+    const applied = await retryOccMutation(() =>
+      ctx.runMutation(internal.evaluator.applyMemoryEvaluationPlanInternal, {
+        runId,
+        eventId,
+        workspaceId: plan.workspaceId as Id<"workspaces">,
+        promptVersion: plan.promptVersion,
+        model: plan.model,
+        summary: plan.summary,
+        drafts: plan.drafts,
+        queryPerformanceUpdates: plan.queryPerformanceUpdates,
+        retrievalStats: plan.retrievalStats,
+        telemetryRequest: plan.telemetry?.request,
+        telemetryResponse: plan.telemetry?.response,
+        telemetryProviderMetadata: plan.telemetry?.providerMetadata,
+        telemetryUsage: plan.telemetry?.usage,
+        isBatch: Boolean(claimedEventIds),
+        batchEventIds: claimedEventIds,
+        styleMetadata: plan.styleMetadata,
+      })
+    );
+
+    await retryOccMutation(() =>
+      ctx.runMutation(internal.evaluator.finalizeMemoryEvaluatorRunInternal, {
+        runId,
+        eventId,
+        batchEventIds: claimedEventIds,
+        status: applied.skipped ? "ignored" : "completed",
+        ignoredReason: applied.skipped
+          ? "Source prospect was removed during evaluation."
+          : undefined,
+        promptVersion: plan.promptVersion,
+        model: plan.model,
+        summary: plan.summary,
+        promotedMemoryIds: applied.promotedMemoryIds,
+        suggestionIds: applied.suggestionIds,
+        promotedMemoryCount: applied.promotedMemoryCount,
+        suggestedMemoryCount: applied.suggestedMemoryCount,
+        queryPerformanceUpdateCount: applied.queryPerformanceUpdateCount,
+        retrievalStats: plan.retrievalStats,
+      })
+    );
+
+    return {
+      status: applied.skipped ? ("ignored" as const) : ("completed" as const),
+      runId,
+    };
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Unknown memory evaluator error";
+
+    await ctx.runMutation(
+      internal.evaluator.finalizeMemoryEvaluatorRunInternal,
+      {
+        runId,
+        eventId,
+        batchEventIds: claimedEventIds,
+        status: "failed",
+        error: message,
+      }
+    );
+
+    return {
+      status: "failed" as const,
+      runId,
+      error: message,
+    };
+  }
+}
+
+export const processMemoryWorkflowEventSyncFallbackInternal = internalAction({
+  args: {
+    runId: v.id("memoryEvaluatorRuns"),
+    eventId: v.id("memoryWorkflowEvents"),
+    batchEventIds: v.optional(v.array(v.id("memoryWorkflowEvents"))),
+  },
+  handler: async (ctx, args): Promise<MemoryEvaluationProcessResult> => {
+    const claimedEventIds =
+      args.batchEventIds && args.batchEventIds.length > 1
+        ? args.batchEventIds
+        : undefined;
+    return await runMemoryEvaluationPlanAndApply(ctx, {
+      runId: args.runId,
+      eventId: args.eventId,
+      claimedEventIds,
+    });
+  },
+});
+
 async function processMemoryWorkflowEvent(
   ctx: ActionCtx,
   args: {
     eventId: Id<"memoryWorkflowEvents">;
     batchEventIds?: Id<"memoryWorkflowEvents">[];
     workId: string;
+    workspace?: Doc<"workspaces">;
   }
 ): Promise<MemoryEvaluationProcessResult> {
   const isBatchRequest = Boolean(
@@ -404,120 +551,62 @@ async function processMemoryWorkflowEvent(
       ? claim.claimedEventIds
       : undefined;
 
-  try {
-    const plan = claimedEventIds
-      ? await ctx.runAction(
-          internal.evaluator
-            .buildQualificationBatchMemoryEvaluationPlanInternal,
-          {
-            eventIds: claimedEventIds,
+  if (args.workspace) {
+    const primaryEvent = await ctx.runQuery(
+      internal.evaluator.getMemoryWorkflowEventByIdInternal,
+      { eventId: args.eventId }
+    );
+    const workloadKind =
+      claimedEventIds && primaryEvent?.eventType === "qualification_completed"
+        ? "memory_qualification_batch"
+        : primaryEvent?.eventType === "enrichment_completed"
+          ? "memory_enrichment"
+          : null;
+    if (workloadKind) {
+      const route = resolveWorkspaceAiExecutionLane({
+        workloadKind,
+        model: FAST_MODEL,
+        workspace: args.workspace,
+        now: getCurrentUTCTimestamp(),
+        env: process.env,
+      });
+      if (route.lane === "background_batch") {
+        try {
+          const enqueued = await ctx.runAction(
+            internal.aiBatchActions.enqueueMemoryDistillationBatchInternal,
+            {
+              runId,
+              eventId: args.eventId,
+              batchEventIds: claimedEventIds,
+              workspaceId: args.workspace._id,
+              workloadKind,
+            }
+          );
+          if (enqueued.ignored) {
+            return { status: "ignored" as const, runId };
           }
-        )
-      : await ctx.runAction(
-          internal.evaluator.buildMemoryEvaluationPlanInternal,
-          {
-            eventId: args.eventId,
+          if (enqueued.queued) {
+            return { status: "completed" as const, runId };
           }
-        );
-
-    if (plan.status === "ignored") {
-      await ctx.runMutation(
-        internal.evaluator.finalizeMemoryEvaluatorRunInternal,
-        {
-          runId,
-          eventId: args.eventId,
-          batchEventIds: claimedEventIds,
-          status: "ignored",
-          promptVersion: plan.promptVersion,
-          model: plan.model,
-          summary: plan.summary,
-          ignoredReason: plan.ignoredReason,
-          retrievalStats: plan.retrievalStats,
-          promotedMemoryIds: [],
-          suggestionIds: [],
-          promotedMemoryCount: 0,
-          suggestedMemoryCount: 0,
-          queryPerformanceUpdateCount: 0,
+        } catch (error) {
+          console.warn(
+            "[MemoryEvaluationQueue] Batch enqueue failed; falling back to sync",
+            {
+              workspaceId: String(args.workspace._id),
+              workloadKind,
+              error: error instanceof Error ? error.message : String(error),
+            }
+          );
         }
-      );
-
-      return {
-        status: "ignored" as const,
-        runId,
-      };
-    }
-
-    if (!plan.workspaceId) {
-      throw new Error("Memory evaluation plan is missing workspace context");
-    }
-
-    const applied = await retryOccMutation(() =>
-      ctx.runMutation(internal.evaluator.applyMemoryEvaluationPlanInternal, {
-        runId,
-        eventId: args.eventId,
-        workspaceId: plan.workspaceId as Id<"workspaces">,
-        promptVersion: plan.promptVersion,
-        model: plan.model,
-        summary: plan.summary,
-        drafts: plan.drafts,
-        queryPerformanceUpdates: plan.queryPerformanceUpdates,
-        retrievalStats: plan.retrievalStats,
-        telemetryRequest: plan.telemetry?.request,
-        telemetryResponse: plan.telemetry?.response,
-        telemetryProviderMetadata: plan.telemetry?.providerMetadata,
-        telemetryUsage: plan.telemetry?.usage,
-        isBatch: Boolean(claimedEventIds),
-        batchEventIds: claimedEventIds,
-        styleMetadata: plan.styleMetadata,
-      })
-    );
-
-    await retryOccMutation(() =>
-      ctx.runMutation(internal.evaluator.finalizeMemoryEvaluatorRunInternal, {
-        runId,
-        eventId: args.eventId,
-        batchEventIds: claimedEventIds,
-        status: applied.skipped ? "ignored" : "completed",
-        ignoredReason: applied.skipped
-          ? "Source prospect was removed during evaluation."
-          : undefined,
-        promptVersion: plan.promptVersion,
-        model: plan.model,
-        summary: plan.summary,
-        promotedMemoryIds: applied.promotedMemoryIds,
-        suggestionIds: applied.suggestionIds,
-        promotedMemoryCount: applied.promotedMemoryCount,
-        suggestedMemoryCount: applied.suggestedMemoryCount,
-        queryPerformanceUpdateCount: applied.queryPerformanceUpdateCount,
-        retrievalStats: plan.retrievalStats,
-      })
-    );
-
-    return {
-      status: applied.skipped ? ("ignored" as const) : ("completed" as const),
-      runId,
-    };
-  } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Unknown memory evaluator error";
-
-    await ctx.runMutation(
-      internal.evaluator.finalizeMemoryEvaluatorRunInternal,
-      {
-        runId,
-        eventId: args.eventId,
-        batchEventIds: claimedEventIds,
-        status: "failed",
-        error: message,
       }
-    );
-
-    return {
-      status: "failed" as const,
-      runId,
-      error: message,
-    };
+    }
   }
+
+  return await runMemoryEvaluationPlanAndApply(ctx, {
+    runId,
+    eventId: args.eventId,
+    claimedEventIds,
+  });
 }
 
 export const prepareMemoryEvaluationQueueEnqueueInternal = internalMutation({
@@ -1102,6 +1191,7 @@ export const runQueuedWorkspaceMemoryEvaluationInternal = internalAction({
       eventId: queueWork.eventId,
       batchEventIds: queueWork.batchEventIds,
       workId: queueWork.workId,
+      workspace,
     });
 
     const completion = await ctx.runMutation(

@@ -20,16 +20,26 @@
 import { v } from "convex/values";
 import { z } from "zod";
 import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import {
   internalAction,
   internalMutation,
   internalQuery,
 } from "./lib/functionBuilders";
 import {
+  buildQualificationPromptInputs,
+  MAX_QUALIFICATION_OUTPUT_TOKENS,
   qualifyProspectCore,
   type QualificationCoreParams,
 } from "./lib/qualificationCore";
+import { ONBOARDING_MODEL } from "./lib/ai";
+import {
+  buildReplayBatchCustomId,
+  buildReplayBatchCustomIdPrefix,
+  buildStructuredChatCompletionBody,
+  estimateBatchRequestCostUsd,
+  resolveWorkspaceAiExecutionLane,
+} from "./lib/aiBatchCore";
 import { isBenchmarkLearningOff } from "./lib/benchmarkLearningControl";
 import { getQualificationProfileText } from "./lib/qualificationDiscoveryEvidenceCore";
 import { formatSyntheticTargetingExamples } from "./lib/syntheticProfileCore";
@@ -171,6 +181,177 @@ export const replayQualification = internalAction({
       }
     }
     return results;
+  },
+});
+
+/**
+ * Queues a frozen qualification replay slice into the OpenRouter Batch API
+ * lane (`openai/gpt-6-luna-pro` at 50% off when batch-discounted).
+ */
+export const submitQualificationReplayBatch = internalAction({
+  args: {
+    datasetId: v.id("_storage"),
+    replayId: v.string(),
+    caseIds: v.array(v.string()),
+    learning: v.union(v.literal("on"), v.literal("off")),
+  },
+  handler: async (
+    ctx,
+    args
+  ): Promise<{
+    queuedCount: number;
+    emptyCases: Array<{
+      caseId: string;
+      qualified: boolean;
+      score: number;
+      reasoning: string;
+    }>;
+    flushResult: {
+      submittedBatches: number;
+      submittedItems: number;
+      creditPaused: boolean;
+    };
+  }> => {
+    if (args.caseIds.length === 0 || args.caseIds.length > MAX_CASES_PER_CALL)
+      throw new Error(`Batch 1 to ${MAX_CASES_PER_CALL} cases per call`);
+    const route = resolveWorkspaceAiExecutionLane({
+      workloadKind: "qualification_replay_eval",
+      model: ONBOARDING_MODEL,
+      now: Date.now(),
+      env: process.env,
+    });
+    if (route.lane !== "background_batch") {
+      throw new Error(
+        `Qualification replay batching is unavailable: ${route.reason}`
+      );
+    }
+    const blob = await ctx.storage.get(args.datasetId);
+    if (!blob) throw new Error("Replay dataset not found");
+    const parsed = frozenDatasetSchema.safeParse(JSON.parse(await blob.text()));
+    if (!parsed.success)
+      throw new Error("The stored file is not a benchmark replay dataset");
+    const dataset = parsed.data;
+    const byId = new Map(dataset.cases.map((item) => [item.caseId, item]));
+    const selected = args.caseIds.map((caseId) => {
+      const frozen = byId.get(caseId);
+      if (!frozen) throw new Error(`Unknown replay case ${caseId}`);
+      return { caseId, input: inputFor(frozen, args.learning) };
+    });
+
+    const queued: string[] = [];
+    const emptyCases: Array<{
+      caseId: string;
+      qualified: boolean;
+      score: number;
+      reasoning: string;
+    }> = [];
+    for (const { caseId, input } of selected) {
+      const params = input as QualificationCoreParams;
+      const prepared = buildQualificationPromptInputs(params);
+      if ("emptyResult" in prepared) {
+        emptyCases.push({
+          caseId,
+          qualified: prepared.emptyResult.qualified,
+          score: prepared.emptyResult.score,
+          reasoning: prepared.emptyResult.reasoning,
+        });
+        continue;
+      }
+      const effectiveSystem = `${prepared.system}\n\n${prepared.stableContext}`;
+      const requestBody = buildStructuredChatCompletionBody({
+        system: effectiveSystem,
+        prompt: prepared.promptWithPolicy,
+        jsonSchema: prepared.jsonSchema,
+        temperature: 0.5,
+        maxTokens: MAX_QUALIFICATION_OUTPUT_TOKENS,
+      });
+      const estimatedCostUsd = estimateBatchRequestCostUsd({
+        model: ONBOARDING_MODEL,
+        messages: requestBody.messages,
+        maxTokens: requestBody.max_tokens,
+      });
+      const customId = buildReplayBatchCustomId(args.replayId, caseId);
+      const hasComplianceInstructions = Boolean(
+        params.complianceInstructions &&
+        params.complianceInstructions.some((line) => line.trim().length > 0)
+      );
+      await ctx.runMutation(internal.aiBatch.enqueueAiBatchItemInternal, {
+        userId: `${REPLAY_USAGE_PREFIX}${args.replayId}`,
+        workloadKind: "qualification_replay_eval",
+        agentName: "Benchmark Replay Batch",
+        model: ONBOARDING_MODEL,
+        endpoint: "/v1/chat/completions",
+        customId,
+        requestBody,
+        contextMeta: {
+          replayId: args.replayId,
+          caseId,
+          replayInput: params,
+          candidates: prepared.candidates,
+          evaluationNow: prepared.now,
+          ...(hasComplianceInstructions
+            ? {
+                complianceTaskContext: `${prepared.stableContext}\n\n${prepared.promptWithPolicy}`,
+              }
+            : {}),
+        },
+        estimatedCostUsd,
+      });
+      queued.push(customId);
+    }
+
+    const flushResult =
+      queued.length > 0
+        ? await ctx.runAction(
+            internal.aiBatchActions.flushQueuedAiBatchItemsCron,
+            {}
+          )
+        : { submittedBatches: 0, submittedItems: 0, creditPaused: false };
+
+    return {
+      queuedCount: queued.length,
+      emptyCases,
+      flushResult,
+    };
+  },
+});
+
+export const getQualificationReplayBatchResults = internalQuery({
+  args: { replayId: v.string() },
+  handler: async (
+    ctx,
+    { replayId }
+  ): Promise<
+    Array<{
+      itemId: Id<"aiBatchItems">;
+      customId: string;
+      status: Doc<"aiBatchItems">["status"];
+      model: string;
+      estimatedCostUsd: number;
+      actualCostUsd?: number;
+      usage?: unknown;
+      contextMeta?: unknown;
+      error?: string;
+    }>
+  > => {
+    const prefix = buildReplayBatchCustomIdPrefix(replayId);
+    const rows = await ctx.db
+      .query("aiBatchItems")
+      .withIndex("by_custom_id", (q) =>
+        q.gte("customId", prefix).lt("customId", `${prefix}\uffff`)
+      )
+      .take(200);
+    return rows.map((row) => ({
+      itemId: row._id,
+      customId: row.customId,
+      status: row.status,
+      model: row.model,
+      estimatedCostUsd: row.estimatedCostUsd,
+      actualCostUsd: row.actualCostUsd,
+      usage: row.usage,
+      contextMeta: row.contextMeta,
+      error: row.error,
+    }));
   },
 });
 

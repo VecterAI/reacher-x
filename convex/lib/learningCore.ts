@@ -5,7 +5,7 @@ import {
   categoryToNamespace,
   type WorkspaceMemoryCategory,
 } from "./agentMemoryCore";
-import { robustGenerateObject } from "./ai";
+import { extractJsonPayload, robustGenerateObject } from "./ai";
 import { isRecord } from "./typeGuards";
 import type { WorkspaceUseCaseKey } from "../../shared/lib/workspaceUseCases";
 import { getWorkspaceUseCase } from "../../shared/lib/workspaceUseCases";
@@ -17,7 +17,7 @@ const MAX_MEMORY_NARRATIVE_CHARS = 600;
 const MAX_MEMORY_ARRAY_ITEMS = 5;
 const MAX_MEMORY_ARRAY_ITEM_CHARS = 240;
 
-const distilledMemorySchema = z.object({
+export const distilledMemorySchema = z.object({
   memories: z
     .array(
       z.object({
@@ -183,6 +183,20 @@ function buildUseCaseContext(useCaseKey?: WorkspaceUseCaseKey): string {
   ].join("\n");
 }
 
+export function getDistilledMemoryJsonSchema(): string {
+  return JSON.stringify(z.toJSONSchema(distilledMemorySchema), null, 2);
+}
+
+export function parseDistilledMemoryOutput(
+  rawText: string
+): DistilledMemoryDraft[] {
+  const parsed: unknown = JSON.parse(extractJsonPayload(rawText));
+  const validated = distilledMemorySchema.parse(
+    normalizeDistilledMemoryPayload(parsed)
+  );
+  return toDrafts(validated.memories);
+}
+
 function toDrafts(
   memories: z.infer<typeof distilledMemorySchema>["memories"]
 ): DistilledMemoryDraft[] {
@@ -321,7 +335,7 @@ export type QualificationBatchSample = {
   evidenceHighlights?: string[];
 };
 
-export async function distillQualificationBatchLearningDetailed(
+export function buildQualificationBatchDistillationPrompt(
   args: DistillBaseArgs & {
     totalChecked: number;
     qualifiedCount: number;
@@ -336,7 +350,7 @@ export async function distillQualificationBatchLearningDetailed(
     disqualifiedSamples: QualificationBatchSample[];
     priorMemoryContext?: string[];
   }
-): Promise<DistillationResult> {
+): { system: string; prompt: string } {
   const system = `You distill reusable qualification lessons from a batch of checked prospects for a self-improving prospecting system.
 
 Look strictly for recurring patterns that show up across multiple prospects in the batch.
@@ -345,7 +359,9 @@ If the batch does not reveal any durable recurring pattern, return {"memories": 
 
 Memory categories:
 - qualification_win_pattern: a recurring positive signal that predicts qualification across multiple wins
-- qualification_false_positive_pattern: a recurring misleading signal or false-positive pattern across multiple disqualifications`;
+- qualification_false_positive_pattern: a recurring misleading signal or false-positive pattern across multiple disqualifications
+
+${DISTILLATION_OUTPUT_FORMAT}`;
 
   const formatSample = (sample: QualificationBatchSample, index: number) => {
     const quotes = (sample.evidenceHighlights ?? [])
@@ -400,6 +416,27 @@ ${args.priorMemoryContext?.map((line) => `- ${line}`).join("\n") || "- None"}
 
 Distill up to 2 durable, recurring qualification lessons across this batch. Prefer one strong cross-batch pattern over two weak ones. Return {"memories": []} if nothing clearly repeats.`;
 
+  return { system, prompt };
+}
+
+export async function distillQualificationBatchLearningDetailed(
+  args: DistillBaseArgs & {
+    totalChecked: number;
+    qualifiedCount: number;
+    disqualifiedCount: number;
+    averageScore: number;
+    topMatchedKeywords: Array<{
+      keyword: string;
+      total: number;
+      qualified: number;
+    }>;
+    qualifiedSamples: QualificationBatchSample[];
+    disqualifiedSamples: QualificationBatchSample[];
+    priorMemoryContext?: string[];
+  }
+): Promise<DistillationResult> {
+  const { system, prompt } = buildQualificationBatchDistillationPrompt(args);
+
   return await runDistillation({
     operation: "distillQualificationBatchLearning",
     system,
@@ -407,7 +444,7 @@ Distill up to 2 durable, recurring qualification lessons across this batch. Pref
   });
 }
 
-export async function distillEnrichmentLearningDetailed(
+export function buildEnrichmentDistillationPrompt(
   args: DistillBaseArgs & {
     prospectName: string;
     prospectTitle?: string;
@@ -417,7 +454,7 @@ export async function distillEnrichmentLearningDetailed(
     painPoints: string[];
     relatedMemoryContext?: string[];
   }
-): Promise<DistillationResult> {
+): { system: string; prompt: string } {
   const system = `You distill reusable enrichment lessons for a self-improving prospecting system.
 
 Return only durable lessons that improve future enrichment, qualification, or outreach.
@@ -425,7 +462,9 @@ If there is no reusable lesson, return {"memories": []}.
 
 Memory categories:
 - enrichment_signal_pattern: recurring pain, finance, or operational signal worth remembering
-- enrichment_role_pattern: recurring title, persona, or account pattern worth reusing`;
+- enrichment_role_pattern: recurring title, persona, or account pattern worth reusing
+
+${DISTILLATION_OUTPUT_FORMAT}`;
 
   const prompt = `Workspace: ${args.workspaceName}
 Workspace description:
@@ -447,6 +486,22 @@ Related memory context:
 ${args.relatedMemoryContext?.map((line) => `- ${line}`).join("\n") || "- None"}
 
 Distill up to 2 reusable enrichment lessons. Focus on signals and persona patterns that should influence future generation, qualification, or outreach.`;
+
+  return { system, prompt };
+}
+
+export async function distillEnrichmentLearningDetailed(
+  args: DistillBaseArgs & {
+    prospectName: string;
+    prospectTitle?: string;
+    prospectType?: string;
+    briefIntro?: string;
+    financeSummary?: string;
+    painPoints: string[];
+    relatedMemoryContext?: string[];
+  }
+): Promise<DistillationResult> {
+  const { system, prompt } = buildEnrichmentDistillationPrompt(args);
 
   return await runDistillation({
     operation: "distillEnrichmentLearning",
