@@ -167,6 +167,9 @@ function ThemeSelectItem({
   );
 }
 
+const subscribeNoop = () => () => {};
+const getClientYear = () => new Date().getFullYear();
+
 export function FooterClient({
   className,
   currentYear,
@@ -177,6 +180,12 @@ export function FooterClient({
   const pathname = usePathname();
   const { theme, setTheme } = useTheme();
   const isHydrated = useIsHydrated();
+  const clientYear = React.useSyncExternalStore(
+    subscribeNoop,
+    getClientYear,
+    () => currentYear
+  );
+  const displayYear = Math.max(currentYear, clientYear);
   const themeValue =
     isHydrated && isThemeOptionValue(theme ?? "") ? theme : "system";
   const selectedThemeOption =
@@ -352,7 +361,7 @@ export function FooterClient({
 
         <div className="flex flex-col-reverse gap-2 md:flex-row md:items-center md:justify-between">
           <small className="text-muted-foreground text-sm">
-            Copyright &copy; {currentYear} 🆁 ReacherX. All rights reserved.
+            Copyright &copy; {displayYear} 🆁 ReacherX. All rights reserved.
           </small>
           <div className="flex items-center gap-2">
             <Link

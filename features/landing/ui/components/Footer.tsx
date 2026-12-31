@@ -1,8 +1,9 @@
 import { cacheLife } from "next/cache";
 import { FooterClient } from "./FooterClient";
 
-// The year only changes once a year; a daily refresh keeps it correct within
-// a day of New Year at the cost of one tiny write per day.
+// Provides the cached server fallback year for SSR, crawlers, and no-JS HTML.
+// FooterClient resolves the visitor's local year after hydration so the year
+// advances immediately at local midnight without waiting for UTC or ISR refresh.
 async function getCurrentYear() {
   "use cache";
   cacheLife("days");
