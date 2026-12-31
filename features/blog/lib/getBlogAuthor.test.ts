@@ -35,7 +35,11 @@ test("fresh Convex query returns cached profile without calling refresh action",
     verified: true,
     profile_image_url_https: "https://pbs.twimg.com/a.jpg",
   };
-  mocks.query.mockResolvedValueOnce({ profile, shouldRefresh: false });
+  mocks.query.mockResolvedValueOnce({
+    profile,
+    isFresh: true,
+    shouldRefresh: false,
+  });
 
   const author = await getBlogAuthor();
   expect(author).toEqual({
@@ -75,8 +79,12 @@ test("missing or stale Convex row triggers refreshBlogAuthorProfile and caches f
     verified: true,
     profile_image_url_https: "https://pbs.twimg.com/b.jpg",
   };
-  mocks.query.mockResolvedValueOnce({ profile: null, shouldRefresh: true });
-  mocks.action.mockResolvedValueOnce({ profile });
+  mocks.query.mockResolvedValueOnce({
+    profile: null,
+    isFresh: false,
+    shouldRefresh: true,
+  });
+  mocks.action.mockResolvedValueOnce({ profile, isFresh: true });
 
   const author = await getBlogAuthor();
   expect(author).toEqual({
@@ -101,6 +109,7 @@ test("getBlogAuthors normalizes usernames, preserves roles and X URLs, and skips
         profile_image_url_https: "https://pbs.twimg.com/salman.jpg",
         verified: true,
       },
+      isFresh: true,
       shouldRefresh: false,
     })
     .mockResolvedValueOnce({
@@ -110,6 +119,7 @@ test("getBlogAuthors normalizes usernames, preserves roles and X URLs, and skips
         profile_image_url_https: "https://pbs.twimg.com/alan.jpg",
         verified: false,
       },
+      isFresh: true,
       shouldRefresh: false,
     });
 
@@ -182,9 +192,73 @@ test("missing deployment produces fallback with short cache life and no network 
 });
 
 test("null profile result falls back with short cache life", async () => {
-  mocks.query.mockResolvedValueOnce({ profile: null, shouldRefresh: false });
+  mocks.query.mockResolvedValueOnce({
+    profile: null,
+    isFresh: false,
+    shouldRefresh: false,
+  });
   expect(await getBlogAuthor()).toEqual(BLOG_AUTHOR_FALLBACK);
   expect(mocks.action).not.toHaveBeenCalled();
+  expect(mocks.cacheLife).toHaveBeenCalledTimes(1);
+  expect(mocks.cacheLife).toHaveBeenCalledWith({
+    stale: 60,
+    revalidate: 300,
+    expire: 3600,
+  });
+});
+
+test("stale profile during cooldown preserves last-known-good data with short cache life", async () => {
+  const staleProfile = {
+    name: "Salman",
+    screen_name: "ReacherXfounder",
+    verified: true,
+    profile_image_url_https: "https://pbs.twimg.com/old.jpg",
+  };
+  mocks.query.mockResolvedValueOnce({
+    profile: staleProfile,
+    isFresh: false,
+    shouldRefresh: false,
+  });
+
+  expect(await getBlogAuthor()).toEqual({
+    name: "Salman",
+    image: "https://pbs.twimg.com/old.jpg",
+    url: "https://x.com/ReacherXfounder",
+    verified: true,
+  });
+  expect(mocks.action).not.toHaveBeenCalled();
+  expect(mocks.cacheLife).toHaveBeenCalledTimes(1);
+  expect(mocks.cacheLife).toHaveBeenCalledWith({
+    stale: 60,
+    revalidate: 300,
+    expire: 3600,
+  });
+});
+
+test("stale profile after failed refresh preserves last-known-good data with short cache life", async () => {
+  const staleProfile = {
+    name: "Salman",
+    screen_name: "ReacherXfounder",
+    verified: true,
+    profile_image_url_https: "https://pbs.twimg.com/old.jpg",
+  };
+  mocks.query.mockResolvedValueOnce({
+    profile: staleProfile,
+    isFresh: false,
+    shouldRefresh: true,
+  });
+  mocks.action.mockResolvedValueOnce({
+    profile: staleProfile,
+    isFresh: false,
+  });
+
+  expect(await getBlogAuthor()).toEqual({
+    name: "Salman",
+    image: "https://pbs.twimg.com/old.jpg",
+    url: "https://x.com/ReacherXfounder",
+    verified: true,
+  });
+  expect(mocks.action).toHaveBeenCalledTimes(1);
   expect(mocks.cacheLife).toHaveBeenCalledTimes(1);
   expect(mocks.cacheLife).toHaveBeenCalledWith({
     stale: 60,

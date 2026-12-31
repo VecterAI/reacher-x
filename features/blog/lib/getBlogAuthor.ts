@@ -100,23 +100,23 @@ async function getCachedBlogAuthorIdentity(normalizedUsername: string) {
       username: normalizedUsername,
     });
     if (!cached.shouldRefresh) {
-      if (cached.profile) {
+      if (cached.profile && cached.isFresh) {
         cacheLife("days");
         return cached.profile;
       }
       setFallbackCacheLife();
-      return null;
+      return cached.profile;
     }
     const refreshed = await convex.action(
       api.publicSocial.refreshBlogAuthorProfile,
       { username: normalizedUsername }
     );
-    if (refreshed.profile) {
+    if (refreshed.profile && refreshed.isFresh) {
       cacheLife("days");
       return refreshed.profile;
     }
     setFallbackCacheLife();
-    return null;
+    return refreshed.profile;
   } catch (error) {
     if (process.env.NEXT_PHASE === "phase-production-build") {
       setFallbackCacheLife();

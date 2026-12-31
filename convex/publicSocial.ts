@@ -18,16 +18,24 @@ import { getCurrentUTCTimestamp } from "../shared/lib/utils/time/timeUtils";
 
 const SOCIALAPI_BASE_URL = "https://api.socialapi.me";
 const BLOG_AUTHOR_USERNAME_PATTERN = /^[a-zA-Z0-9_]{1,15}$/;
+const BLOG_AUTHOR_FOUNDER_USERNAME = "reacherxfounder";
 const BLOG_AUTHOR_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const BLOG_AUTHOR_REFRESH_LEASE_MS = 5 * 60 * 1000;
 const BLOG_AUTHOR_FAILURE_COOLDOWN_MS = 60 * 60 * 1000;
+const BLOG_AUTHOR_FETCH_TIMEOUT_MS = 10_000;
 
 const blogAuthorRefreshRateLimiter = new RateLimiter(components.rateLimiter, {
-  blogAuthorProfileRefresh: {
+  blogAuthorKnownRefresh: {
     kind: "token bucket",
     rate: 20,
     period: HOUR,
     capacity: 20,
+  },
+  blogAuthorDiscoveryRefresh: {
+    kind: "token bucket",
+    rate: 10,
+    period: HOUR,
+    capacity: 10,
   },
 });
 
@@ -214,7 +222,7 @@ export const replacePublicSocialConfigInternal = internalMutation({
   },
 });
 
-/** Reads a cached public blog author profile and reports whether it needs a refresh. */
+/** Reads a cached public blog author profile and reports freshness and refresh eligibility. */
 export const getBlogAuthorProfile = query({
   args: {
     username: v.string(),
@@ -224,22 +232,24 @@ export const getBlogAuthorProfile = query({
     args
   ): Promise<{
     profile: CachedBlogAuthorProfilePayload | null;
+    isFresh: boolean;
     shouldRefresh: boolean;
   }> => {
     const usernameKey = normalizeBlogAuthorUsername(args.username);
     if (!usernameKey) {
-      return { profile: null, shouldRefresh: false };
+      return { profile: null, isFresh: false, shouldRefresh: false };
     }
     const row = await ctx.db
       .query("blogAuthorProfiles")
       .withIndex("by_username", (q) => q.eq("username", usernameKey))
       .unique();
-    const { shouldRefresh } = computeBlogAuthorRefreshState(
+    const { isFresh, shouldRefresh } = computeBlogAuthorRefreshState(
       row,
       getCurrentUTCTimestamp()
     );
     return {
       profile: toCachedBlogAuthorProfile(row),
+      isFresh,
       shouldRefresh,
     };
   },
@@ -250,52 +260,77 @@ export const claimBlogAuthorRefreshInternal = internalMutation({
   args: {
     username: v.string(),
     now: v.number(),
+    leaseToken: v.string(),
   },
   handler: async (
     ctx,
     args
   ): Promise<{
     shouldFetch: boolean;
+    isFresh: boolean;
     profile: CachedBlogAuthorProfilePayload | null;
   }> => {
     const usernameKey = normalizeBlogAuthorUsername(args.username);
     if (!usernameKey) {
-      return { shouldFetch: false, profile: null };
+      return { shouldFetch: false, isFresh: false, profile: null };
     }
     const row = await ctx.db
       .query("blogAuthorProfiles")
       .withIndex("by_username", (q) => q.eq("username", usernameKey))
       .unique();
     const existingProfile = toCachedBlogAuthorProfile(row);
-    if (!computeBlogAuthorRefreshState(row, args.now).shouldRefresh) {
-      return { shouldFetch: false, profile: existingProfile };
+    const state = computeBlogAuthorRefreshState(row, args.now);
+    if (!state.shouldRefresh) {
+      return {
+        shouldFetch: false,
+        isFresh: state.isFresh,
+        profile: existingProfile,
+      };
     }
+    // Keep known authors (founder and already-cached contributors) isolated
+    // from uncached discovery lookups so arbitrary handles cannot starve them.
+    const isKnownAuthor =
+      usernameKey === BLOG_AUTHOR_FOUNDER_USERNAME ||
+      row?.fetchedAt !== undefined;
     const rateLimit = await blogAuthorRefreshRateLimiter.limit(
       ctx,
-      "blogAuthorProfileRefresh",
+      isKnownAuthor ? "blogAuthorKnownRefresh" : "blogAuthorDiscoveryRefresh",
       { key: "global" }
     );
     if (!rateLimit.ok) {
-      return { shouldFetch: false, profile: existingProfile };
+      return {
+        shouldFetch: false,
+        isFresh: false,
+        profile: existingProfile,
+      };
     }
     const refreshLeaseUntil = args.now + BLOG_AUTHOR_REFRESH_LEASE_MS;
     if (row) {
-      await ctx.db.patch(row._id, { refreshLeaseUntil });
+      await ctx.db.patch(row._id, {
+        refreshLeaseUntil,
+        refreshLeaseToken: args.leaseToken,
+      });
     } else {
       await ctx.db.insert("blogAuthorProfiles", {
         username: usernameKey,
         refreshLeaseUntil,
+        refreshLeaseToken: args.leaseToken,
       });
     }
-    return { shouldFetch: true, profile: existingProfile };
+    return {
+      shouldFetch: true,
+      isFresh: false,
+      profile: existingProfile,
+    };
   },
 });
 
-/** Stores a refreshed author profile or records a failure cooldown while keeping stale data. */
+/** Stores a refreshed author profile or records a failure cooldown only if the lease matches. */
 export const completeBlogAuthorRefreshInternal = internalMutation({
   args: {
     username: v.string(),
     now: v.number(),
+    leaseToken: v.string(),
     profile: v.optional(cachedBlogAuthorProfileValidator),
   },
   handler: async (ctx, args): Promise<void> => {
@@ -307,37 +342,28 @@ export const completeBlogAuthorRefreshInternal = internalMutation({
       .query("blogAuthorProfiles")
       .withIndex("by_username", (q) => q.eq("username", usernameKey))
       .unique();
+    // Ignore late completions after the lease has expired or been replaced.
+    if (!row || row.refreshLeaseToken !== args.leaseToken) {
+      return;
+    }
     if (args.profile) {
-      const patch = {
+      await ctx.db.patch(row._id, {
         screenName: args.profile.screen_name,
         name: args.profile.name,
         profileImageUrlHttps: args.profile.profile_image_url_https,
         verified: args.profile.verified,
         fetchedAt: args.now,
         refreshLeaseUntil: undefined,
+        refreshLeaseToken: undefined,
         lastFailedAt: undefined,
-      };
-      if (row) {
-        await ctx.db.patch(row._id, patch);
-      } else {
-        await ctx.db.insert("blogAuthorProfiles", {
-          username: usernameKey,
-          ...patch,
-        });
-      }
+      });
       return;
     }
-    if (row) {
-      await ctx.db.patch(row._id, {
-        refreshLeaseUntil: undefined,
-        lastFailedAt: args.now,
-      });
-    } else {
-      await ctx.db.insert("blogAuthorProfiles", {
-        username: usernameKey,
-        lastFailedAt: args.now,
-      });
-    }
+    await ctx.db.patch(row._id, {
+      refreshLeaseUntil: undefined,
+      refreshLeaseToken: undefined,
+      lastFailedAt: args.now,
+    });
   },
 });
 
@@ -349,20 +375,25 @@ export const refreshBlogAuthorProfile = action({
   handler: async (
     ctx,
     args
-  ): Promise<{ profile: CachedBlogAuthorProfilePayload | null }> => {
+  ): Promise<{
+    profile: CachedBlogAuthorProfilePayload | null;
+    isFresh: boolean;
+  }> => {
     const trimmed = args.username.trim();
     if (!BLOG_AUTHOR_USERNAME_PATTERN.test(trimmed)) {
-      return { profile: null };
+      return { profile: null, isFresh: false };
     }
+    const leaseToken = crypto.randomUUID();
     const claim = await ctx.runMutation(
       internal.publicSocial.claimBlogAuthorRefreshInternal,
       {
         username: trimmed,
         now: getCurrentUTCTimestamp(),
+        leaseToken,
       }
     );
     if (!claim.shouldFetch) {
-      return { profile: claim.profile };
+      return { profile: claim.profile, isFresh: claim.isFresh };
     }
 
     const recordFailure = async () => {
@@ -372,6 +403,7 @@ export const refreshBlogAuthorProfile = action({
           {
             username: trimmed,
             now: getCurrentUTCTimestamp(),
+            leaseToken,
           }
         );
       } catch {
@@ -383,7 +415,7 @@ export const refreshBlogAuthorProfile = action({
       const apiKey = process.env.SOCIALAPI_API_KEY;
       if (!apiKey) {
         await recordFailure();
-        return { profile: claim.profile };
+        return { profile: claim.profile, isFresh: false };
       }
       const response = await fetchSocialApi(
         ctx,
@@ -394,31 +426,33 @@ export const refreshBlogAuthorProfile = action({
             Authorization: `Bearer ${apiKey}`,
             Accept: "application/json",
           },
+          signal: AbortSignal.timeout(BLOG_AUTHOR_FETCH_TIMEOUT_MS),
         }
       );
       if (!response.ok) {
         await recordFailure();
-        return { profile: claim.profile };
+        return { profile: claim.profile, isFresh: false };
       }
       const freshProfile = parseBlogAuthorProfileFromSocialApi(
         await response.json()
       );
       if (!freshProfile) {
         await recordFailure();
-        return { profile: claim.profile };
+        return { profile: claim.profile, isFresh: false };
       }
       await ctx.runMutation(
         internal.publicSocial.completeBlogAuthorRefreshInternal,
         {
           username: trimmed,
           now: getCurrentUTCTimestamp(),
+          leaseToken,
           profile: freshProfile,
         }
       );
-      return { profile: freshProfile };
+      return { profile: freshProfile, isFresh: true };
     } catch {
       await recordFailure();
-      return { profile: claim.profile };
+      return { profile: claim.profile, isFresh: false };
     }
   },
 });

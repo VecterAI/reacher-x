@@ -1267,6 +1267,8 @@ export default defineSchema({
     fetchedAt: v.optional(v.number()),
     /** Single-flight lease so concurrent cold starts only fire one refresh. */
     refreshLeaseUntil: v.optional(v.number()),
+    /** Unique token for the current refresh lease so late completions cannot overwrite newer state. */
+    refreshLeaseToken: v.optional(v.string()),
     /** Backoff timestamp after a failed/404 lookup so bad handles don't loop. */
     lastFailedAt: v.optional(v.number()),
   }).index("by_username", ["username"]),
