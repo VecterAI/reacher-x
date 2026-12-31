@@ -244,6 +244,10 @@ describe("full-profile Jev gate before user.posts", () => {
     expect(result.qualified).toBe(false);
     expect(result.score).toBe(0);
     expect(result.status).toBe("disqualified");
+    expect(result.matchedKeywords).toEqual([]);
+    expect(result.qualificationVerification.discoveryQueries).toEqual([
+      "cloud security",
+    ]);
     // Only getProfile was called; getProfilePostsInternal was skipped.
     expect(mock.runAction).toHaveBeenCalledTimes(1);
     expect(mock.runAction.mock.calls[0][1]).toMatchObject({
@@ -342,4 +346,36 @@ describe("full-profile Jev gate before user.posts", () => {
       expect(mocks.qualifyProspectCore).toHaveBeenCalledTimes(1);
     }
   );
+
+  test("skips full-profile Jev gate when usable prospect-authored posts already exist", async () => {
+    process.env.JEV_PREFILTER_MODE = "enforce";
+    mocks.qualifyProspectCore.mockResolvedValueOnce(fullQualificationResult);
+    const mock = makeCtx({
+      evidencePosts: [
+        {
+          id: "urn:li:activity:7501008973442039808",
+          url: "https://www.linkedin.com/feed/update/urn:li:activity:7501008973442039808",
+          text: "Deploying AWS cloud security guardrails.",
+          author: { urn: "ACo123" },
+        },
+      ],
+    } as Partial<Doc<"prospects">>);
+
+    const result = await evaluateQualificationWithExternalArticles(mock.ctx, {
+      workspaceId: "workspace_1" as Id<"workspaces">,
+      prospectId: "prospect_1" as Id<"prospects">,
+      platform: "linkedin",
+      evidencePosts: [],
+      discoveryQueries: ["cloud security"],
+      totalKeywords: 1,
+      profileData: baseProspect.data as Record<string, unknown>,
+      targetingSpec,
+      allowFullProfilePrefilter: true,
+    });
+
+    expect(result.score).toBe(40);
+    expect(mocks.callJevDecisions).not.toHaveBeenCalled();
+    expect(mock.runAction).toHaveBeenCalledTimes(2);
+    expect(mocks.qualifyProspectCore).toHaveBeenCalledTimes(1);
+  });
 });

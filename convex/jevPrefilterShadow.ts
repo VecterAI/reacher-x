@@ -254,6 +254,23 @@ export async function evaluateFullProfileJevPrefilter(
       data: args.prospect.data,
       qualificationProfileData: args.profileData,
     });
+    const storedEvidencePosts = Array.isArray(args.prospect.evidencePosts)
+      ? args.prospect.evidencePosts.filter(
+          (post): post is Record<string, unknown> =>
+            typeof post === "object" && post !== null && !Array.isArray(post)
+        )
+      : [];
+    const existingSocialCandidates = prepareQualificationCandidates({
+      platform: args.prospect.platform,
+      evidencePosts: storedEvidencePosts.slice(0, MAX_CANDIDATE_POSTS),
+      profileData,
+      discoveryQueries: args.discoveryQueries,
+      additionalAuthorIds: getJevFallbackAuthorIds(args.prospect.data),
+    });
+    // Never let a profile-only pre-filter discard existing usable posts.
+    if (existingSocialCandidates.length > 0) {
+      return { killed: false };
+    }
     const candidates = appendJevProfileCandidate({
       platform: args.prospect.platform,
       discoverySource: args.prospect.discoverySource ?? undefined,
@@ -401,7 +418,7 @@ export async function evaluateFullProfileJevPrefilter(
         scoreBreakdown: createEmptyQualificationScoreBreakdown(),
         criterionResults,
         status: "disqualified",
-        matchedKeywords: args.discoveryQueries,
+        matchedKeywords: [],
         evidenceCount: 0,
         qualificationSources: [],
         qualificationVerification: {
