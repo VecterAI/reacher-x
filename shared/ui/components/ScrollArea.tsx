@@ -21,6 +21,13 @@ type ScrollAreaProps = React.ComponentPropsWithoutRef<
   viewportClassName?: string;
   viewportOverscrollClassName?: string;
   scrollbar?: "vertical" | "horizontal" | "both" | "none";
+  /** Disable CSS scroll-fade mask animations on heavy viewports. */
+  scrollFade?: boolean;
+  /**
+   * Render a lightweight native scroll container instead of Radix ScrollArea
+   * to avoid Radix's continuous requestAnimationFrame scroll polling on heavy feeds.
+   */
+  native?: boolean;
 };
 
 const ScrollArea = React.forwardRef<
@@ -32,9 +39,12 @@ const ScrollArea = React.forwardRef<
       className,
       children,
       scrollHideDelay = 0,
+      type,
       viewportClassName,
       viewportOverscrollClassName,
       scrollbar = "vertical",
+      scrollFade = true,
+      native = false,
       ...props
     },
     ref
@@ -46,19 +56,29 @@ const ScrollArea = React.forwardRef<
         : "overscroll-contain");
     const viewportRef = React.useRef<HTMLDivElement>(null);
     const isTouch = useTouchPrimary();
-    const scrollFadeClassName =
-      scrollbar === "horizontal"
+    const useNativeScroll = native || isTouch;
+    const scrollFadeClassName = !scrollFade
+      ? ""
+      : scrollbar === "horizontal"
         ? "scroll-fade-x"
         : scrollbar === "both"
           ? "scroll-fade scroll-fade-x"
           : "scroll-fade";
+    const nativeOverflowClassName =
+      scrollbar === "horizontal"
+        ? "overflow-x-auto overflow-y-hidden"
+        : scrollbar === "vertical"
+          ? "overflow-x-hidden overflow-y-auto"
+          : scrollbar === "none"
+            ? "overflow-hidden"
+            : "overflow-auto";
 
     const contextValue = React.useMemo(
-      () => ({ isTouch, viewportRef }),
-      [isTouch]
+      () => ({ isTouch: useNativeScroll, viewportRef }),
+      [useNativeScroll]
     );
 
-    if (isTouch) {
+    if (useNativeScroll) {
       return (
         <ScrollAreaContext.Provider value={contextValue}>
           <div
@@ -73,7 +93,8 @@ const ScrollArea = React.forwardRef<
               ref={viewportRef}
               data-slot="scroll-area-viewport"
               className={cn(
-                "size-full min-w-0 overflow-auto rounded-[inherit]",
+                "size-full min-w-0 rounded-[inherit]",
+                nativeOverflowClassName,
                 scrollFadeClassName,
                 resolvedOverscrollClassName,
                 viewportClassName
@@ -82,7 +103,6 @@ const ScrollArea = React.forwardRef<
             >
               {children}
             </div>
-
           </div>
         </ScrollAreaContext.Provider>
       );
@@ -93,6 +113,7 @@ const ScrollArea = React.forwardRef<
         <ScrollAreaPrimitive.Root
           ref={ref}
           data-slot="scroll-area"
+          type={type}
           scrollHideDelay={scrollHideDelay}
           className={cn("relative overflow-hidden", className)}
           {...props}
