@@ -615,7 +615,7 @@ interface TweetRepostMenuProps {
   showRepeatLabel: boolean;
   repeatAnimated: { value: number; suffix?: string; decimals: number };
   disabled: boolean;
-  onRetweetToggle: () => void;
+  onRetweetToggle: (e: React.MouseEvent) => void;
 }
 
 function TweetRepostTriggerContent({
@@ -653,8 +653,7 @@ function MountedTweetRepostMenu({
   repeatAnimated,
   disabled,
   onRetweetToggle,
-  focusFirstItem,
-}: TweetRepostMenuProps & { focusFirstItem: boolean }) {
+}: TweetRepostMenuProps) {
   const [open, setOpen] = React.useState(true);
 
   return (
@@ -676,12 +675,7 @@ function MountedTweetRepostMenu({
           />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="start"
-        onOpenAutoFocus={(event) => {
-          if (!focusFirstItem) event.preventDefault();
-        }}
-      >
+      <DropdownMenuContent align="start">
         <DropdownMenuItem onClick={onRetweetToggle} disabled={disabled}>
           {isRetweeted ? "Undo repost" : "Repost"}
         </DropdownMenuItem>
@@ -728,10 +722,5 @@ function TweetRepostMenu(props: TweetRepostMenuProps) {
     );
   }
 
-  return (
-    <MountedTweetRepostMenu
-      {...props}
-      focusFirstItem={openedWith === "keyboard"}
-    />
-  );
+  return <MountedTweetRepostMenu {...props} />;
 }

@@ -38,8 +38,7 @@ function MountedTweetMenu({
   showFullContent = false,
   className,
   readOnly = false,
-  focusFirstItem,
-}: TweetMenuProps & { focusFirstItem: boolean }) {
+}: TweetMenuProps) {
   const { openProfile } = useTwitterProfileNavigation();
   const [open, setOpen] = React.useState(true);
 
@@ -104,12 +103,7 @@ function MountedTweetMenu({
           />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="end"
-        onOpenAutoFocus={(event) => {
-          if (!focusFirstItem) event.preventDefault();
-        }}
-      >
+      <DropdownMenuContent align="end">
         <DropdownMenuLabel>↳ Menu</DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={handleViewTweet}>
@@ -177,7 +171,5 @@ export function TweetMenu(props: TweetMenuProps) {
     );
   }
 
-  return (
-    <MountedTweetMenu {...props} focusFirstItem={openedWith === "keyboard"} />
-  );
+  return <MountedTweetMenu {...props} />;
 }
