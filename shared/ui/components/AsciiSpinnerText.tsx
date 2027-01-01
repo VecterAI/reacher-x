@@ -13,7 +13,7 @@ const VARIANT_FRAMES: Record<SpinnerVariant, readonly string[]> = {
 };
 
 const VARIANT_DEFAULT_INTERVAL: Record<SpinnerVariant, number> = {
-  spinner: 40,
+  spinner: 90,
   clock: 250,
   ascii: 120,
 };
