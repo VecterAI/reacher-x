@@ -1762,22 +1762,7 @@ const STREAMING_CURSOR_TRANSITION = {
   ease: "easeInOut" as const,
 };
 
-/**
- * Per docs: https://docs.convex.dev/agents/streaming#text-smoothing-with-smoothtext-and-usesmoothtext
- * Use useSmoothText hook for smooth streaming text display.
- */
-function ChatMessage({
-  message,
-  threadId,
-  userImage,
-  userName,
-  threadModelName,
-  onOpenPanelFromCard,
-  onOpenPlanPanel,
-  onOpenWorkspaceProfilePanel,
-  showReasoning = true,
-  supplementalContent,
-}: {
+interface ChatMessageProps {
   message: UIMessage;
   threadId?: string;
   userImage?: string;
@@ -1787,8 +1772,31 @@ function ChatMessage({
   onOpenPlanPanel?: (prospectId?: string | null) => void;
   onOpenWorkspaceProfilePanel?: (requestId: string) => void;
   showReasoning?: boolean;
-  supplementalContent?: React.ReactNode;
-}) {
+  supplementalContent?: ReactNode;
+}
+
+const StreamingChatMessageBody = memo(function StreamingChatMessageBody(
+  props: ChatMessageProps & { messageText: string; startStreaming: boolean }
+) {
+  const [visibleText] = useSmoothText(props.messageText, {
+    startStreaming: props.startStreaming,
+  });
+  return (
+    <ChatMessageBody
+      {...props}
+      visibleText={visibleText}
+      shouldStartVisibleTextStreaming={props.startStreaming}
+    />
+  );
+});
+
+/**
+ * Per docs: https://docs.convex.dev/agents/streaming#text-smoothing-with-smoothtext-and-usesmoothtext
+ * Use useSmoothText hook for smooth streaming text display on active messages,
+ * while settled historical messages render directly without smooth-text overhead.
+ */
+export const ChatMessage = memo(function ChatMessage(props: ChatMessageProps) {
+  const { message } = props;
   const isUser = message.role === "user";
   const isAssistant = message.role === "assistant";
   const isPending = message.status === "pending";
@@ -1801,6 +1809,59 @@ function ChatMessage({
     // eslint-disable-next-line react-hooks/refs
     previousMessageTextRef.current.length === 0 &&
     messageText.length > 0;
+
+  useEffect(() => {
+    previousMessageTextRef.current = messageText;
+  }, [messageText]);
+
+  if (!isUser && !isAssistant) return null;
+
+  if (
+    isAssistant &&
+    (isStreaming || isPending || shouldStartVisibleTextStreaming)
+  ) {
+    return (
+      <StreamingChatMessageBody
+        {...props}
+        messageText={messageText}
+        startStreaming={isStreaming || shouldStartVisibleTextStreaming}
+      />
+    );
+  }
+
+  return (
+    <ChatMessageBody
+      {...props}
+      messageText={messageText}
+      visibleText={messageText}
+      shouldStartVisibleTextStreaming={false}
+    />
+  );
+});
+
+const ChatMessageBody = memo(function ChatMessageBody({
+  message,
+  threadId,
+  userImage,
+  userName,
+  threadModelName,
+  onOpenPanelFromCard,
+  onOpenPlanPanel,
+  onOpenWorkspaceProfilePanel,
+  showReasoning = true,
+  supplementalContent,
+  messageText,
+  visibleText,
+  shouldStartVisibleTextStreaming,
+}: ChatMessageProps & {
+  messageText: string;
+  visibleText: string;
+  shouldStartVisibleTextStreaming: boolean;
+}) {
+  const isUser = message.role === "user";
+  const isAssistant = message.role === "assistant";
+  const isPending = message.status === "pending";
+  const isStreaming = message.status === "streaming";
   const userMessageContext = isUser
     ? normalizeAgentMessageContextMetadata(
         (message as UIMessage & { metadata?: unknown }).metadata
@@ -1816,20 +1877,6 @@ function ChatMessage({
     Boolean(effectiveUserMessageContext) &&
     ((effectiveUserMessageContext?.taggedEntities.length ?? 0) > 0 ||
       (effectiveUserMessageContext?.attachments.length ?? 0) > 0);
-
-  // Per docs: useSmoothText smooths text as it streams
-  // Pass startStreaming: true when message is actively streaming
-  // IMPORTANT: Hook must be called unconditionally (Rules of Hooks)
-  const [visibleText] = useSmoothText(messageText, {
-    startStreaming: isStreaming || shouldStartVisibleTextStreaming,
-  });
-
-  useEffect(() => {
-    previousMessageTextRef.current = messageText;
-  }, [messageText]);
-
-  // Early return AFTER hook call to satisfy Rules of Hooks
-  if (!isUser && !isAssistant) return null;
 
   const hideSyntheticUserText =
     isUser &&
@@ -2127,11 +2174,7 @@ function ChatMessage({
       </MessageContent>
     </Message>
   );
-}
-
-// ============================================================================
-// Chat Header Component
-// ============================================================================
+});
 
 function AgentHistoryLoadingIndicator({ isLoading }: { isLoading: boolean }) {
   if (!isLoading) {
