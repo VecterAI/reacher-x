@@ -40,6 +40,7 @@ import { toast } from "sonner";
 
 export interface AgentPlanPanelProps {
   prospectId: string;
+  planId?: string | null;
   currentThreadId?: string | null;
   onClose: () => void;
   onViewTask?: (payload: {
@@ -59,6 +60,7 @@ export interface AgentPlanPanelProps {
 
 export function AgentPlanPanel({
   prospectId,
+  planId,
   currentThreadId,
   onClose,
   onViewTask,
@@ -73,12 +75,17 @@ export function AgentPlanPanel({
     error: convexReadyError,
   } = useConvexReady();
 
-  const planDataQuery = useQueryWithStatus(
+  const planByIdQuery = useQueryWithStatus(
+    api.outreach.getPlanById,
+    isConvexReady && planId ? { planId: planId as Id<"outreachPlans"> } : "skip"
+  );
+  const prospectPlanQuery = useQueryWithStatus(
     api.outreach.getProspectPlan,
-    isConvexReady
+    isConvexReady && !planId
       ? { prospectId: prospectId as Id<"prospects">, includeCompleted: true }
       : "skip"
   );
+  const planDataQuery = planId ? planByIdQuery : prospectPlanQuery;
   const planData = planDataQuery.data;
 
   const prospectQuery = useQueryWithStatus(
@@ -96,8 +103,7 @@ export function AgentPlanPanel({
   const approveTask = useMutation(api.outreach.approveTask);
 
   const isPanelLoading =
-    isConvexReadyLoading ||
-    (isConvexReady && (planDataQuery.isPending || prospectQuery.isPending));
+    isConvexReadyLoading || (isConvexReady && planDataQuery.isPending);
 
   const plan = planData?.plan;
   const tasks = planData?.tasks ?? [];
@@ -162,11 +168,11 @@ export function AgentPlanPanel({
   return (
     <aside
       className={cn(
-        "flex h-full w-full max-w-lg flex-1 overflow-hidden md:min-w-0",
+        "flex h-full min-h-0 w-full max-w-lg flex-1 overflow-hidden md:min-w-0",
         className
       )}
     >
-      <PageLayout className="flex flex-col md:w-full">
+      <PageLayout className="flex h-full flex-col md:w-full">
         <PageHeader
           title="Outreach plan"
           onBack={onClose}
@@ -271,7 +277,7 @@ export function AgentPlanPanel({
                 threadId={plan.threadId}
                 onApproveTask={handleApproveTask}
                 onViewTask={onViewTask}
-                actionsDisabled={prospectArchived}
+                actionsDisabled={prospectQuery.isPending || prospectArchived}
                 className="mt-4 rounded-none border-none"
               />
             )}

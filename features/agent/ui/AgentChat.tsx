@@ -414,7 +414,10 @@ export interface AgentChatProps {
   /** Open dynamic panel from inline card */
   onOpenPanelFromCard?: (payload: InlinePanelOpenPayload) => void;
   /** Open the current prospect's plan panel */
-  onOpenPlanPanel?: (prospectId?: string | null) => void;
+  onOpenPlanPanel?: (
+    prospectId?: string | null,
+    planId?: string | null
+  ) => void;
   /** Review a pending workspace profile proposal in the Workspace panel. */
   onOpenWorkspaceProfilePanel?: (requestId: string) => void;
   /** Open the current prospect profile */
@@ -498,7 +501,10 @@ function ArtifactToolResult({
 }: {
   artifact: NonNullable<ReturnType<typeof getAgentArtifactFromResult>>;
   onOpenPanelFromCard?: (payload: InlinePanelOpenPayload) => void;
-  onOpenPlanPanel?: (prospectId?: string | null) => void;
+  onOpenPlanPanel?: (
+    prospectId?: string | null,
+    planId?: string | null
+  ) => void;
   onOpenWorkspaceProfilePanel?: (requestId: string) => void;
   onApprovePlan: (planId: string) => void;
   onDeletePlan: (planId: string) => void | Promise<void>;
@@ -530,7 +536,10 @@ function LivePlanPreviewCard({
   fallbackStatus: string;
   fallbackRationale: string;
   fallbackTasks: OutreachPlanCardTask[];
-  onOpenPlanPanel?: (prospectId?: string | null) => void;
+  onOpenPlanPanel?: (
+    prospectId?: string | null,
+    planId?: string | null
+  ) => void;
   onApprovePlan: (planId: string) => void;
   onDeletePlan: (planId: string) => void | Promise<void>;
 }) {
@@ -575,7 +584,10 @@ function LivePlanPreviewCard({
           ? {
               label: "Show plan",
               onClick: () =>
-                onOpenPlanPanel(liveProspectId ?? prospectId ?? null),
+                onOpenPlanPanel(
+                  liveProspectId ?? prospectId ?? null,
+                  planId ?? null
+                ),
               disabled: resolvedPlanPreview.showPlanDisabled,
               title: resolvedPlanPreview.showPlanDisabled
                 ? "This plan has been deleted"
@@ -768,7 +780,10 @@ function ToolCallVisualization({
   toolCalls: ToolCallInfo[];
   threadId?: string;
   onOpenPanelFromCard?: (payload: InlinePanelOpenPayload) => void;
-  onOpenPlanPanel?: (prospectId?: string | null) => void;
+  onOpenPlanPanel?: (
+    prospectId?: string | null,
+    planId?: string | null
+  ) => void;
   onOpenWorkspaceProfilePanel?: (requestId: string) => void;
   supersededArtifactKeysByToolCallId?: ReadonlyMap<string, ReadonlySet<string>>;
 }) {
@@ -1766,7 +1781,10 @@ function ChatMessage({
   userName?: string;
   threadModelName?: string | null;
   onOpenPanelFromCard?: (payload: InlinePanelOpenPayload) => void;
-  onOpenPlanPanel?: (prospectId?: string | null) => void;
+  onOpenPlanPanel?: (
+    prospectId?: string | null,
+    planId?: string | null
+  ) => void;
   onOpenWorkspaceProfilePanel?: (requestId: string) => void;
   showReasoning?: boolean;
   supplementalContent?: React.ReactNode;
