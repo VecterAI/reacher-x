@@ -146,6 +146,7 @@ import {
 } from "@/shared/lib/utils/media/linkedinMessageAttachmentTypes";
 import { toast } from "sonner";
 import {
+  memo,
   useState,
   useCallback,
   useEffect,
@@ -154,6 +155,7 @@ import {
   useRef,
   startTransition,
   type ClipboardEvent,
+  type ReactNode,
   type UIEvent,
 } from "react";
 import { useStore } from "@nanostores/react";
@@ -1744,6 +1746,22 @@ function getUserMessageDisplayAttachments(args: {
   ];
 }
 
+const MESSAGE_ROW_INITIAL = { opacity: 0, y: 6 } as const;
+const MESSAGE_ROW_ANIMATE = { opacity: 1, y: 0 } as const;
+const MESSAGE_ROW_TRANSITION = {
+  duration: 0.25,
+  ease: [0.25, 0.1, 0.25, 1] as const,
+};
+const TOOL_VIZ_INITIAL = { opacity: 0, scale: 0.97 } as const;
+const TOOL_VIZ_ANIMATE = { opacity: 1, scale: 1 } as const;
+const TOOL_VIZ_TRANSITION = { duration: 0.2 } as const;
+const STREAMING_CURSOR_ANIMATE = { opacity: [1, 0] };
+const STREAMING_CURSOR_TRANSITION = {
+  duration: 0.8,
+  repeat: Infinity,
+  ease: "easeInOut" as const,
+};
+
 /**
  * Per docs: https://docs.convex.dev/agents/streaming#text-smoothing-with-smoothtext-and-usesmoothtext
  * Use useSmoothText hook for smooth streaming text display.
@@ -2047,9 +2065,9 @@ function ChatMessage({
             {/* Streaming fallback: all tools then smooth text */}
             {toolCalls.length > 0 && (
               <motion.div
-                initial={{ opacity: 0, scale: 0.97 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={{ duration: 0.2 }}
+                initial={TOOL_VIZ_INITIAL}
+                animate={TOOL_VIZ_ANIMATE}
+                transition={TOOL_VIZ_TRANSITION}
               >
                 <ToolCallVisualization
                   toolCalls={toolCalls}
@@ -2080,12 +2098,8 @@ function ChatMessage({
             {isStreaming && displayText && (
               <motion.span
                 className="bg-foreground/50 ml-1 inline-block h-4 w-1"
-                animate={{ opacity: [1, 0] }}
-                transition={{
-                  duration: 0.8,
-                  repeat: Infinity,
-                  ease: "easeInOut",
-                }}
+                animate={STREAMING_CURSOR_ANIMATE}
+                transition={STREAMING_CURSOR_TRANSITION}
               />
             )}
           </>
@@ -3984,13 +3998,10 @@ export function AgentChat({
                           initial={
                             isPendingTurnHandoffMessage
                               ? false
-                              : { opacity: 0, y: 6 }
+                              : MESSAGE_ROW_INITIAL
                           }
-                          animate={{ opacity: 1, y: 0 }}
-                          transition={{
-                            duration: 0.25,
-                            ease: [0.25, 0.1, 0.25, 1],
-                          }}
+                          animate={MESSAGE_ROW_ANIMATE}
+                          transition={MESSAGE_ROW_TRANSITION}
                         >
                           <ChatMessage
                             message={message}
@@ -4031,12 +4042,9 @@ export function AgentChat({
                       scrollAnchor
                     >
                       <motion.div
-                        initial={{ opacity: 0, y: 6 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{
-                          duration: 0.25,
-                          ease: [0.25, 0.1, 0.25, 1],
-                        }}
+                        initial={MESSAGE_ROW_INITIAL}
+                        animate={MESSAGE_ROW_ANIMATE}
+                        transition={MESSAGE_ROW_TRANSITION}
                       >
                         <LocalUserMessage
                           text={pendingUserPrompt}
