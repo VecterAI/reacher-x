@@ -2176,6 +2176,118 @@ const ChatMessageBody = memo(function ChatMessageBody({
   );
 });
 
+type SetupProfileSnapshotEntry =
+  ReturnType<typeof indexSetupProfileSnapshotsByAssistantMessage> extends Map<
+    string,
+    infer T
+  >
+    ? T
+    : never;
+
+interface AgentChatMessageListProps {
+  messages: UIMessage[];
+  pendingTurn: PendingTurnState | null;
+  currentPendingTurnOrder: number | null;
+  pendingUserPrompt: string | null;
+  currentUserMessageScrollAnchorKey: string | null;
+  effectiveThreadId: string | null;
+  userDisplayImage: string | null | undefined;
+  userDisplayName: string;
+  threadModelName: string | null;
+  onOpenPanelFromCard?: (payload: InlinePanelOpenPayload) => void;
+  onOpenPlanPanel?: (prospectId?: string | null) => void;
+  onOpenWorkspaceProfilePanel?: (requestId: string) => void;
+  showAssistantReasoning: boolean;
+  setupProfileSnapshotByAssistantKey: Map<string, SetupProfileSnapshotEntry>;
+  renderSetupProfileSnapshot: (
+    snapshot: SetupProfileSnapshotEntry
+  ) => ReactNode;
+  setupInlineAnchorMessageKey: string | null;
+  setupInlineContent: ReactNode;
+}
+
+/**
+ * Memoized message list isolated from composer state (input, mentions,
+ * attachments) so keystrokes in the prompt box do not re-render chat history.
+ */
+const AgentChatMessageList = memo(function AgentChatMessageList({
+  messages,
+  pendingTurn,
+  currentPendingTurnOrder,
+  pendingUserPrompt,
+  currentUserMessageScrollAnchorKey,
+  effectiveThreadId,
+  userDisplayImage,
+  userDisplayName,
+  threadModelName,
+  onOpenPanelFromCard,
+  onOpenPlanPanel,
+  onOpenWorkspaceProfilePanel,
+  showAssistantReasoning,
+  setupProfileSnapshotByAssistantKey,
+  renderSetupProfileSnapshot,
+  setupInlineAnchorMessageKey,
+  setupInlineContent,
+}: AgentChatMessageListProps) {
+  return (
+    <>
+      {messages.map((message) => {
+        const isPendingTurnHandoffMessage =
+          pendingTurn !== null &&
+          (currentPendingTurnOrder !== null
+            ? message.order === currentPendingTurnOrder
+            : message.role === "user"
+              ? pendingUserPrompt !== null &&
+                getUIMessageDisplayText(message) === pendingUserPrompt
+              : message.role === "assistant" &&
+                (message.status === "pending" ||
+                  message.status === "streaming"));
+
+        const snapshot = setupProfileSnapshotByAssistantKey.get(message.key);
+        const supplementalContent = snapshot
+          ? renderSetupProfileSnapshot(snapshot)
+          : message.key === setupInlineAnchorMessageKey
+            ? setupInlineContent
+            : undefined;
+
+        return (
+          <MessageScrollerItem
+            key={message.key}
+            messageId={message.key}
+            className="mb-6"
+            scrollAnchor={message.key === currentUserMessageScrollAnchorKey}
+          >
+            <motion.div
+              initial={
+                isPendingTurnHandoffMessage ? false : MESSAGE_ROW_INITIAL
+              }
+              animate={MESSAGE_ROW_ANIMATE}
+              transition={MESSAGE_ROW_TRANSITION}
+            >
+              <ChatMessage
+                message={message}
+                threadId={effectiveThreadId ?? undefined}
+                userImage={userDisplayImage ?? undefined}
+                userName={userDisplayName}
+                threadModelName={threadModelName}
+                onOpenPanelFromCard={onOpenPanelFromCard}
+                onOpenPlanPanel={onOpenPlanPanel}
+                onOpenWorkspaceProfilePanel={onOpenWorkspaceProfilePanel}
+                showReasoning={showAssistantReasoning}
+                supplementalContent={supplementalContent}
+              />
+            </motion.div>
+          </MessageScrollerItem>
+        );
+      })}
+    </>
+  );
+});
+
+// ============================================================================
+// Chat Header Component
+// ============================================================================
+
 function AgentHistoryLoadingIndicator({ isLoading }: { isLoading: boolean }) {
   if (!isLoading) {
     return null;
@@ -4015,67 +4127,29 @@ export function AgentChat({
                       "flex min-h-full flex-col justify-center"
                   )}
                 >
-                  {visibleSetupDisplayMessages.map((message) => {
-                    const isPendingTurnHandoffMessage =
-                      pendingTurn !== null &&
-                      (currentPendingTurnOrder !== null
-                        ? message.order === currentPendingTurnOrder
-                        : message.role === "user"
-                          ? pendingUserPrompt !== null &&
-                            getUIMessageDisplayText(message) ===
-                              pendingUserPrompt
-                          : message.role === "assistant" &&
-                            (message.status === "pending" ||
-                              message.status === "streaming"));
-
-                    return (
-                      <MessageScrollerItem
-                        key={message.key}
-                        messageId={message.key}
-                        className="mb-6"
-                        scrollAnchor={
-                          message.key === currentUserMessageScrollAnchorKey
-                        }
-                      >
-                        <motion.div
-                          initial={
-                            isPendingTurnHandoffMessage
-                              ? false
-                              : MESSAGE_ROW_INITIAL
-                          }
-                          animate={MESSAGE_ROW_ANIMATE}
-                          transition={MESSAGE_ROW_TRANSITION}
-                        >
-                          <ChatMessage
-                            message={message}
-                            threadId={effectiveThreadId ?? undefined}
-                            userImage={userDisplayImage ?? undefined}
-                            userName={userDisplayName}
-                            threadModelName={threadModelName}
-                            onOpenPanelFromCard={onOpenPanelFromCard}
-                            onOpenPlanPanel={onOpenPlanPanel}
-                            onOpenWorkspaceProfilePanel={
-                              onOpenWorkspaceProfilePanel
-                            }
-                            showReasoning={showAssistantReasoning}
-                            supplementalContent={
-                              setupProfileSnapshotByAssistantKey.has(
-                                message.key
-                              )
-                                ? renderSetupProfileSnapshot(
-                                    setupProfileSnapshotByAssistantKey.get(
-                                      message.key
-                                    )!
-                                  )
-                                : message.key === setupInlineAnchorMessageKey
-                                  ? setupInlineContent
-                                  : undefined
-                            }
-                          />
-                        </motion.div>
-                      </MessageScrollerItem>
-                    );
-                  })}
+                  <AgentChatMessageList
+                    messages={visibleSetupDisplayMessages}
+                    pendingTurn={pendingTurn}
+                    currentPendingTurnOrder={currentPendingTurnOrder}
+                    pendingUserPrompt={pendingUserPrompt}
+                    currentUserMessageScrollAnchorKey={
+                      currentUserMessageScrollAnchorKey
+                    }
+                    effectiveThreadId={effectiveThreadId}
+                    userDisplayImage={userDisplayImage}
+                    userDisplayName={userDisplayName}
+                    threadModelName={threadModelName}
+                    onOpenPanelFromCard={onOpenPanelFromCard}
+                    onOpenPlanPanel={onOpenPlanPanel}
+                    onOpenWorkspaceProfilePanel={onOpenWorkspaceProfilePanel}
+                    showAssistantReasoning={showAssistantReasoning}
+                    setupProfileSnapshotByAssistantKey={
+                      setupProfileSnapshotByAssistantKey
+                    }
+                    renderSetupProfileSnapshot={renderSetupProfileSnapshot}
+                    setupInlineAnchorMessageKey={setupInlineAnchorMessageKey}
+                    setupInlineContent={setupInlineContent}
+                  />
 
                   {shouldShowPendingUserMessage && pendingUserPrompt && (
                     <MessageScrollerItem
