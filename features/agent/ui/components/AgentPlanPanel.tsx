@@ -75,7 +75,9 @@ export function AgentPlanPanel({
 
   const planDataQuery = useQueryWithStatus(
     api.outreach.getProspectPlan,
-    isConvexReady ? { prospectId: prospectId as Id<"prospects"> } : "skip"
+    isConvexReady
+      ? { prospectId: prospectId as Id<"prospects">, includeCompleted: true }
+      : "skip"
   );
   const planData = planDataQuery.data;
 
