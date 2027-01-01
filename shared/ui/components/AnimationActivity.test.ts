@@ -46,3 +46,26 @@ test("inactive surfaces stop decorative timers and resume them; the normal app k
     vi.unstubAllGlobals();
   }
 });
+
+test("AsciiSpinnerText uses a throttled default interval instead of 40ms", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(h(AsciiSpinnerText, { text: "Reading" }))
+    );
+    const initial = host.textContent;
+    await act(async () => vi.advanceTimersByTime(40));
+    expect(host.textContent).toBe(initial);
+    await act(async () => vi.advanceTimersByTime(50));
+    expect(host.textContent).not.toBe(initial);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
