@@ -9,6 +9,7 @@ import { OutreachPlanSection } from "@/features/prospects/ui/components/Outreach
 const mocks = vi.hoisted(() => ({
   queryCalls: [] as Array<{ fn: string; args: unknown }>,
   planData: undefined as unknown,
+  prospectPending: false,
 }));
 
 vi.mock("convex/react", () => ({
@@ -35,12 +36,16 @@ vi.mock("@/shared/hooks", () => ({
   ) => {
     const fn = getFunctionName(reference);
     mocks.queryCalls.push({ fn, args });
+    if (fn === "outreach:getProspectPlan" || fn === "outreach:getPlanById") {
+      return {
+        data: args === "skip" ? undefined : mocks.planData,
+        isPending: false,
+        isError: false,
+      };
+    }
     return {
-      data:
-        fn === "outreach:getProspectPlan"
-          ? mocks.planData
-          : { status: "contacted" },
-      isPending: false,
+      data: mocks.prospectPending ? undefined : { status: "contacted" },
+      isPending: mocks.prospectPending,
       isError: false,
     };
   },
@@ -88,6 +93,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   mocks.queryCalls = [];
   mocks.planData = undefined;
+  mocks.prospectPending = false;
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -141,6 +147,58 @@ describe("AgentPlanPanel completed plan rendering", () => {
     expect(document.body.textContent).not.toContain(
       "No outreach plan is available"
     );
+  });
+
+  test("reuses getPlanById without waiting on prospectQuery when planId is passed", async () => {
+    mocks.prospectPending = true;
+    mocks.planData = {
+      plan: {
+        _id: "plan-completed",
+        status: "completed",
+        strategy: { rationale: "Congratulate them on the launch." },
+      },
+      readiness: { missingPlatforms: [] },
+      tasks: [
+        {
+          _id: "task-1",
+          order: 1,
+          type: "dm",
+          description: "Send congratulatory DM",
+          status: "completed",
+        },
+      ],
+    };
+
+    await act(async () =>
+      root.render(
+        <AgentPlanPanel
+          prospectId="prospect-1"
+          planId="plan-completed"
+          onClose={() => {}}
+        />
+      )
+    );
+
+    const byIdCall = mocks.queryCalls.find(
+      (call) => call.fn === "outreach:getPlanById"
+    );
+    const byProspectCall = mocks.queryCalls.find(
+      (call) => call.fn === "outreach:getProspectPlan"
+    );
+    expect(byIdCall?.args).toEqual({ planId: "plan-completed" });
+    expect(byProspectCall?.args).toBe("skip");
+
+    expect(document.body.textContent).toContain("Completed");
+    expect(document.body.textContent).toContain(
+      "Congratulate them on the launch."
+    );
+    expect(document.body.textContent).toContain(
+      "Send congratulatory DM (completed)"
+    );
+    const actionMenuButton = document.querySelector(
+      'button[aria-label="Outreach plan actions"]'
+    ) as HTMLButtonElement | null;
+    expect(actionMenuButton?.disabled).toBe(true);
   });
 
   test("OutreachPlanSection continues omitting includeCompleted", async () => {
