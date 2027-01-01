@@ -23,6 +23,7 @@ import { logger } from "../shared/lib/logger";
 import {
   buildPlanSnapshot,
   getProspectActivePlan,
+  getProspectPlanWithTasks,
   createOutreachPlan,
   deleteOutreachPlanCascade,
   stopActiveOutreachRecoveryMonitorsForPlan,
@@ -772,10 +773,15 @@ async function resolveTaskForPanel(args: {
 
 /**
  * Get active plan for a prospect (public).
+ * Pass `includeCompleted: true` to fall back to the latest completed plan when
+ * no active plan exists (used by the Agent chat plan panel).
  */
 export const getProspectPlan = query({
-  args: { prospectId: v.id("prospects") },
-  handler: async (ctx, { prospectId }) => {
+  args: {
+    prospectId: v.id("prospects"),
+    includeCompleted: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { prospectId, includeCompleted }) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) {
       return null;
@@ -789,17 +795,21 @@ export const getProspectPlan = query({
       notFoundMessage: "Prospect not found",
       notAuthorizedMessage: "Not authorized to view this prospect",
     });
-    const activePlan = await getProspectActivePlan(ctx, prospectId);
-    if (!activePlan) {
+    const planWithTasks = includeCompleted
+      ? await getProspectPlanWithTasks(ctx, prospectId, {
+          includeCompleted: true,
+        })
+      : await getProspectActivePlan(ctx, prospectId);
+    if (!planWithTasks) {
       return null;
     }
 
     const prospect = await ctx.db.get(prospectId);
-    const tasks = buildOutreachPlanViewTasks(activePlan.tasks, prospect);
+    const tasks = buildOutreachPlanViewTasks(planWithTasks.tasks, prospect);
 
     return {
-      plan: activePlan.plan,
-      readiness: await getPlanReadiness(ctx, activePlan.plan),
+      plan: planWithTasks.plan,
+      readiness: await getPlanReadiness(ctx, planWithTasks.plan),
       tasks,
     };
   },
