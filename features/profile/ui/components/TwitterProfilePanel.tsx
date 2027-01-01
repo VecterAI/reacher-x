@@ -13,6 +13,7 @@ import {
 import { useTwitterTimelineEngagementMerge } from "@/shared/hooks/useTwitterTimelineEngagementMerge";
 import { Button } from "@/shared/ui/components/Button";
 import { InfiniteScrollTrigger } from "@/shared/ui/components/InfiniteScrollTrigger";
+import { VirtualList } from "@/shared/ui/components/VirtualList";
 import {
   Alert,
   AlertDescription,
@@ -67,6 +68,49 @@ function dedupeTweets<T extends { id_str?: string; id?: number }>(
   return out;
 }
 
+function VirtualTweetTimeline({
+  tweets,
+  value,
+  offline,
+  isLoadingMore,
+}: {
+  tweets: TweetType[];
+  value: ProfileMode;
+  offline?: boolean;
+  isLoadingMore: boolean;
+}) {
+  const getKey = React.useCallback(
+    (tweet: TweetType, index: number) =>
+      tweet.id_str ??
+      (tweet.id != null ? String(tweet.id) : `${value}-${index}`),
+    [value]
+  );
+
+  const renderItem = React.useCallback(
+    (tweet: TweetType) => (
+      <div className="border-border border-b px-4 py-2">
+        <Tweet
+          tweet={tweet}
+          characterLimit={280}
+          showThread={true}
+          readOnly={offline}
+        />
+      </div>
+    ),
+    [offline]
+  );
+
+  return (
+    <VirtualList
+      items={tweets}
+      getKey={getKey}
+      renderItem={renderItem}
+      estimateSize={220}
+      aria-busy={isLoadingMore}
+    />
+  );
+}
+
 function renderTimelineSection(args: {
   offline?: boolean;
   activeTab: ProfileMode;
@@ -119,22 +163,14 @@ function renderTimelineSection(args: {
             ))
           : null}
 
-        {args.tweets.map((tweet, index) => (
-          <div
-            key={
-              tweet.id_str ??
-              (tweet.id != null ? String(tweet.id) : `${args.value}-${index}`)
-            }
-            className="px-4 py-2"
-          >
-            <Tweet
-              tweet={tweet}
-              characterLimit={280}
-              showThread={true}
-              readOnly={args.offline}
-            />
-          </div>
-        ))}
+        {args.tweets.length > 0 ? (
+          <VirtualTweetTimeline
+            tweets={args.tweets}
+            value={args.value}
+            offline={args.offline}
+            isLoadingMore={args.loadingTab}
+          />
+        ) : null}
 
         {!args.loadingTab &&
         !args.error &&
