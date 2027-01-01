@@ -126,7 +126,7 @@ export function IdealCustomerProfileCard({
 
       {visiblePains.length > 0 || rest > 0 ? (
         <footer className="my-2 w-full max-w-full min-w-0 overflow-hidden">
-          <div className="scroll-fade-x flex w-full max-w-full min-w-0 scrollbar-none items-center gap-2 overflow-x-auto [overflow-y:clip]">
+          <div className="flex w-full max-w-full min-w-0 scrollbar-none items-center gap-2 overflow-x-auto [overflow-y:clip]">
             {visiblePains.map((p) => (
               <Badge
                 key={p}
