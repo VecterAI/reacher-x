@@ -2177,10 +2177,9 @@ const ChatMessageBody = memo(function ChatMessageBody({
 });
 
 type SetupProfileSnapshotEntry =
-  ReturnType<typeof indexSetupProfileSnapshotsByAssistantMessage> extends Map<
-    string,
-    infer T
-  >
+  ReturnType<
+    typeof indexSetupProfileSnapshotsByAssistantMessage
+  > extends ReadonlyMap<string, infer T>
     ? T
     : never;
 
@@ -2193,12 +2192,15 @@ interface AgentChatMessageListProps {
   effectiveThreadId: string | null;
   userDisplayImage: string | null | undefined;
   userDisplayName: string;
-  threadModelName: string | null;
+  threadModelName: string | null | undefined;
   onOpenPanelFromCard?: (payload: InlinePanelOpenPayload) => void;
   onOpenPlanPanel?: (prospectId?: string | null) => void;
   onOpenWorkspaceProfilePanel?: (requestId: string) => void;
   showAssistantReasoning: boolean;
-  setupProfileSnapshotByAssistantKey: Map<string, SetupProfileSnapshotEntry>;
+  setupProfileSnapshotByAssistantKey: ReadonlyMap<
+    string,
+    SetupProfileSnapshotEntry
+  >;
   renderSetupProfileSnapshot: (
     snapshot: SetupProfileSnapshotEntry
   ) => ReactNode;
