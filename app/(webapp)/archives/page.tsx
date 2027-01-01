@@ -281,7 +281,7 @@ export default function ArchivesPage() {
       >
         <PageHeader title={pageLabels.archives} />
         <PageContent className="flex min-h-0 flex-1 flex-col p-0">
-          <ScrollArea className="min-w-0 flex-1">
+          <ScrollArea native scrollFade={false} className="min-w-0 flex-1">
             {setupStatusQuery.isError ? (
               <div className="px-4 pt-4">
                 <div className="rounded-lg border border-dashed p-6 text-center">

@@ -88,7 +88,7 @@ export function DemoProspectStatusListPage({
       <PageLayout className="flex h-full min-h-0 w-full max-w-none flex-1 basis-0 flex-col overflow-hidden border-none">
         <PageHeader title={title} />
         <PageContent className="flex min-h-0 flex-1 flex-col p-0">
-          <ScrollArea className="min-w-0 flex-1">
+          <ScrollArea native scrollFade={false} className="min-w-0 flex-1">
             <ProspectStatusListToolbar
               searchQuery={searchQuery}
               onSearchChange={setSearchQuery}
