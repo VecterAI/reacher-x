@@ -150,27 +150,7 @@ export function LinkedInCommentItem({
           </div>
 
           {comment.permalink ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="xsIcon" aria-label="Comment menu">
-                  <MoreHorizontal className="size-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem
-                  onClick={() =>
-                    window.open(
-                      comment.permalink,
-                      "_blank",
-                      "noopener,noreferrer"
-                    )
-                  }
-                >
-                  <ExternalLink className="size-4" />
-                  Open on LinkedIn
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <LinkedInCommentMenu permalink={comment.permalink} />
           ) : null}
         </div>
 
@@ -243,5 +223,77 @@ export function LinkedInCommentItem({
         ) : null}
       </div>
     </article>
+  );
+}
+
+function MountedLinkedInCommentMenu({
+  permalink,
+  focusFirstItem,
+}: {
+  permalink: string;
+  focusFirstItem: boolean;
+}) {
+  const [open, setOpen] = React.useState(true);
+
+  return (
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="xsIcon" aria-label="Comment menu">
+          <MoreHorizontal className="size-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        onOpenAutoFocus={(event) => {
+          if (!focusFirstItem) event.preventDefault();
+        }}
+      >
+        <DropdownMenuItem
+          onClick={() =>
+            window.open(permalink, "_blank", "noopener,noreferrer")
+          }
+        >
+          <ExternalLink className="size-4" />
+          Open on LinkedIn
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function LinkedInCommentMenu({ permalink }: { permalink: string }) {
+  const [openedWith, setOpenedWith] = React.useState<
+    "pointer" | "keyboard" | null
+  >(null);
+
+  if (openedWith === null) {
+    return (
+      <Button
+        variant="ghost"
+        size="xsIcon"
+        aria-label="Comment menu"
+        aria-haspopup="menu"
+        aria-expanded={false}
+        onClick={(event) => {
+          event.stopPropagation();
+          setOpenedWith(event.detail === 0 ? "keyboard" : "pointer");
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowDown") return;
+          event.preventDefault();
+          event.stopPropagation();
+          setOpenedWith("keyboard");
+        }}
+      >
+        <MoreHorizontal className="size-4" />
+      </Button>
+    );
+  }
+
+  return (
+    <MountedLinkedInCommentMenu
+      permalink={permalink}
+      focusFirstItem={openedWith === "keyboard"}
+    />
   );
 }
