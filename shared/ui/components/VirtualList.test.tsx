@@ -126,4 +126,33 @@ describe("VirtualList", () => {
         : false
     ).toBe(true);
   });
+
+  test("resolves the ScrollArea viewport when ScrollArea and VirtualList mount in the same render", () => {
+    const items = Array.from(
+      { length: 40 },
+      (_, index) => `same-render-${index}`
+    );
+
+    act(() => {
+      root.render(
+        <ScrollArea>
+          <VirtualList
+            items={items}
+            getKey={(item) => item}
+            renderItem={(item) => <div>{item}</div>}
+            estimateSize={100}
+            overscan={2}
+          />
+        </ScrollArea>
+      );
+    });
+
+    const viewport = host.querySelector('[data-slot="scroll-area-viewport"]');
+    expect(viewport).not.toBeNull();
+    const list = host.querySelector('[role="list"]');
+    expect(list).not.toBeNull();
+    expect(list ? FakeResizeObserver.observedElements.has(list) : false).toBe(
+      true
+    );
+  });
 });
