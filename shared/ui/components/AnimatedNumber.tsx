@@ -36,7 +36,7 @@ export default function AnimatedNumber({
   locales,
   format,
   isolate = true,
-  willChange = true,
+  willChange = false,
   animateOnMount = false,
   animate = true,
   className,
@@ -65,16 +65,40 @@ export default function AnimatedNumber({
     [locales, resolvedFormat]
   );
 
+  const [initialRounded] = React.useState(rounded);
+  const [hasValueChanged, setHasValueChanged] = React.useState(false);
+
   const [display, setDisplay] = React.useState<number>(() =>
     active && animateOnMount && animate ? 0 : rounded
   );
 
-  // Sync displayed value when the computed number changes
+  // Defer mounting NumberFlow until the displayed value changes when animateOnMount is off.
   React.useEffect(() => {
+    if (animate && active && !animateOnMount && !hasValueChanged) {
+      if (rounded !== initialRounded) {
+        setHasValueChanged(true);
+        return;
+      }
+      setDisplay(rounded);
+      return;
+    }
     setDisplay(rounded);
-  }, [rounded]);
+  }, [
+    rounded,
+    animate,
+    active,
+    animateOnMount,
+    hasValueChanged,
+    initialRounded,
+  ]);
 
-  if (!animate || !active || !isSupported || !canAnimate) {
+  if (
+    !animate ||
+    !active ||
+    !isSupported ||
+    !canAnimate ||
+    (!animateOnMount && !hasValueChanged)
+  ) {
     return (
       <span
         className={cn("inline-flex items-baseline", className)}
