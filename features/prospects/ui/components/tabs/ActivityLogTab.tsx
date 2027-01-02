@@ -14,6 +14,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { useActiveUseCaseLabels } from "@/shared/hooks";
 import { Skeleton } from "@/shared/ui/components/Skeleton";
 import { InfiniteScrollTrigger } from "@/shared/ui/components/InfiniteScrollTrigger";
+import { VirtualList } from "@/shared/ui/components/VirtualList";
 import { Input } from "@/shared/ui/components/Input";
 import {
   Select,
@@ -248,18 +249,156 @@ export function ActivityLogTab({
   const isLoadingMore = !isPreview && dataQuery.status === "LoadingMore";
   const isInitialLoading =
     !isPreview && dataQuery.status === "LoadingFirstPage";
-
-  if (isInitialLoading) {
-    return <ActivityLogSkeleton />;
-  }
-
-  const activities = (
-    isPreview ? filteredPreviewActivities : dataQuery.results
-  ) as ActivityRecord[];
+  const activities = React.useMemo(
+    () =>
+      (isPreview
+        ? filteredPreviewActivities
+        : dataQuery.results) as ActivityRecord[],
+    [dataQuery.results, filteredPreviewActivities, isPreview]
+  );
   const hasMore =
     !isPreview &&
     (dataQuery.status === "CanLoadMore" || dataQuery.status === "LoadingMore");
   const hasFilters = typeFilter !== "all" || normalizedSearch.length > 0;
+
+  const userName = user
+    ? [user.firstName, user.lastName].filter(Boolean).join(" ") || "You"
+    : "You";
+  const userAvatarUrl = user?.profilePictureUrl ?? undefined;
+
+  const entries = React.useMemo<TimelineEntry[]>(() => {
+    const built = activities.map((a) => {
+      const activityType = a.type as ActivityType;
+      const actorKind = getActorKind(activityType);
+
+      return {
+        id: a._id,
+        actorKind,
+        actorName:
+          actorKind === "user"
+            ? userName
+            : actorKind === "prospect"
+              ? prospectName || entitySingular
+              : "△ Agent",
+        action: actionLabels[activityType] || a.title,
+        fallbackDescription: getFallbackDescription(
+          activityType,
+          entitySingularLower
+        ),
+        description: a.description || undefined,
+        timestamp: a._creationTime,
+        plan:
+          activityType === "plan_created" ? (a.plan ?? undefined) : undefined,
+      };
+    });
+
+    built.sort((a, b) => b.timestamp - a.timestamp);
+    return built;
+  }, [
+    actionLabels,
+    activities,
+    entitySingular,
+    entitySingularLower,
+    prospectName,
+    userName,
+  ]);
+
+  const getEntryKey = React.useCallback((entry: TimelineEntry) => entry.id, []);
+
+  const renderEntry = React.useCallback(
+    (entry: TimelineEntry, index: number) => {
+      let avatarUrl: string | undefined;
+      switch (entry.actorKind) {
+        case "user":
+          avatarUrl = userAvatarUrl;
+          break;
+        case "prospect":
+          avatarUrl = prospectAvatarUrl;
+          break;
+        default:
+          avatarUrl = undefined;
+          break;
+      }
+      const isLast = index === entries.length - 1;
+
+      return (
+        <TimelineItem
+          className={cn(
+            "group-data-[orientation=vertical]/timeline:ms-10",
+            !isLast && "group-data-[orientation=vertical]/timeline:pb-8"
+          )}
+          step={index + 1}
+        >
+          <TimelineHeader>
+            {!isLast ? (
+              <TimelineSeparator className="group-last/timeline-item:block group-data-[orientation=vertical]/timeline:-left-7 group-data-[orientation=vertical]/timeline:h-[calc(100%-1.5rem-0.25rem)] group-data-[orientation=vertical]/timeline:translate-y-6.5" />
+            ) : null}
+            <TimelineTitle className="mt-0.5">
+              {entry.actorName}{" "}
+              <span className="text-muted-foreground text-sm font-normal">
+                {entry.action}
+              </span>
+            </TimelineTitle>
+            <TimelineIndicator className="bg-primary/10 group-data-completed/timeline-item:bg-primary group-data-completed/timeline-item:text-primary-foreground flex size-6 items-center justify-center border-none group-data-[orientation=vertical]/timeline:-left-7">
+              <ProspectPlatformAvatar
+                platform={
+                  entry.actorKind === "prospect" ? prospectPlatform : undefined
+                }
+                badgeSize="xs"
+              >
+                <Avatar className="size-6">
+                  {avatarUrl ? (
+                    <AvatarImage src={avatarUrl} alt={entry.actorName} />
+                  ) : null}
+                  <AvatarFallback
+                    className={cn(
+                      "text-[10px]",
+                      entry.actorKind === "system" &&
+                        "bg-background text-foreground"
+                    )}
+                  >
+                    {entry.actorKind === "system"
+                      ? "△"
+                      : entry.actorName.charAt(0).toUpperCase()}
+                  </AvatarFallback>
+                </Avatar>
+              </ProspectPlatformAvatar>
+            </TimelineIndicator>
+          </TimelineHeader>
+          <TimelineContent
+            className={cn(
+              "text-foreground mt-2 text-sm",
+              entry.plan ? "" : "rounded-lg border px-4 py-3"
+            )}
+          >
+            {entry.plan ? (
+              <OutreachPlanCard
+                variant="history"
+                status={entry.plan.status}
+                rationale={entry.plan.strategy.rationale || entry.description}
+                tasks={entry.plan.tasks}
+              />
+            ) : (
+              <p>{entry.description || entry.fallbackDescription}</p>
+            )}
+          </TimelineContent>
+          <TimelineDate className="mt-2 mb-0">
+            <time dateTime={new Date(entry.timestamp).toISOString()}>
+              ·{" "}
+              {formatRelativeTimeWithTime(
+                new Date(entry.timestamp).toISOString()
+              )}
+            </time>
+          </TimelineDate>
+        </TimelineItem>
+      );
+    },
+    [entries.length, prospectAvatarUrl, prospectPlatform, userAvatarUrl]
+  );
+
+  if (isInitialLoading) {
+    return <ActivityLogSkeleton />;
+  }
 
   if (activities.length === 0) {
     return (
@@ -292,39 +431,6 @@ export function ActivityLogTab({
     );
   }
 
-  const userName = user
-    ? [user.firstName, user.lastName].filter(Boolean).join(" ") || "You"
-    : "You";
-  const userAvatarUrl = user?.profilePictureUrl ?? undefined;
-
-  // Build timeline entries from activity log
-  const entries: TimelineEntry[] = activities.map((a) => {
-    const activityType = a.type as ActivityType;
-    const actorKind = getActorKind(activityType);
-
-    return {
-      id: a._id,
-      actorKind,
-      actorName:
-        actorKind === "user"
-          ? userName
-          : actorKind === "prospect"
-            ? prospectName || entitySingular
-            : "△ Agent",
-      action: actionLabels[activityType] || a.title,
-      fallbackDescription: getFallbackDescription(
-        activityType,
-        entitySingularLower
-      ),
-      description: a.description || undefined,
-      timestamp: a._creationTime,
-      plan: activityType === "plan_created" ? (a.plan ?? undefined) : undefined,
-    };
-  });
-
-  // Sort descending (newest first)
-  entries.sort((a, b) => b.timestamp - a.timestamp);
-
   return (
     <div className="px-4 py-4">
       <ActivityLogFilters
@@ -335,92 +441,13 @@ export function ActivityLogTab({
         options={activityFilterOptions}
       />
       <Timeline>
-        {entries.map((entry, index) => {
-          let avatarUrl: string | undefined;
-          switch (entry.actorKind) {
-            case "user":
-              avatarUrl = userAvatarUrl;
-              break;
-            case "prospect":
-              avatarUrl = prospectAvatarUrl;
-              break;
-            default:
-              avatarUrl = undefined;
-              break;
-          }
-
-          return (
-            <TimelineItem
-              className="group-data-[orientation=vertical]/timeline:ms-10 group-data-[orientation=vertical]/timeline:not-last:pb-8"
-              key={entry.id}
-              step={index + 1}
-            >
-              <TimelineHeader>
-                <TimelineSeparator className="group-data-[orientation=vertical]/timeline:-left-7 group-data-[orientation=vertical]/timeline:h-[calc(100%-1.5rem-0.25rem)] group-data-[orientation=vertical]/timeline:translate-y-6.5" />
-                <TimelineTitle className="mt-0.5">
-                  {entry.actorName}{" "}
-                  <span className="text-muted-foreground text-sm font-normal">
-                    {entry.action}
-                  </span>
-                </TimelineTitle>
-                <TimelineIndicator className="bg-primary/10 group-data-completed/timeline-item:bg-primary group-data-completed/timeline-item:text-primary-foreground flex size-6 items-center justify-center border-none group-data-[orientation=vertical]/timeline:-left-7">
-                  <ProspectPlatformAvatar
-                    platform={
-                      entry.actorKind === "prospect"
-                        ? prospectPlatform
-                        : undefined
-                    }
-                    badgeSize="xs"
-                  >
-                    <Avatar className="size-6">
-                      {avatarUrl ? (
-                        <AvatarImage src={avatarUrl} alt={entry.actorName} />
-                      ) : null}
-                      <AvatarFallback
-                        className={cn(
-                          "text-[10px]",
-                          entry.actorKind === "system" &&
-                            "bg-background text-foreground"
-                        )}
-                      >
-                        {entry.actorKind === "system"
-                          ? "△"
-                          : entry.actorName.charAt(0).toUpperCase()}
-                      </AvatarFallback>
-                    </Avatar>
-                  </ProspectPlatformAvatar>
-                </TimelineIndicator>
-              </TimelineHeader>
-              <TimelineContent
-                className={cn(
-                  "text-foreground mt-2 text-sm",
-                  entry.plan ? "" : "rounded-lg border px-4 py-3"
-                )}
-              >
-                {entry.plan ? (
-                  <OutreachPlanCard
-                    variant="history"
-                    status={entry.plan.status}
-                    rationale={
-                      entry.plan.strategy.rationale || entry.description
-                    }
-                    tasks={entry.plan.tasks}
-                  />
-                ) : (
-                  <p>{entry.description || entry.fallbackDescription}</p>
-                )}
-              </TimelineContent>
-              <TimelineDate className="mt-2 mb-0">
-                <time dateTime={new Date(entry.timestamp).toISOString()}>
-                  ·{" "}
-                  {formatRelativeTimeWithTime(
-                    new Date(entry.timestamp).toISOString()
-                  )}
-                </time>
-              </TimelineDate>
-            </TimelineItem>
-          );
-        })}
+        <VirtualList
+          items={entries}
+          getKey={getEntryKey}
+          renderItem={renderEntry}
+          estimateSize={150}
+          aria-busy={isLoadingMore}
+        />
       </Timeline>
 
       {!isPreview ? (

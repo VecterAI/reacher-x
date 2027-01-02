@@ -16,6 +16,7 @@ import { Button } from "@/shared/ui/components/Button";
 import { InfiniteScrollTrigger } from "@/shared/ui/components/InfiniteScrollTrigger";
 import { ProspectPlatformAvatar } from "@/shared/ui/components/ProspectPlatformAvatar";
 import { Skeleton } from "@/shared/ui/components/Skeleton";
+import { VirtualList } from "@/shared/ui/components/VirtualList";
 import {
   Tabs,
   TabsContent,
@@ -271,15 +272,14 @@ function getNotificationTitleParts(notification: NotificationItem) {
 function renderProspectNameLink(
   name: string,
   prospectId: string,
-  detailHref: (prospectId: string) => string,
-  router: ReturnType<typeof useRouter>
+  onNavigateProspect: (prospectId: string) => void
 ) {
   return (
     <button
       type="button"
       onClick={(event) => {
         event.stopPropagation();
-        router.push(detailHref(prospectId));
+        onNavigateProspect(prospectId);
       }}
       className="font-bold hover:underline"
     >
@@ -291,26 +291,36 @@ function renderProspectNameLink(
 interface NotificationCardProps {
   notification: NotificationItem;
   groupedNotifications?: NotificationItem[];
-  onSelect: () => void;
-  onDismiss: () => void;
+  entitySingular: string;
+  onNavigateProspect: (prospectId: string) => void;
+  onSelect: (
+    notification: NotificationItem,
+    rowNotifications: NotificationItem[]
+  ) => void;
+  onDismiss: (notificationId: string) => void;
 }
 
-function NotificationCard({
+const NotificationCard = React.memo(function NotificationCard({
   notification,
   groupedNotifications = EMPTY_NOTIFICATIONS,
+  entitySingular,
+  onNavigateProspect,
   onSelect,
   onDismiss,
 }: NotificationCardProps) {
-  const router = useRouter();
-  const { entitySingular, routes } = useActiveUseCaseLabels();
+  const rowNotifications = React.useMemo(
+    () =>
+      groupedNotifications.length > 0 ? groupedNotifications : [notification],
+    [groupedNotifications, notification]
+  );
   const threadNotifications = React.useMemo(
     () =>
-      [...groupedNotifications].sort(
+      [...rowNotifications].sort(
         (a, b) =>
           getOutreachNotificationEventTimestamp(a) -
           getOutreachNotificationEventTimestamp(b)
       ),
-    [groupedNotifications]
+    [rowNotifications]
   );
   const hasThread = threadNotifications.length > 1;
   const notificationEventTimestamp =
@@ -329,21 +339,33 @@ function NotificationCard({
     notification.prospectType === "organization"
       ? "rounded-lg"
       : "rounded-full";
-  const parsedMessage =
-    hasThread || !notification.message
-      ? null
-      : parseText(
-          normalizeNotificationCopy(notification.message, notification.type)
-        );
-  const titleParts = getNotificationTitleParts(notification);
+  const parsedMessage = React.useMemo(
+    () =>
+      hasThread || !notification.message
+        ? null
+        : parseText(
+            normalizeNotificationCopy(notification.message, notification.type)
+          ),
+    [hasThread, notification.message, notification.type]
+  );
+  const titleParts = React.useMemo(
+    () => getNotificationTitleParts(notification),
+    [notification]
+  );
+  const handleSelect = React.useCallback(() => {
+    onSelect(notification, rowNotifications);
+  }, [notification, onSelect, rowNotifications]);
+  const handleDismiss = React.useCallback(() => {
+    onDismiss(notification._id);
+  }, [notification._id, onDismiss]);
 
   return (
     <article
       className={cn("group flex cursor-pointer items-start gap-3 px-4 py-4")}
-      onClick={onSelect}
+      onClick={handleSelect}
       role="button"
       tabIndex={0}
-      onKeyDown={(event) => event.key === "Enter" && onSelect()}
+      onKeyDown={(event) => event.key === "Enter" && handleSelect()}
     >
       <div className="shrink-0 pt-0.5">
         {showAvatar ? (
@@ -380,8 +402,7 @@ function NotificationCard({
                     {renderProspectNameLink(
                       titleParts.name,
                       notification.prospectId,
-                      routes.detailHref,
-                      router
+                      onNavigateProspect
                     )}
                     {titleParts.suffix}
                   </>
@@ -460,7 +481,7 @@ function NotificationCard({
                 size="xs"
                 onClick={(event) => {
                   event.stopPropagation();
-                  onSelect();
+                  handleSelect();
                 }}
               >
                 View activity
@@ -477,8 +498,7 @@ function NotificationCard({
                     ? renderProspectNameLink(
                         titleParts.name,
                         notification.prospectId,
-                        routes.detailHref,
-                        router
+                        onNavigateProspect
                       )
                     : titleParts.name}
                   {titleParts.suffix}
@@ -509,7 +529,7 @@ function NotificationCard({
             size="xs"
             onClick={(event) => {
               event.stopPropagation();
-              onSelect();
+              handleSelect();
             }}
           >
             {notification.actionLabel}
@@ -528,7 +548,7 @@ function NotificationCard({
           aria-label="Dismiss notification"
           onClick={(event) => {
             event.stopPropagation();
-            onDismiss();
+            handleDismiss();
           }}
         >
           <X className="size-3.5" />
@@ -536,7 +556,10 @@ function NotificationCard({
       </div>
     </article>
   );
-}
+});
+
+const getNotificationListItemKey = (item: NotificationListItem) =>
+  item.notification._id;
 
 interface NotificationsListProps {
   notifications: NotificationItem[];
@@ -552,29 +575,45 @@ function NotificationsList({
   onSelect,
   onDismiss,
 }: NotificationsListProps) {
-  if (notifications.length === 0) {
+  const router = useRouter();
+  const { entitySingular, routes } = useActiveUseCaseLabels();
+  const listItems = React.useMemo(
+    () => createNotificationListItems(notifications),
+    [notifications]
+  );
+  const handleNavigateProspect = React.useCallback(
+    (prospectId: string) => {
+      router.push(routes.detailHref(prospectId));
+    },
+    [router, routes]
+  );
+  const renderNotificationItem = React.useCallback(
+    (item: NotificationListItem) => (
+      <NotificationCard
+        notification={item.notification}
+        groupedNotifications={
+          item.kind === "group" ? item.notifications : undefined
+        }
+        entitySingular={entitySingular}
+        onNavigateProspect={handleNavigateProspect}
+        onSelect={onSelect}
+        onDismiss={onDismiss}
+      />
+    ),
+    [entitySingular, handleNavigateProspect, onDismiss, onSelect]
+  );
+
+  if (listItems.length === 0) {
     return null;
   }
 
   return (
-    <div>
-      {createNotificationListItems(notifications).map((item) => (
-        <NotificationCard
-          key={item.notification._id}
-          notification={item.notification}
-          groupedNotifications={
-            item.kind === "group" ? item.notifications : [item.notification]
-          }
-          onSelect={() =>
-            onSelect(
-              item.notification,
-              item.kind === "group" ? item.notifications : [item.notification]
-            )
-          }
-          onDismiss={() => onDismiss(item.notification._id)}
-        />
-      ))}
-    </div>
+    <VirtualList
+      items={listItems}
+      getKey={getNotificationListItemKey}
+      renderItem={renderNotificationItem}
+      estimateSize={96}
+    />
   );
 }
 

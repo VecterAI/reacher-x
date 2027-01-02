@@ -13,6 +13,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { Button } from "@/shared/ui/components/Button";
 import { InfiniteScrollTrigger } from "@/shared/ui/components/InfiniteScrollTrigger";
 import { Skeleton } from "@/shared/ui/components/Skeleton";
+import { VirtualList } from "@/shared/ui/components/VirtualList";
 import { Tweet, TweetSkeleton } from "@/features/webapp/ui/components/tweet";
 import {
   LinkedInPostCard,
@@ -213,19 +214,20 @@ export function YourInteractionsTab({
     visibleTwitterPostIds,
   ]);
 
-  const handleShowConversation = (
-    thread: ProspectInteractionThread,
-    sourceTweet: TweetType | null
-  ) => {
-    const fallbackTweets = buildTwitterInteractionThreadFallbackTweets(thread);
-    pushPanel("conversation", {
-      threadId: thread.threadId,
-      sourceTweetId: thread.threadId,
-      sourceTweet,
-      fallbackTweets,
-      overlayCommented: true,
-    });
-  };
+  const handleShowConversation = React.useCallback(
+    (thread: ProspectInteractionThread, sourceTweet: TweetType | null) => {
+      const fallbackTweets =
+        buildTwitterInteractionThreadFallbackTweets(thread);
+      pushPanel("conversation", {
+        threadId: thread.threadId,
+        sourceTweetId: thread.threadId,
+        sourceTweet,
+        fallbackTweets,
+        overlayCommented: true,
+      });
+    },
+    [pushPanel]
+  );
 
   const handleOpenLinkedInThread = React.useCallback(
     (thread: ProspectInteractionThread, post: UnifiedPost) => {
@@ -255,6 +257,162 @@ export function YourInteractionsTab({
   const isLoadingMore =
     !isPreview && interactionsQuery.status === "LoadingMore";
 
+  const getThreadKey = React.useCallback(
+    (thread: ProspectInteractionThread) => thread.id,
+    []
+  );
+
+  const renderInteractionThread = React.useCallback(
+    (thread: ProspectInteractionThread) => {
+      const interaction = thread.representative;
+      if (platform === "linkedin") {
+        const linkedinPost = normalizeLinkedInPost(interaction.sourcePostData, {
+          fallbackUrl: interaction.sourceUrl,
+        });
+
+        return (
+          <article className="border-border space-y-3 border-b p-4">
+            {linkedinPost ? (
+              <LinkedInPostCard
+                post={linkedinPost}
+                prospectId={prospectId}
+                characterLimit={300}
+                readOnly={readOnly}
+                commentBehavior="none"
+                disableExternalNavigation
+                onClick={() => handleOpenLinkedInThread(thread, linkedinPost)}
+              />
+            ) : (
+              <UnavailableInteractionCard
+                message={
+                  interaction.lastHydrationErrorMessage ||
+                  "Could not load this LinkedIn post right now."
+                }
+              />
+            )}
+
+            <footer className="flex flex-wrap items-center gap-2 pl-1">
+              <AvatarStack
+                participants={thread.participants.map((participant) => ({
+                  name: participant.name,
+                  avatarUrl: participant.avatarUrl,
+                }))}
+                maxVisible={5}
+                size="sm"
+              />
+
+              {linkedinPost ? (
+                <Button
+                  variant="outline"
+                  size="xs"
+                  onClick={() => handleOpenLinkedInThread(thread, linkedinPost)}
+                >
+                  Open thread
+                </Button>
+              ) : null}
+            </footer>
+          </article>
+        );
+      }
+
+      const fallbackTweets =
+        buildTwitterInteractionThreadFallbackTweets(thread);
+      const fallbackRootTweet =
+        fallbackTweets.find((tweet) => tweet.id_str === thread.threadId) ??
+        fallbackTweets[0] ??
+        null;
+      const postId = thread.threadId;
+      const hydratedTweet = postId ? tweetsById[postId] : undefined;
+      const isUnavailable = thread.interactions.every(
+        (item) => item.status !== "active"
+      );
+      const hydrationResult = postId ? resultsById[postId] : undefined;
+      const hydrationSettled = Boolean(hydrationResult || hydrateError);
+      const resolvedTweet = mergeConversationTweetWithFallback(
+        fallbackRootTweet,
+        hydratedTweet
+      );
+      const displayTweet =
+        resolvedTweet && hasRenderableTweetContent(resolvedTweet)
+          ? mergeLocalEngagementIntoTweet(resolvedTweet, {
+              overlayCommented: true,
+            })
+          : null;
+      const shouldShowSkeleton =
+        !displayTweet &&
+        !isUnavailable &&
+        (isHydratingTweets || !hydrationSettled);
+
+      return (
+        <article className="border-border space-y-3 border-b p-4">
+          {isUnavailable ? (
+            <UnavailableInteractionCard
+              message={
+                interaction.lastHydrationErrorMessage ||
+                "This post is no longer available."
+              }
+            />
+          ) : displayTweet ? (
+            <Tweet
+              tweet={displayTweet}
+              characterLimit={280}
+              showThread={false}
+              readOnly={readOnly}
+            />
+          ) : shouldShowSkeleton ? (
+            <TweetSkeleton showThread={false} />
+          ) : (
+            <UnavailableInteractionCard
+              message={
+                hydrationResult?.message ??
+                hydrateError ??
+                "Could not load this post right now."
+              }
+            />
+          )}
+
+          <footer className="flex flex-wrap items-center gap-2 pl-1">
+            <AvatarStack
+              participants={thread.participants.map((participant) => ({
+                name: participant.name,
+                avatarUrl: participant.avatarUrl,
+              }))}
+              maxVisible={5}
+              size="sm"
+            />
+
+            <Button
+              variant="outline"
+              size="xs"
+              disabled={readOnly}
+              onClick={() =>
+                handleShowConversation(
+                  thread,
+                  displayTweet ?? fallbackRootTweet
+                )
+              }
+            >
+              {readOnly
+                ? "Conversation unavailable in setup"
+                : "Show conversation"}
+            </Button>
+          </footer>
+        </article>
+      );
+    },
+    [
+      handleOpenLinkedInThread,
+      handleShowConversation,
+      hydrateError,
+      isHydratingTweets,
+      platform,
+      prospectId,
+      readOnly,
+      resultsById,
+      tweetsById,
+    ]
+  );
+
   if (showInitialSkeleton) {
     return <YourInteractionsTabSkeleton />;
   }
@@ -269,152 +427,12 @@ export function YourInteractionsTab({
               : "No public interactions with this person yet.")}
         </div>
       ) : (
-        <div className="divide-y">
-          {interactionThreads.map((thread) => {
-            const interaction = thread.representative;
-            if (platform === "linkedin") {
-              const linkedinPost = normalizeLinkedInPost(
-                interaction.sourcePostData,
-                { fallbackUrl: interaction.sourceUrl }
-              );
-
-              return (
-                <article key={thread.id} className="space-y-3 p-4">
-                  {linkedinPost ? (
-                    <LinkedInPostCard
-                      post={linkedinPost}
-                      prospectId={prospectId}
-                      characterLimit={300}
-                      readOnly={readOnly}
-                      commentBehavior="none"
-                      disableExternalNavigation
-                      onClick={() =>
-                        handleOpenLinkedInThread(thread, linkedinPost)
-                      }
-                    />
-                  ) : (
-                    <UnavailableInteractionCard
-                      message={
-                        interaction.lastHydrationErrorMessage ||
-                        "Could not load this LinkedIn post right now."
-                      }
-                    />
-                  )}
-
-                  <footer className="flex flex-wrap items-center gap-2 pl-1">
-                    <AvatarStack
-                      participants={thread.participants.map((participant) => ({
-                        name: participant.name,
-                        avatarUrl: participant.avatarUrl,
-                      }))}
-                      maxVisible={5}
-                      size="sm"
-                    />
-
-                    {linkedinPost ? (
-                      <Button
-                        variant="outline"
-                        size="xs"
-                        onClick={() =>
-                          handleOpenLinkedInThread(thread, linkedinPost)
-                        }
-                      >
-                        Open thread
-                      </Button>
-                    ) : null}
-                  </footer>
-                </article>
-              );
-            }
-
-            const fallbackTweets =
-              buildTwitterInteractionThreadFallbackTweets(thread);
-            const fallbackRootTweet =
-              fallbackTweets.find(
-                (tweet) => tweet.id_str === thread.threadId
-              ) ??
-              fallbackTweets[0] ??
-              null;
-            const postId = thread.threadId;
-            const hydratedTweet = postId ? tweetsById[postId] : undefined;
-            const isUnavailable = thread.interactions.every(
-              (item) => item.status !== "active"
-            );
-            const hydrationResult = postId ? resultsById[postId] : undefined;
-            const hydrationSettled = Boolean(hydrationResult || hydrateError);
-            const resolvedTweet = mergeConversationTweetWithFallback(
-              fallbackRootTweet,
-              hydratedTweet
-            );
-            const displayTweet =
-              resolvedTweet && hasRenderableTweetContent(resolvedTweet)
-                ? mergeLocalEngagementIntoTweet(resolvedTweet, {
-                    overlayCommented: true,
-                  })
-                : null;
-            const shouldShowSkeleton =
-              !displayTweet &&
-              !isUnavailable &&
-              (isHydratingTweets || !hydrationSettled);
-
-            return (
-              <article key={thread.id} className="space-y-3 p-4">
-                {isUnavailable ? (
-                  <UnavailableInteractionCard
-                    message={
-                      interaction.lastHydrationErrorMessage ||
-                      "This post is no longer available."
-                    }
-                  />
-                ) : displayTweet ? (
-                  <Tweet
-                    tweet={displayTweet}
-                    characterLimit={280}
-                    showThread={false}
-                    readOnly={readOnly}
-                  />
-                ) : shouldShowSkeleton ? (
-                  <TweetSkeleton showThread={false} />
-                ) : (
-                  <UnavailableInteractionCard
-                    message={
-                      hydrationResult?.message ??
-                      hydrateError ??
-                      "Could not load this post right now."
-                    }
-                  />
-                )}
-
-                <footer className="flex flex-wrap items-center gap-2 pl-1">
-                  <AvatarStack
-                    participants={thread.participants.map((participant) => ({
-                      name: participant.name,
-                      avatarUrl: participant.avatarUrl,
-                    }))}
-                    maxVisible={5}
-                    size="sm"
-                  />
-
-                  <Button
-                    variant="outline"
-                    size="xs"
-                    disabled={readOnly}
-                    onClick={() =>
-                      handleShowConversation(
-                        thread,
-                        displayTweet ?? fallbackRootTweet
-                      )
-                    }
-                  >
-                    {readOnly
-                      ? "Conversation unavailable in setup"
-                      : "Show conversation"}
-                  </Button>
-                </footer>
-              </article>
-            );
-          })}
-        </div>
+        <VirtualList
+          items={interactionThreads}
+          getKey={getThreadKey}
+          renderItem={renderInteractionThread}
+          estimateSize={220}
+        />
       )}
 
       {isSyncing && interactions.length > 0 ? (
