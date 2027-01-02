@@ -653,8 +653,17 @@ function MountedTweetRepostMenu({
   repeatAnimated,
   disabled,
   onRetweetToggle,
-}: TweetRepostMenuProps) {
+  focusFirstItem,
+}: TweetRepostMenuProps & { focusFirstItem: boolean }) {
   const [open, setOpen] = React.useState(true);
+  const focusFirstItemRef = React.useRef(focusFirstItem);
+  const focusFirstItemOnMount = (content: HTMLDivElement | null) => {
+    if (!content || !focusFirstItemRef.current) return;
+    focusFirstItemRef.current = false;
+    content
+      .querySelector<HTMLElement>('[role="menuitem"]:not([data-disabled])')
+      ?.focus();
+  };
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
@@ -675,7 +684,7 @@ function MountedTweetRepostMenu({
           />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start">
+      <DropdownMenuContent ref={focusFirstItemOnMount} align="start">
         <DropdownMenuItem onClick={onRetweetToggle} disabled={disabled}>
           {isRetweeted ? "Undo repost" : "Repost"}
         </DropdownMenuItem>
@@ -722,5 +731,10 @@ function TweetRepostMenu(props: TweetRepostMenuProps) {
     );
   }
 
-  return <MountedTweetRepostMenu {...props} />;
+  return (
+    <MountedTweetRepostMenu
+      {...props}
+      focusFirstItem={openedWith === "keyboard"}
+    />
+  );
 }

@@ -226,8 +226,22 @@ export function LinkedInCommentItem({
   );
 }
 
-function MountedLinkedInCommentMenu({ permalink }: { permalink: string }) {
+function MountedLinkedInCommentMenu({
+  permalink,
+  focusFirstItem,
+}: {
+  permalink: string;
+  focusFirstItem: boolean;
+}) {
   const [open, setOpen] = React.useState(true);
+  const focusFirstItemRef = React.useRef(focusFirstItem);
+  const focusFirstItemOnMount = (content: HTMLDivElement | null) => {
+    if (!content || !focusFirstItemRef.current) return;
+    focusFirstItemRef.current = false;
+    content
+      .querySelector<HTMLElement>('[role="menuitem"]:not([data-disabled])')
+      ?.focus();
+  };
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
@@ -236,7 +250,7 @@ function MountedLinkedInCommentMenu({ permalink }: { permalink: string }) {
           <MoreHorizontal className="size-4" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent ref={focusFirstItemOnMount} align="end">
         <DropdownMenuItem
           onClick={() =>
             window.open(permalink, "_blank", "noopener,noreferrer")
@@ -279,5 +293,10 @@ function LinkedInCommentMenu({ permalink }: { permalink: string }) {
     );
   }
 
-  return <MountedLinkedInCommentMenu permalink={permalink} />;
+  return (
+    <MountedLinkedInCommentMenu
+      permalink={permalink}
+      focusFirstItem={openedWith === "keyboard"}
+    />
+  );
 }
