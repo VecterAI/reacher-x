@@ -146,6 +146,7 @@ import {
 } from "@/shared/lib/utils/media/linkedinMessageAttachmentTypes";
 import { toast } from "sonner";
 import {
+  memo,
   useState,
   useCallback,
   useEffect,
@@ -154,6 +155,7 @@ import {
   useRef,
   startTransition,
   type ClipboardEvent,
+  type ReactNode,
   type UIEvent,
 } from "react";
 import { useStore } from "@nanostores/react";
@@ -1759,22 +1761,23 @@ function getUserMessageDisplayAttachments(args: {
   ];
 }
 
-/**
- * Per docs: https://docs.convex.dev/agents/streaming#text-smoothing-with-smoothtext-and-usesmoothtext
- * Use useSmoothText hook for smooth streaming text display.
- */
-function ChatMessage({
-  message,
-  threadId,
-  userImage,
-  userName,
-  threadModelName,
-  onOpenPanelFromCard,
-  onOpenPlanPanel,
-  onOpenWorkspaceProfilePanel,
-  showReasoning = true,
-  supplementalContent,
-}: {
+const MESSAGE_ROW_INITIAL = { opacity: 0, y: 6 } as const;
+const MESSAGE_ROW_ANIMATE = { opacity: 1, y: 0 } as const;
+const MESSAGE_ROW_TRANSITION = {
+  duration: 0.25,
+  ease: [0.25, 0.1, 0.25, 1] as const,
+};
+const TOOL_VIZ_INITIAL = { opacity: 0, scale: 0.97 } as const;
+const TOOL_VIZ_ANIMATE = { opacity: 1, scale: 1 } as const;
+const TOOL_VIZ_TRANSITION = { duration: 0.2 } as const;
+const STREAMING_CURSOR_ANIMATE = { opacity: [1, 0] };
+const STREAMING_CURSOR_TRANSITION = {
+  duration: 0.8,
+  repeat: Infinity,
+  ease: "easeInOut" as const,
+};
+
+interface ChatMessageProps {
   message: UIMessage;
   threadId?: string;
   userImage?: string;
@@ -1787,8 +1790,31 @@ function ChatMessage({
   ) => void;
   onOpenWorkspaceProfilePanel?: (requestId: string) => void;
   showReasoning?: boolean;
-  supplementalContent?: React.ReactNode;
-}) {
+  supplementalContent?: ReactNode;
+}
+
+const StreamingChatMessageBody = memo(function StreamingChatMessageBody(
+  props: ChatMessageProps & { messageText: string; startStreaming: boolean }
+) {
+  const [visibleText] = useSmoothText(props.messageText, {
+    startStreaming: props.startStreaming,
+  });
+  return (
+    <ChatMessageBody
+      {...props}
+      visibleText={visibleText}
+      shouldStartVisibleTextStreaming={props.startStreaming}
+    />
+  );
+});
+
+/**
+ * Per docs: https://docs.convex.dev/agents/streaming#text-smoothing-with-smoothtext-and-usesmoothtext
+ * Use useSmoothText hook for smooth streaming text display on active messages,
+ * while settled historical messages render directly without smooth-text overhead.
+ */
+export const ChatMessage = memo(function ChatMessage(props: ChatMessageProps) {
+  const { message } = props;
   const isUser = message.role === "user";
   const isAssistant = message.role === "assistant";
   const isPending = message.status === "pending";
@@ -1801,6 +1827,63 @@ function ChatMessage({
     // eslint-disable-next-line react-hooks/refs
     previousMessageTextRef.current.length === 0 &&
     messageText.length > 0;
+  // Lock whether this message instance uses the smooth-text wrapper on mount
+  // so transitioning from "streaming" -> "success" keeps the same component
+  // subtree mounted (preserving open disclosures like SourceChips and focus),
+  // while settled historical messages never mount useSmoothText.
+  const [useSmoothWrapper] = useState(
+    () => isAssistant && (isStreaming || isPending)
+  );
+
+  useEffect(() => {
+    previousMessageTextRef.current = messageText;
+  }, [messageText]);
+
+  if (!isUser && !isAssistant) return null;
+
+  if (useSmoothWrapper) {
+    return (
+      <StreamingChatMessageBody
+        {...props}
+        messageText={messageText}
+        startStreaming={isStreaming || shouldStartVisibleTextStreaming}
+      />
+    );
+  }
+
+  return (
+    <ChatMessageBody
+      {...props}
+      messageText={messageText}
+      visibleText={messageText}
+      shouldStartVisibleTextStreaming={false}
+    />
+  );
+});
+
+const ChatMessageBody = memo(function ChatMessageBody({
+  message,
+  threadId,
+  userImage,
+  userName,
+  threadModelName,
+  onOpenPanelFromCard,
+  onOpenPlanPanel,
+  onOpenWorkspaceProfilePanel,
+  showReasoning = true,
+  supplementalContent,
+  messageText,
+  visibleText,
+  shouldStartVisibleTextStreaming,
+}: ChatMessageProps & {
+  messageText: string;
+  visibleText: string;
+  shouldStartVisibleTextStreaming: boolean;
+}) {
+  const isUser = message.role === "user";
+  const isAssistant = message.role === "assistant";
+  const isPending = message.status === "pending";
+  const isStreaming = message.status === "streaming";
   const userMessageContext = isUser
     ? normalizeAgentMessageContextMetadata(
         (message as UIMessage & { metadata?: unknown }).metadata
@@ -1816,20 +1899,6 @@ function ChatMessage({
     Boolean(effectiveUserMessageContext) &&
     ((effectiveUserMessageContext?.taggedEntities.length ?? 0) > 0 ||
       (effectiveUserMessageContext?.attachments.length ?? 0) > 0);
-
-  // Per docs: useSmoothText smooths text as it streams
-  // Pass startStreaming: true when message is actively streaming
-  // IMPORTANT: Hook must be called unconditionally (Rules of Hooks)
-  const [visibleText] = useSmoothText(messageText, {
-    startStreaming: isStreaming || shouldStartVisibleTextStreaming,
-  });
-
-  useEffect(() => {
-    previousMessageTextRef.current = messageText;
-  }, [messageText]);
-
-  // Early return AFTER hook call to satisfy Rules of Hooks
-  if (!isUser && !isAssistant) return null;
 
   const hideSyntheticUserText =
     isUser &&
@@ -2065,9 +2134,9 @@ function ChatMessage({
             {/* Streaming fallback: all tools then smooth text */}
             {toolCalls.length > 0 && (
               <motion.div
-                initial={{ opacity: 0, scale: 0.97 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={{ duration: 0.2 }}
+                initial={TOOL_VIZ_INITIAL}
+                animate={TOOL_VIZ_ANIMATE}
+                transition={TOOL_VIZ_TRANSITION}
               >
                 <ToolCallVisualization
                   toolCalls={toolCalls}
@@ -2098,12 +2167,8 @@ function ChatMessage({
             {isStreaming && displayText && (
               <motion.span
                 className="bg-foreground/50 ml-1 inline-block h-4 w-1"
-                animate={{ opacity: [1, 0] }}
-                transition={{
-                  duration: 0.8,
-                  repeat: Infinity,
-                  ease: "easeInOut",
-                }}
+                animate={STREAMING_CURSOR_ANIMATE}
+                transition={STREAMING_CURSOR_TRANSITION}
               />
             )}
           </>
@@ -2131,7 +2196,117 @@ function ChatMessage({
       </MessageContent>
     </Message>
   );
+});
+
+type SetupProfileSnapshotEntry =
+  ReturnType<
+    typeof indexSetupProfileSnapshotsByAssistantMessage
+  > extends ReadonlyMap<string, infer T>
+    ? T
+    : never;
+
+interface AgentChatMessageListProps {
+  messages: UIMessage[];
+  pendingTurn: PendingTurnState | null;
+  currentPendingTurnOrder: number | null;
+  pendingUserPrompt: string | null;
+  currentUserMessageScrollAnchorKey: string | null;
+  effectiveThreadId: string | null;
+  userDisplayImage: string | null | undefined;
+  userDisplayName: string;
+  threadModelName: string | null | undefined;
+  onOpenPanelFromCard?: (payload: InlinePanelOpenPayload) => void;
+  onOpenPlanPanel?: (prospectId?: string | null) => void;
+  onOpenWorkspaceProfilePanel?: (requestId: string) => void;
+  showAssistantReasoning: boolean;
+  setupProfileSnapshotByAssistantKey: ReadonlyMap<
+    string,
+    SetupProfileSnapshotEntry
+  >;
+  renderSetupProfileSnapshot: (
+    snapshot: SetupProfileSnapshotEntry
+  ) => ReactNode;
+  setupInlineAnchorMessageKey: string | null;
+  setupInlineContent: ReactNode;
 }
+
+/**
+ * Memoized message list isolated from composer state (input, mentions,
+ * attachments) so keystrokes in the prompt box do not re-render chat history.
+ */
+const AgentChatMessageList = memo(function AgentChatMessageList({
+  messages,
+  pendingTurn,
+  currentPendingTurnOrder,
+  pendingUserPrompt,
+  currentUserMessageScrollAnchorKey,
+  effectiveThreadId,
+  userDisplayImage,
+  userDisplayName,
+  threadModelName,
+  onOpenPanelFromCard,
+  onOpenPlanPanel,
+  onOpenWorkspaceProfilePanel,
+  showAssistantReasoning,
+  setupProfileSnapshotByAssistantKey,
+  renderSetupProfileSnapshot,
+  setupInlineAnchorMessageKey,
+  setupInlineContent,
+}: AgentChatMessageListProps) {
+  return (
+    <>
+      {messages.map((message) => {
+        const isPendingTurnHandoffMessage =
+          pendingTurn !== null &&
+          (currentPendingTurnOrder !== null
+            ? message.order === currentPendingTurnOrder
+            : message.role === "user"
+              ? pendingUserPrompt !== null &&
+                getUIMessageDisplayText(message) === pendingUserPrompt
+              : message.role === "assistant" &&
+                (message.status === "pending" ||
+                  message.status === "streaming"));
+
+        const snapshot = setupProfileSnapshotByAssistantKey.get(message.key);
+        const supplementalContent = snapshot
+          ? renderSetupProfileSnapshot(snapshot)
+          : message.key === setupInlineAnchorMessageKey
+            ? setupInlineContent
+            : undefined;
+
+        return (
+          <MessageScrollerItem
+            key={message.key}
+            messageId={message.key}
+            className="mb-6"
+            scrollAnchor={message.key === currentUserMessageScrollAnchorKey}
+          >
+            <motion.div
+              initial={
+                isPendingTurnHandoffMessage ? false : MESSAGE_ROW_INITIAL
+              }
+              animate={MESSAGE_ROW_ANIMATE}
+              transition={MESSAGE_ROW_TRANSITION}
+            >
+              <ChatMessage
+                message={message}
+                threadId={effectiveThreadId ?? undefined}
+                userImage={userDisplayImage ?? undefined}
+                userName={userDisplayName}
+                threadModelName={threadModelName}
+                onOpenPanelFromCard={onOpenPanelFromCard}
+                onOpenPlanPanel={onOpenPlanPanel}
+                onOpenWorkspaceProfilePanel={onOpenWorkspaceProfilePanel}
+                showReasoning={showAssistantReasoning}
+                supplementalContent={supplementalContent}
+              />
+            </motion.div>
+          </MessageScrollerItem>
+        );
+      })}
+    </>
+  );
+});
 
 // ============================================================================
 // Chat Header Component
@@ -3979,70 +4154,29 @@ export function AgentChat({
                       "flex min-h-full flex-col justify-center"
                   )}
                 >
-                  {visibleSetupDisplayMessages.map((message) => {
-                    const isPendingTurnHandoffMessage =
-                      pendingTurn !== null &&
-                      (currentPendingTurnOrder !== null
-                        ? message.order === currentPendingTurnOrder
-                        : message.role === "user"
-                          ? pendingUserPrompt !== null &&
-                            getUIMessageDisplayText(message) ===
-                              pendingUserPrompt
-                          : message.role === "assistant" &&
-                            (message.status === "pending" ||
-                              message.status === "streaming"));
-
-                    return (
-                      <MessageScrollerItem
-                        key={message.key}
-                        messageId={message.key}
-                        className="mb-6"
-                        scrollAnchor={
-                          message.key === currentUserMessageScrollAnchorKey
-                        }
-                      >
-                        <motion.div
-                          initial={
-                            isPendingTurnHandoffMessage
-                              ? false
-                              : { opacity: 0, y: 6 }
-                          }
-                          animate={{ opacity: 1, y: 0 }}
-                          transition={{
-                            duration: 0.25,
-                            ease: [0.25, 0.1, 0.25, 1],
-                          }}
-                        >
-                          <ChatMessage
-                            message={message}
-                            threadId={effectiveThreadId ?? undefined}
-                            userImage={userDisplayImage ?? undefined}
-                            userName={userDisplayName}
-                            threadModelName={threadModelName}
-                            onOpenPanelFromCard={onOpenPanelFromCard}
-                            onOpenPlanPanel={onOpenPlanPanel}
-                            onOpenWorkspaceProfilePanel={
-                              onOpenWorkspaceProfilePanel
-                            }
-                            showReasoning={showAssistantReasoning}
-                            supplementalContent={
-                              setupProfileSnapshotByAssistantKey.has(
-                                message.key
-                              )
-                                ? renderSetupProfileSnapshot(
-                                    setupProfileSnapshotByAssistantKey.get(
-                                      message.key
-                                    )!
-                                  )
-                                : message.key === setupInlineAnchorMessageKey
-                                  ? setupInlineContent
-                                  : undefined
-                            }
-                          />
-                        </motion.div>
-                      </MessageScrollerItem>
-                    );
-                  })}
+                  <AgentChatMessageList
+                    messages={visibleSetupDisplayMessages}
+                    pendingTurn={pendingTurn}
+                    currentPendingTurnOrder={currentPendingTurnOrder}
+                    pendingUserPrompt={pendingUserPrompt}
+                    currentUserMessageScrollAnchorKey={
+                      currentUserMessageScrollAnchorKey
+                    }
+                    effectiveThreadId={effectiveThreadId}
+                    userDisplayImage={userDisplayImage}
+                    userDisplayName={userDisplayName}
+                    threadModelName={threadModelName}
+                    onOpenPanelFromCard={onOpenPanelFromCard}
+                    onOpenPlanPanel={onOpenPlanPanel}
+                    onOpenWorkspaceProfilePanel={onOpenWorkspaceProfilePanel}
+                    showAssistantReasoning={showAssistantReasoning}
+                    setupProfileSnapshotByAssistantKey={
+                      setupProfileSnapshotByAssistantKey
+                    }
+                    renderSetupProfileSnapshot={renderSetupProfileSnapshot}
+                    setupInlineAnchorMessageKey={setupInlineAnchorMessageKey}
+                    setupInlineContent={setupInlineContent}
+                  />
 
                   {shouldShowPendingUserMessage && pendingUserPrompt && (
                     <MessageScrollerItem
@@ -4052,12 +4186,9 @@ export function AgentChat({
                       scrollAnchor
                     >
                       <motion.div
-                        initial={{ opacity: 0, y: 6 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{
-                          duration: 0.25,
-                          ease: [0.25, 0.1, 0.25, 1],
-                        }}
+                        initial={MESSAGE_ROW_INITIAL}
+                        animate={MESSAGE_ROW_ANIMATE}
+                        transition={MESSAGE_ROW_TRANSITION}
                       >
                         <LocalUserMessage
                           text={pendingUserPrompt}
