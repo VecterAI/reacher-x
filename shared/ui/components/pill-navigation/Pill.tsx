@@ -1,6 +1,7 @@
 import { Slot } from "@radix-ui/react-slot";
 import type { ComponentProps } from "react";
 import { cn } from "@/shared/lib/utils";
+import { HorizontalScrollBlur } from "@/shared/ui/components/HorizontalScrollBlur";
 
 // Shared appearance for route links and Radix selection controls.
 export const pillClassName =
@@ -20,14 +21,10 @@ export function PillNavigation({
   ...props
 }: ComponentProps<"nav">) {
   return (
-    <nav
-      className={cn(
-        "scroll-fade-x max-w-full scrollbar-none overflow-x-auto",
-        className
-      )}
-      {...props}
-    >
-      <div className={pillListClassName}>{children}</div>
+    <nav className={cn("max-w-full", className)} {...props}>
+      <HorizontalScrollBlur>
+        <div className={pillListClassName}>{children}</div>
+      </HorizontalScrollBlur>
     </nav>
   );
 }

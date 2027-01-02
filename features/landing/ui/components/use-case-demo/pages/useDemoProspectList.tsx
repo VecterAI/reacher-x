@@ -17,6 +17,7 @@ import {
   ProspectListSortPanel,
 } from "@/features/prospects";
 import { DESKTOP_PANEL_BORDER_CLASS_NAME } from "@/features/webapp/ui/components";
+import { startLayoutTransition } from "@/shared/ui/components/SafeViewTransition";
 import { USE_CASE_DEMO_REFERENCE_TIME } from "../useCaseDemoData";
 import { filterAndSortDemoProspects } from "./prospectListShared";
 
@@ -52,30 +53,41 @@ export function useDemoProspectList(
     activeFilterCount: getProspectListActiveFilterCount(filters, defaults),
     sortActive: sort !== DEFAULT_PROSPECT_LIST_SORT,
     closePanels: () => {
-      setFilterOpen(false);
-      setSortOpen(false);
+      startLayoutTransition("panel-layout", () => {
+        setFilterOpen(false);
+        setSortOpen(false);
+      });
     },
     openFilters: () => {
-      setSortOpen(false);
-      setDraft(cloneProspectListFilters(filters));
-      setFilterOpen(true);
+      startLayoutTransition("panel-layout", () => {
+        setSortOpen(false);
+        setDraft(cloneProspectListFilters(filters));
+        setFilterOpen(true);
+      });
     },
     openSort: () => {
-      setFilterOpen(false);
-      setDraftSort(sort);
-      setSortOpen(true);
+      startLayoutTransition("panel-layout", () => {
+        setFilterOpen(false);
+        setDraftSort(sort);
+        setSortOpen(true);
+      });
     },
     filterProps: {
       open: filterOpen,
-      onClose: () => setFilterOpen(false),
+      onClose: () =>
+        startLayoutTransition("panel-layout", () => setFilterOpen(false)),
       onApply: () => {
-        setFilters(cloneProspectListFilters(draft));
-        setFilterOpen(false);
+        startLayoutTransition("panel-layout", () => {
+          setFilters(cloneProspectListFilters(draft));
+          setFilterOpen(false);
+        });
       },
       onReset: () => {
-        setDraft(defaults);
-        setFilters(defaults);
-        setFilterOpen(false);
+        startLayoutTransition("panel-layout", () => {
+          setDraft(defaults);
+          setFilters(defaults);
+          setFilterOpen(false);
+        });
       },
       canApply: !areProspectListFiltersEqual(draft, filters),
       canReset: !areProspectListFiltersEqual(draft, defaults),
@@ -88,15 +100,20 @@ export function useDemoProspectList(
     },
     sortProps: {
       open: sortOpen,
-      onClose: () => setSortOpen(false),
+      onClose: () =>
+        startLayoutTransition("panel-layout", () => setSortOpen(false)),
       onApply: () => {
-        setSort(draftSort);
-        setSortOpen(false);
+        startLayoutTransition("panel-layout", () => {
+          setSort(draftSort);
+          setSortOpen(false);
+        });
       },
       onReset: () => {
-        setDraftSort(DEFAULT_PROSPECT_LIST_SORT);
-        setSort(DEFAULT_PROSPECT_LIST_SORT);
-        setSortOpen(false);
+        startLayoutTransition("panel-layout", () => {
+          setDraftSort(DEFAULT_PROSPECT_LIST_SORT);
+          setSort(DEFAULT_PROSPECT_LIST_SORT);
+          setSortOpen(false);
+        });
       },
       canApply: draftSort !== sort,
       canReset: draftSort !== DEFAULT_PROSPECT_LIST_SORT,

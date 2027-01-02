@@ -33,6 +33,7 @@ import {
   ProspectStatusListToolbar,
   usePanelStack,
   useProspectProfile,
+  VirtualProspectGrid,
 } from "@/features/prospects";
 import {
   PROSPECTS_PER_PAGE,
@@ -71,13 +72,32 @@ export default function ArchivesPage() {
   const { isLoading: isConvexReadyLoading, isReady: isConvexReady } =
     useConvexReady();
 
-  const handleProspectClick = (id: Id<"prospects">) => {
-    if (isMobile) {
-      router.push(routes.detailHref(id));
-      return;
-    }
-    openProspect(id);
-  };
+  const handleProspectClick = useCallback(
+    (id: Id<"prospects">) => {
+      if (isMobile) {
+        router.push(routes.detailHref(id));
+        return;
+      }
+      openProspect(id);
+    },
+    [isMobile, openProspect, router, routes]
+  );
+
+  const getProspectKey = useCallback(
+    (prospect: ProspectSummary) => prospect._id,
+    []
+  );
+
+  const renderProspectCard = useCallback(
+    (prospect: ProspectSummary) => (
+      <ProspectCard
+        prospect={prospect}
+        highlightKeywords={prospect.matchedKeywords}
+        onClick={() => handleProspectClick(prospect.prospectId)}
+      />
+    ),
+    [handleProspectClick]
+  );
 
   const setupStatusQuery = useQueryWithStatus(
     api.workspaces.getWorkspaceSetupStatus,
@@ -341,27 +361,13 @@ export default function ArchivesPage() {
                       No archived {entitiesLower} match your search
                     </p>
                   ) : (
-                    <div className="pb-8">
-                      <ul
+                    <div className="min-w-0 pb-8">
+                      <VirtualProspectGrid
                         aria-busy={isLoadingMore}
-                        className={cn(
-                          "grid gap-3",
-                          "grid-cols-1",
-                          "md:[grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr))]"
-                        )}
-                      >
-                        {displayProspects.map((prospect) => (
-                          <li key={prospect._id}>
-                            <ProspectCard
-                              prospect={prospect}
-                              highlightKeywords={prospect.matchedKeywords}
-                              onClick={() =>
-                                handleProspectClick(prospect.prospectId)
-                              }
-                            />
-                          </li>
-                        ))}
-                      </ul>
+                        items={displayProspects}
+                        getKey={getProspectKey}
+                        renderItem={renderProspectCard}
+                      />
 
                       <InfiniteScrollTrigger
                         hasMore={hasMore}

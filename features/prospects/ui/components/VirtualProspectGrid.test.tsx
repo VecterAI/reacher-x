@@ -9,8 +9,10 @@ import { VirtualProspectGrid } from "./VirtualProspectGrid";
 // height, and this records which elements are being observed.
 class FakeResizeObserver {
   static all = new Set<FakeResizeObserver>();
+  callback: ResizeObserverCallback;
   observed = new Set<Element>();
-  constructor() {
+  constructor(callback: ResizeObserverCallback) {
+    this.callback = callback;
     FakeResizeObserver.all.add(this);
   }
   observe(element: Element) {
@@ -21,6 +23,17 @@ class FakeResizeObserver {
   }
   disconnect() {
     this.observed.clear();
+  }
+  trigger(element: Element, width: number, height = 400) {
+    this.callback(
+      [
+        {
+          target: element,
+          contentRect: { width, height } as DOMRectReadOnly,
+        } as ResizeObserverEntry,
+      ],
+      this
+    );
   }
 }
 
@@ -85,4 +98,31 @@ test("cards that move to another row stay observed for measuring", () => {
   // ...and adding one above moves every card down a row.
   render(["a", "b", "c", "d"]);
   expect(unobservedCards()).toEqual([]);
+});
+
+test("column count updates immediately when width crosses a column threshold", () => {
+  render([]);
+  Object.defineProperty(
+    host.querySelector('[data-slot="scroll-area-viewport"]'),
+    "clientHeight",
+    { value: 800 }
+  );
+  render(["a", "b", "c", "d"]);
+
+  const grid = host.querySelector<HTMLDivElement>('[role="list"]');
+  expect(grid).not.toBeNull();
+  expect(grid?.style.gridTemplateColumns).toBe("repeat(1, minmax(0, 1fr))");
+
+  const gridObserver = [...FakeResizeObserver.all].find((observer) =>
+    observer.observed.has(grid!)
+  );
+  expect(gridObserver).toBeDefined();
+
+  // First measurement establishes baseline width (1 column).
+  act(() => gridObserver!.trigger(grid!, 360));
+  expect(grid?.style.gridTemplateColumns).toBe("repeat(1, minmax(0, 1fr))");
+
+  // Crossing threshold to 2 columns updates immediately without waiting for debounce.
+  act(() => gridObserver!.trigger(grid!, 720));
+  expect(grid?.style.gridTemplateColumns).toBe("repeat(2, minmax(0, 1fr))");
 });

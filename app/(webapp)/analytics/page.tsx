@@ -15,7 +15,7 @@ export default function AnalyticsPage() {
   return (
     <PageLayout className="flex max-w-none flex-col overflow-hidden border-none">
       <PageHeader title={pageLabels.analytics} />
-      <PageContent className="scroll-fade min-h-0 flex-1 overflow-y-auto p-4">
+      <PageContent className="min-h-0 flex-1 scrollbar-thin overflow-y-auto p-4">
         <AnalyticsDashboard />
       </PageContent>
     </PageLayout>

@@ -57,7 +57,7 @@ export default function AgentOpsPage() {
           </Select>
         }
       />
-      <PageContent className="scroll-fade min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-none p-4">
+      <PageContent className="min-h-0 flex-1 scrollbar-thin overflow-x-hidden overflow-y-auto overscroll-y-none p-4">
         <AgentOpsDashboard />
       </PageContent>
     </PageLayout>

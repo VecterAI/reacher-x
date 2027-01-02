@@ -20,6 +20,7 @@ import {
   TimelineTitle,
 } from "@/shared/ui/components/Timeline";
 import { Button } from "@/shared/ui/components/Button";
+import { HorizontalScrollBlur } from "@/shared/ui/components/HorizontalScrollBlur";
 import { useActiveUseCaseLabels } from "@/shared/hooks";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
@@ -118,9 +119,10 @@ export function PipelineTimeline({
       </div>
 
       {/* Timeline with horizontal scroll */}
-      <div
+      <HorizontalScrollBlur
         ref={scrollRef}
-        className="scroll-fade-x w-full scrollbar-none overflow-x-auto [overflow-y:clip] pb-4"
+        wrapperClassName="w-full"
+        className="w-full pb-4"
       >
         <Timeline defaultValue={currentStep} orientation="horizontal">
           {PIPELINE_STAGES.map((stage) => (
@@ -142,7 +144,7 @@ export function PipelineTimeline({
             </TimelineItem>
           ))}
         </Timeline>
-      </div>
+      </HorizontalScrollBlur>
     </div>
   );
 }

@@ -28,6 +28,7 @@ import {
   PageScrollArea,
 } from "@/features/webapp/ui/components";
 import { Button } from "@/shared/ui/components/Button";
+import { HorizontalScrollBlur } from "@/shared/ui/components/HorizontalScrollBlur";
 import AnimatedNumber from "@/shared/ui/components/AnimatedNumber";
 import { CharacterCounter } from "@/shared/ui/components/CharacterCounter";
 import {
@@ -685,7 +686,7 @@ export default function WorkspacePage() {
               }
             >
               <div className="border-border shrink-0 border-b">
-                <div className="scroll-fade-x scrollbar-none overflow-x-auto [overflow-y:clip] px-4 [&::-webkit-scrollbar]:hidden">
+                <HorizontalScrollBlur className="px-4">
                   <TabsList variant="underline">
                     <TabsTrigger value="details" variant="underline">
                       Details
@@ -697,7 +698,7 @@ export default function WorkspacePage() {
                       Agent
                     </TabsTrigger>
                   </TabsList>
-                </div>
+                </HorizontalScrollBlur>
               </div>
 
               <PageScrollArea

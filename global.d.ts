@@ -1,3 +1,4 @@
+/// <reference types="react/canary" />
 export {}; // This makes the file a module.
 
 declare global {

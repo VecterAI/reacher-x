@@ -19,7 +19,7 @@ export const PageScrollArea = React.forwardRef<
     ref={ref}
     data-slot="page-scroll-area"
     className={cn(
-      "scroll-fade min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain",
+      "min-h-0 min-w-0 flex-1 scrollbar-thin overflow-y-auto overscroll-contain",
       className
     )}
     {...props}

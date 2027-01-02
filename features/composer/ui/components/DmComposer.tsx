@@ -39,7 +39,7 @@ export function DmComposer(props: ComponentProps<typeof BaseComposer>) {
 
 export function DmComposerFrame({ children }: { children: ReactNode }) {
   return (
-    <div className="bg-background shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur-xl">
+    <div className="bg-background shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
       {children}
     </div>
   );

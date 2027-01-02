@@ -11,6 +11,10 @@ import {
 } from "react";
 import { getGridColumnCount } from "@/features/prospects/lib/prospectGridColumns";
 import { useScrollAreaViewportRef } from "@/shared/ui/components/ScrollArea";
+import {
+  SafeViewTransition,
+  startLayoutTransition,
+} from "@/shared/ui/components/SafeViewTransition";
 import { useIsMobile } from "@/shared/ui/hooks/useMobile";
 
 const MIN_CARD_WIDTH_REM = 20;
@@ -56,10 +60,12 @@ export function VirtualProspectGrid<T>({
   const listRef = useRef<HTMLDivElement>(null);
   const viewportRef = useScrollAreaViewportRef();
   const isMobile = useIsMobile();
-  // Only the column count and offset are state, so resizing (e.g. the sidebar
-  // animation) re-renders just when a column threshold is crossed.
+  // Only the column count and offset are state, so resizing triggers a
+  // ViewTransition reflow only when a column threshold is crossed.
   const [fitColumns, setFitColumns] = useState(1);
   const [scrollMargin, setScrollMargin] = useState(0);
+  const columnsRef = useRef(1);
+  const hasMeasuredWidthRef = useRef(false);
 
   useLayoutEffect(() => {
     const list = listRef.current;
@@ -67,32 +73,59 @@ export function VirtualProspectGrid<T>({
     if (!list || !viewport) return;
     const remPx =
       parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-    let width = list.clientWidth;
-    const update = () => {
-      setFitColumns(
-        getGridColumnCount(width, MIN_CARD_WIDTH_REM * remPx, GAP_PX)
+    const getScrollMargin = () =>
+      Math.round(
+        list.getBoundingClientRect().top -
+          viewport.getBoundingClientRect().top +
+          viewport.scrollTop
       );
-      setScrollMargin(
-        Math.round(
-          list.getBoundingClientRect().top -
-            viewport.getBoundingClientRect().top +
-            viewport.scrollTop
-        )
-      );
-    };
-    update();
-    // Regroup once the width settles, so the sidebar slide runs without
-    // re-rendering and the columns change once, not mid-animation.
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    const getColumns = (width: number) =>
+      getGridColumnCount(width, MIN_CARD_WIDTH_REM * remPx, GAP_PX);
+
+    const initialWidth = list.clientWidth;
+    if (initialWidth > 0) {
+      const initialCols = getColumns(initialWidth);
+      hasMeasuredWidthRef.current = true;
+      columnsRef.current = initialCols;
+      setFitColumns(initialCols);
+      setScrollMargin(getScrollMargin());
+    }
+
+    let marginTimer: ReturnType<typeof setTimeout> | undefined;
     const observer = new ResizeObserver(([entry]) => {
-      width = entry.contentRect.width;
-      clearTimeout(timer);
-      timer = setTimeout(update, RESIZE_SETTLE_MS);
+      const nextWidth = entry.contentRect.width;
+      if (nextWidth <= 0) return;
+      const nextCols = getColumns(nextWidth);
+      const nextMargin = getScrollMargin();
+
+      if (!hasMeasuredWidthRef.current) {
+        hasMeasuredWidthRef.current = true;
+        columnsRef.current = nextCols;
+        setFitColumns(nextCols);
+        setScrollMargin(nextMargin);
+        return;
+      }
+
+      if (nextCols !== columnsRef.current) {
+        clearTimeout(marginTimer);
+        columnsRef.current = nextCols;
+        startLayoutTransition("grid-reflow", () => {
+          setFitColumns(nextCols);
+          setScrollMargin(nextMargin);
+        });
+        return;
+      }
+
+      // Same column count: debounce only scrollMargin to avoid per-frame renders.
+      clearTimeout(marginTimer);
+      marginTimer = setTimeout(() => {
+        setScrollMargin(getScrollMargin());
+      }, RESIZE_SETTLE_MS);
     });
     observer.observe(list);
     return () => {
       observer.disconnect();
-      clearTimeout(timer);
+      clearTimeout(marginTimer);
     };
   }, [viewportRef]);
 
@@ -165,19 +198,26 @@ export function VirtualProspectGrid<T>({
       {rows.flatMap((row) => {
         const first = row.index * columns;
         return items.slice(first, first + columns).map((item, offset) => (
-          <div
+          <SafeViewTransition
             key={getKey(item)}
-            // The first card of a row measures it; cards stretch to row height,
-            // so every card carries its row index in case it stays observed.
-            ref={offset === 0 ? virtualizer.measureElement : undefined}
-            data-index={row.index}
-            role="listitem"
-            aria-setsize={items.length}
-            aria-posinset={first + offset + 1}
-            className="min-w-0"
+            default="none"
+            update={{ "grid-reflow": "prospect-card-reflow", default: "none" }}
+            enter={{ "grid-reflow": "prospect-card-enter", default: "none" }}
+            exit={{ "grid-reflow": "prospect-card-exit", default: "none" }}
           >
-            <MemoGridCell item={item} renderItem={renderItem} />
-          </div>
+            <div
+              // The first card of a row measures it; cards stretch to row height,
+              // so every card carries its row index in case it stays observed.
+              ref={offset === 0 ? virtualizer.measureElement : undefined}
+              data-index={row.index}
+              role="listitem"
+              aria-setsize={items.length}
+              aria-posinset={first + offset + 1}
+              className="min-w-0"
+            >
+              <MemoGridCell item={item} renderItem={renderItem} />
+            </div>
+          </SafeViewTransition>
         ));
       })}
     </div>

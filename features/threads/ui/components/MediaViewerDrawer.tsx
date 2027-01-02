@@ -8,6 +8,7 @@ import {
   DrawerTitle,
 } from "@/shared/ui/components/Drawer";
 import { Button } from "@/shared/ui/components/Button";
+import { HorizontalScrollBlur } from "@/shared/ui/components/HorizontalScrollBlur";
 import Image from "next/image";
 import VideoPlayer from "../../../landing/ui/components/VideoPlayer";
 import {
@@ -119,7 +120,10 @@ const MediaViewerDrawer: React.FC<MediaViewerDrawerProps> = ({
               Media.
             </DrawerTitle>
             {media.length > 1 && (
-              <div className="scroll-fade-x mt-4 flex overflow-x-auto [overflow-y:clip] px-0.5 py-2">
+              <HorizontalScrollBlur
+                wrapperClassName="mt-4"
+                className="flex px-0.5 py-2"
+              >
                 <TweetMediaThumbnails
                   variant="drawer"
                   media={media}
@@ -129,7 +133,7 @@ const MediaViewerDrawer: React.FC<MediaViewerDrawerProps> = ({
                     carouselApi?.scrollTo(index);
                   }}
                 />
-              </div>
+              </HorizontalScrollBlur>
             )}
 
             <Carousel

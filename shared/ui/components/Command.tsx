@@ -61,7 +61,7 @@ const CommandList = React.forwardRef<
   <CommandPrimitive.List
     ref={ref}
     className={cn(
-      "scroll-fade max-h-[300px] overflow-x-hidden overflow-y-auto",
+      "max-h-[300px] scrollbar-thin overflow-x-hidden overflow-y-auto",
       className
     )}
     {...props}

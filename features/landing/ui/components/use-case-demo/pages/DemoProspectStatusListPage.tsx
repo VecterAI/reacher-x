@@ -21,6 +21,10 @@ import {
 } from "@/features/prospects";
 import { ScrollArea } from "@/shared/ui/components/ScrollArea";
 import {
+  SafeViewTransition,
+  startLayoutTransition,
+} from "@/shared/ui/components/SafeViewTransition";
+import {
   PageContent,
   PageHeader,
   PageLayout,
@@ -73,9 +77,11 @@ export function DemoProspectStatusListPage({
     onStatusChange,
     onOpenAgent,
     onOpen: (id, view) => {
-      list.closePanels();
-      setSelectedId(id);
-      setPanelView(view);
+      startLayoutTransition("panel-layout", () => {
+        list.closePanels();
+        setSelectedId(id);
+        setPanelView(view);
+      });
     },
   });
 
@@ -96,12 +102,16 @@ export function DemoProspectStatusListPage({
               filterActiveCount={list.activeFilterCount}
               sortActive={list.sortActive}
               onOpenFilters={() => {
-                setSelectedId(null);
-                list.openFilters();
+                startLayoutTransition("panel-layout", () => {
+                  setSelectedId(null);
+                  list.openFilters();
+                });
               }}
               onOpenSort={() => {
-                setSelectedId(null);
-                list.openSort();
+                startLayoutTransition("panel-layout", () => {
+                  setSelectedId(null);
+                  list.openSort();
+                });
               }}
             />
 
@@ -123,23 +133,34 @@ export function DemoProspectStatusListPage({
                     style={DEMO_PROSPECT_GRID_STYLE}
                   >
                     {visibleProspects.map((prospect) => (
-                      <li key={prospect._id}>
-                        <ProspectCard
-                          prospect={toDemoProspectSummary(
-                            prospect,
-                            USE_CASE_DEMO_PLANS[prospect._id]
-                          )}
-                          highlightKeywords={prospect.matchedKeywords}
-                          mode="ui_preview"
-                          actions={actionsFor(prospect)}
-                          entityLabel={labels.entitySingular}
-                          onClick={() => {
-                            list.closePanels();
-                            setPanelView("profile");
-                            setSelectedId(prospect._id);
-                          }}
-                        />
-                      </li>
+                      <SafeViewTransition
+                        key={prospect._id}
+                        default="none"
+                        update={{
+                          "panel-layout": "prospect-card-reflow",
+                          default: "none",
+                        }}
+                      >
+                        <li>
+                          <ProspectCard
+                            prospect={toDemoProspectSummary(
+                              prospect,
+                              USE_CASE_DEMO_PLANS[prospect._id]
+                            )}
+                            highlightKeywords={prospect.matchedKeywords}
+                            mode="ui_preview"
+                            actions={actionsFor(prospect)}
+                            entityLabel={labels.entitySingular}
+                            onClick={() => {
+                              startLayoutTransition("panel-layout", () => {
+                                list.closePanels();
+                                setPanelView("profile");
+                                setSelectedId(prospect._id);
+                              });
+                            }}
+                          />
+                        </li>
+                      </SafeViewTransition>
                     ))}
                   </ul>
                 </div>
@@ -156,7 +177,9 @@ export function DemoProspectStatusListPage({
           actions={actionsFor(selectedProspect)}
           initialView={panelView}
           editorialScenario={editorialScenario}
-          onBack={() => setSelectedId(null)}
+          onBack={() =>
+            startLayoutTransition("panel-layout", () => setSelectedId(null))
+          }
         />
       ) : null}
       <DemoProspectListPanels list={list} />

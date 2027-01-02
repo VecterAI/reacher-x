@@ -85,7 +85,7 @@ Use the shared webapp shell from `features/webapp/ui/components/page/` for every
 
 - **`PageLayout`:** Standard contained column (`h-full w-full max-w-lg min-w-0 border-x-0`), or `flex max-w-none flex-col overflow-hidden border-none` for wide dashboards like `/analytics`.
 - **`PageHeader`:** Sticky `min-h-10` bar (`bg-background sticky top-0 z-10 border-b px-4 py-1`) with optional `onBack`, `titleLeading` (e.g. avatar), `title`, `titleSuffix`, and right-aligned `actions`.
-- **`PageScrollArea` / `PageContent`:** Full-width vertical scroll owner (`scroll-fade min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain`) with `p-4` outer padding and `space-y-4` vertical rhythm.
+- **`PageScrollArea` / `PageContent`:** Full-width vertical scroll owner (`scrollbar-thin min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain`) with `p-4` outer padding and `space-y-4` vertical rhythm.
 - **Side panel borders:** Panels rendered beside primary content must use `DESKTOP_PANEL_BORDER_CLASS_NAME` (`border-x-0 md:border-border md:border-l md:border-r-0`) so mobile stays edge-to-edge.
 - **Unified strips over scattered boxes:** Group peer KPIs or related summary metrics into one flat `Card` separated by `1px` `bg-border` dividers (as in `StatsOverview.tsx`) instead of floating separate cards.
 - **Spacing scale:**

@@ -1343,7 +1343,10 @@ export function DemoAgentPage({
               {/* Chat Messages Area - scrollable container */}
               <div className="relative min-h-0 flex-1">
                 <MessageScrollerProvider autoScroll defaultScrollPosition="end">
-                  <MessageScroller className="relative h-full min-h-0">
+                  <MessageScroller
+                    bottomBlur={!isEmpty}
+                    className="relative h-full min-h-0"
+                  >
                     <MessageScrollerViewport>
                       <MessageScrollerContent
                         className={cn(
@@ -1407,7 +1410,7 @@ export function DemoAgentPage({
               </div>
 
               {!isEmpty && (
-                <div className="bg-background shrink-0 px-4 pb-4 backdrop-blur-xl">
+                <div className="bg-background shrink-0 px-4 pb-4">
                   {composerContent}
                 </div>
               )}

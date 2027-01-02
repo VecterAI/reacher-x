@@ -25,7 +25,7 @@ function ChatContainerRoot({
 }: ChatContainerRootProps) {
   return (
     <StickToBottom
-      className={cn("scroll-fade flex overflow-y-auto", className)}
+      className={cn("flex scrollbar-thin overflow-y-auto", className)}
       resize="instant"
       initial="instant"
       role="log"
