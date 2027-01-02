@@ -46,6 +46,23 @@ export type ProspectExportColumnKey =
 export const DEFAULT_PROSPECT_EXPORT_COLUMNS: ProspectExportColumnKey[] =
   PROSPECT_EXPORT_COLUMNS.map((column) => column.key);
 
+/**
+ * Crisp buyer-facing subset for dogfooding sample packs (#304): profile,
+ * public links, fit score, and qualification reason without internal stage
+ * metadata or unrequested contact fields.
+ */
+export const SAMPLE_OUTREACH_EXPORT_COLUMNS: readonly ProspectExportColumnKey[] =
+  [
+    "name",
+    "title",
+    "location",
+    "platform",
+    "profileUrl",
+    "website",
+    "fitScore",
+    "whyTheyMatch",
+  ];
+
 const COLUMN_LABEL_BY_KEY: Record<ProspectExportColumnKey, string> =
   Object.fromEntries(
     PROSPECT_EXPORT_COLUMNS.map((column) => [column.key, column.label])

@@ -14,6 +14,7 @@ import {
   normalizeProspectExportColumns,
   PROSPECT_EXPORT_COLUMN_GROUPS,
   PROSPECT_EXPORT_COLUMNS,
+  SAMPLE_OUTREACH_EXPORT_COLUMNS,
   type ProspectExportColumnKey,
 } from "@/shared/lib/prospectExportColumns";
 import { cn } from "@/shared/lib/utils";
@@ -392,6 +393,22 @@ export function ProspectListExportPanel({
             <ProspectListPanelSection
               title="Columns"
               description="Choose which fields to include in your CSV."
+              action={
+                <Button
+                  variant="outline"
+                  size="xs"
+                  type="button"
+                  onClick={() =>
+                    setSelectedColumns(
+                      normalizeProspectExportColumns(
+                        SAMPLE_OUTREACH_EXPORT_COLUMNS
+                      )
+                    )
+                  }
+                >
+                  Sample pack
+                </Button>
+              }
             >
               <div className="space-y-3">
                 <label
