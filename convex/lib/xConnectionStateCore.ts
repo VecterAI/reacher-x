@@ -3,7 +3,7 @@ import {
   getComposerLimitFromEffectiveLimit,
   inferPostLimitFromSubscriptionType,
 } from "../../shared/lib/twitter/xPostTextLimit";
-import { X_CORE_SCOPES } from "./xScopes";
+import { X_CORE_SCOPES, normalizeXScopes } from "./xScopes";
 
 export type XAccountStatus =
   | "connected"
@@ -35,9 +35,26 @@ export type XConnectionStatus = {
   styleSyncIssue?: ConnectionStyleSyncIssue;
 };
 
-export function getMissingXScopes(grantedScopes: string[]): string[] {
-  const granted = new Set(grantedScopes);
+export function getMissingXScopes(grantedScopes: readonly string[]): string[] {
+  const granted = new Set(normalizeXScopes(grantedScopes));
   return [...X_CORE_SCOPES].filter((scope) => !granted.has(scope));
+}
+
+/** True when a row was stuck in reconnect_required solely due to a scope alias that is now satisfied. */
+export function isStaleMissingScopeReconnectAccount(
+  account:
+    | Pick<Doc<"xAccounts">, "status" | "grantedScopes" | "lastRefreshError">
+    | null
+    | undefined
+): boolean {
+  if (!account || account.status !== "reconnect_required") {
+    return false;
+  }
+  if (getMissingXScopes(account.grantedScopes ?? []).length > 0) {
+    return false;
+  }
+  const lastError = account.lastRefreshError?.toLowerCase() ?? "";
+  return lastError.includes("missing required scopes");
 }
 
 export function buildDisconnectedXConnectionStatus(): XConnectionStatus {
@@ -55,9 +72,14 @@ export function toStoredXConnectionStatus(
     return buildDisconnectedXConnectionStatus();
   }
 
-  const missingScopes = getMissingXScopes(account.grantedScopes ?? []);
+  const grantedScopes = normalizeXScopes(account.grantedScopes ?? []);
+  const missingScopes = getMissingXScopes(grantedScopes);
   const status: XAccountStatus =
-    missingScopes.length > 0 ? "reconnect_required" : account.status;
+    missingScopes.length > 0
+      ? "reconnect_required"
+      : isStaleMissingScopeReconnectAccount(account)
+        ? "connected"
+        : account.status;
 
   const effectiveLimit = inferPostLimitFromSubscriptionType(
     account.xSubscriptionType
@@ -72,7 +94,7 @@ export function toStoredXConnectionStatus(
     screenName: account.username,
     name: account.displayName,
     profileImageUrl: account.profileImageUrl,
-    grantedScopes: account.grantedScopes ?? [],
+    grantedScopes,
     missingScopes,
     expiresAt: account.expiresAt,
     connectedAt:

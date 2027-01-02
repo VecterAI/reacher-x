@@ -1,4 +1,5 @@
 import type { ModelMessage } from "ai";
+import { looksLikeInternalErrorMessage } from "../../shared/lib/errors";
 import type { Doc } from "../_generated/dataModel";
 
 export const LEGACY_SHARED_PROSPECT_BATCH_PROMPT_PREFIX =
@@ -483,4 +484,92 @@ export function filterLegacySharedBatchTurns(
   }
 
   return filtered;
+}
+
+const PLAN_BATCH_BLOCKED_ERROR_COPY: Readonly<Record<string, string>> = {
+  "X/Twitter DM blocked: missing_connection":
+    "Reconnect your X/Twitter account before creating a DM plan.",
+  "X/Twitter DM blocked: missing_scopes":
+    "Reconnect your X/Twitter account and approve messaging permissions before creating a DM plan.",
+  "X/Twitter DM blocked: unknown":
+    "X/Twitter could not confirm DM access right now. Check your connection and try again.",
+};
+
+type PlanBatchToolResultLike = {
+  toolName?: unknown;
+  output?: unknown;
+  result?: unknown;
+};
+
+type PlanBatchStepLike = {
+  toolResults?: unknown;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function unwrapToolResultValue(raw: unknown): Record<string, unknown> | null {
+  if (!isRecord(raw)) {
+    return null;
+  }
+  if (raw.type === "json" && isRecord(raw.value)) {
+    return raw.value;
+  }
+  return raw;
+}
+
+/** Extracts a user-safe block reason from the latest failed generatePlan/refinePlan tool call. */
+export function extractBlockedPlanBatchReason(
+  steps: readonly PlanBatchStepLike[] | null | undefined
+): string | null {
+  if (!Array.isArray(steps) || steps.length === 0) {
+    return null;
+  }
+
+  for (let stepIndex = steps.length - 1; stepIndex >= 0; stepIndex -= 1) {
+    const toolResults = steps[stepIndex]?.toolResults;
+    if (!Array.isArray(toolResults)) {
+      continue;
+    }
+
+    for (
+      let resultIndex = toolResults.length - 1;
+      resultIndex >= 0;
+      resultIndex -= 1
+    ) {
+      const toolResult = toolResults[resultIndex] as
+        | PlanBatchToolResultLike
+        | undefined;
+      if (
+        toolResult?.toolName !== "generatePlan" &&
+        toolResult?.toolName !== "refinePlan"
+      ) {
+        continue;
+      }
+
+      const payload = unwrapToolResultValue(
+        toolResult.output ?? toolResult.result
+      );
+      if (!payload || payload.success !== false) {
+        continue;
+      }
+
+      if (typeof payload.error === "string") {
+        const mapped = PLAN_BATCH_BLOCKED_ERROR_COPY[payload.error];
+        if (mapped) {
+          return mapped;
+        }
+      }
+
+      if (
+        typeof payload.message === "string" &&
+        !looksLikeInternalErrorMessage(payload.message)
+      ) {
+        return payload.message.trim().slice(0, 240);
+      }
+    }
+  }
+
+  return null;
 }

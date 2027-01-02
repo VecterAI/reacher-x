@@ -25,11 +25,12 @@ import {
 import {
   buildDisconnectedXConnectionStatus,
   getMissingXScopes,
+  isStaleMissingScopeReconnectAccount,
   type XAccountStatus,
   type XConnectionStatus,
   toStoredXConnectionStatus,
 } from "./xConnectionStateCore";
-import { X_CORE_SCOPES } from "./xScopes";
+import { X_CORE_SCOPES, hasRequiredXScope, normalizeXScopes } from "./xScopes";
 import { getCurrentUTCTimestamp } from "../../shared/lib/utils/time/timeUtils";
 export type { XAccountStatus, XConnectionStatus } from "./xConnectionStateCore";
 
@@ -496,6 +497,26 @@ async function patchAccount(
   });
 }
 
+async function selfHealStaleScopeReconnectAccount(
+  ctx: any,
+  store: XStoreRefs,
+  userId: Id<"users">,
+  account: any
+) {
+  if (!isStaleMissingScopeReconnectAccount(account)) {
+    return account;
+  }
+
+  const nextStatus: Exclude<XAccountStatus, "disconnected"> =
+    account.expiresAt > getCurrentUTCTimestamp() ? "connected" : "expired";
+  await patchAccount(ctx, store, userId, {
+    status: nextStatus,
+    grantedScopes: normalizeXScopes(account.grantedScopes ?? []),
+    clearLastRefreshError: true,
+  });
+  return await readStoredAccount(ctx, store, userId);
+}
+
 export async function beginXAuthorizationForUser(
   ctx: any,
   store: XStoreRefs,
@@ -774,6 +795,16 @@ export async function getXConnectionStatusForUser(
     return buildDisconnectedXConnectionStatus();
   }
 
+  account = await selfHealStaleScopeReconnectAccount(
+    ctx,
+    store,
+    userId,
+    account
+  );
+  if (!account) {
+    return buildDisconnectedXConnectionStatus();
+  }
+
   const missingScopes = getMissingXScopes(account.grantedScopes ?? []);
   if (missingScopes.length > 0 && account.status !== "reconnect_required") {
     await patchAccount(ctx, store, userId, {
@@ -864,8 +895,20 @@ export async function getXProviderContextForUser(
     );
   }
 
+  account = await selfHealStaleScopeReconnectAccount(
+    ctx,
+    store,
+    args.userId,
+    account
+  );
+  if (!account) {
+    throw new Error(
+      "No X account is connected. Connect X in Settings -> Connected accounts."
+    );
+  }
+
   const missingScopes = (args.requiredScopes ?? []).filter(
-    (scope) => !(account.grantedScopes ?? []).includes(scope)
+    (scope) => !hasRequiredXScope(account.grantedScopes ?? [], scope)
   );
   if (missingScopes.length > 0) {
     await patchAccount(ctx, store, args.userId, {

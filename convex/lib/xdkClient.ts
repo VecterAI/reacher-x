@@ -8,7 +8,7 @@ import {
 } from "@xdevplatform/xdk";
 import { getCurrentUTCTimestamp } from "../../shared/lib/utils/time/timeUtils";
 import { XDK_PACKAGE_VERSION } from "./xdkConstants";
-import { X_CORE_SCOPES } from "./xScopes";
+import { X_CORE_SCOPES, normalizeXScopes } from "./xScopes";
 
 export { XDK_PACKAGE_VERSION };
 export { X_CORE_SCOPES, type XScope } from "./xScopes";
@@ -313,8 +313,5 @@ export function computeXTokenExpiry(expiresInSeconds: number): number {
 }
 
 export function parseGrantedScopes(token: OAuth2Token): string[] {
-  return (token.scope ?? "")
-    .split(/\s+/)
-    .map((scope) => scope.trim())
-    .filter(Boolean);
+  return normalizeXScopes((token.scope ?? "").split(/\s+/));
 }

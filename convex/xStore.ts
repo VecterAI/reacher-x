@@ -166,6 +166,15 @@ export const patchXAccountInternal = internalMutation({
     // `undefined` does not survive Convex function argument serialization.
     // Clear capability-specific errors inside the mutation that owns the DB
     // write whenever that capability has just been verified healthy.
+    if (normalizedPatch.clearLastRefreshError === true) {
+      delete normalizedPatch.clearLastRefreshError;
+      normalizedPatch.lastRefreshError = undefined;
+    } else if (
+      normalizedPatch.status === "connected" &&
+      normalizedPatch.lastRefreshError === undefined
+    ) {
+      normalizedPatch.lastRefreshError = undefined;
+    }
     if (normalizedPatch.dmActivitySubscriptionStatus === "healthy") {
       normalizedPatch.dmActivitySubscriptionsLastError = undefined;
     }
