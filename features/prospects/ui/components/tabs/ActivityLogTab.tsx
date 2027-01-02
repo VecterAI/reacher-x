@@ -331,7 +331,7 @@ export function ActivityLogTab({
         >
           <TimelineHeader>
             {!isLast ? (
-              <TimelineSeparator className="group-data-[orientation=vertical]/timeline:-left-7 group-data-[orientation=vertical]/timeline:h-[calc(100%-1.5rem-0.25rem)] group-data-[orientation=vertical]/timeline:translate-y-6.5" />
+              <TimelineSeparator className="group-last/timeline-item:block group-data-[orientation=vertical]/timeline:-left-7 group-data-[orientation=vertical]/timeline:h-[calc(100%-1.5rem-0.25rem)] group-data-[orientation=vertical]/timeline:translate-y-6.5" />
             ) : null}
             <TimelineTitle className="mt-0.5">
               {entry.actorName}{" "}
