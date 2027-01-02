@@ -6,9 +6,16 @@ import { ScrollArea } from "./ScrollArea";
 import { VirtualList } from "./VirtualList";
 
 class FakeResizeObserver {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
+  static observedElements = new Set<Element>();
+  observe(element: Element) {
+    FakeResizeObserver.observedElements.add(element);
+  }
+  unobserve(element: Element) {
+    FakeResizeObserver.observedElements.delete(element);
+  }
+  disconnect() {
+    FakeResizeObserver.observedElements.clear();
+  }
 }
 
 let host: HTMLDivElement;
@@ -93,5 +100,30 @@ describe("VirtualList", () => {
     const mountedRows = host.querySelectorAll('[role="listitem"]');
     expect(mountedRows.length).toBeGreaterThan(0);
     expect(mountedRows.length).toBeLessThan(items.length);
+  });
+
+  test("observes the scroll content wrapper so preceding content resizes refresh scrollMargin", () => {
+    act(() => {
+      root.render(
+        <div data-slot="page-scroll-area">
+          <div data-testid="scroll-content">
+            <div data-testid="preceding-section" />
+            <VirtualList
+              items={["a", "b"]}
+              getKey={(item) => item}
+              renderItem={(item) => <div>{item}</div>}
+            />
+          </div>
+        </div>
+      );
+    });
+
+    const scrollContent = host.querySelector('[data-testid="scroll-content"]');
+    expect(scrollContent).not.toBeNull();
+    expect(
+      scrollContent
+        ? FakeResizeObserver.observedElements.has(scrollContent)
+        : false
+    ).toBe(true);
   });
 });
