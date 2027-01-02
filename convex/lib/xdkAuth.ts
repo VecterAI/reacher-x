@@ -2,6 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 import { generateCodeChallenge, generateCodeVerifier } from "@xdevplatform/xdk";
+import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { decryptXSecret, encryptXSecret } from "./xdkCrypto";
 import {
@@ -30,7 +31,7 @@ import {
   type XConnectionStatus,
   toStoredXConnectionStatus,
 } from "./xConnectionStateCore";
-import { X_CORE_SCOPES, hasRequiredXScope, normalizeXScopes } from "./xScopes";
+import { X_CORE_SCOPES, hasRequiredXScope } from "./xScopes";
 import { getCurrentUTCTimestamp } from "../../shared/lib/utils/time/timeUtils";
 export type { XAccountStatus, XConnectionStatus } from "./xConnectionStateCore";
 
@@ -77,10 +78,11 @@ function pickSubscriptionTypeFromMe(
   );
 }
 
-type XStoreRefs = {
+export type XStoreRefs = {
   getXAccountForUserInternal: unknown;
   upsertXAccountInternal: unknown;
   patchXAccountInternal: unknown;
+  repairStaleMissingScopeXAccountInternal: unknown;
   disconnectXAccountInternal: unknown;
   createXAuthSessionInternal: unknown;
   getXAuthSessionByStateInternal: unknown;
@@ -502,19 +504,46 @@ async function selfHealStaleScopeReconnectAccount(
   store: XStoreRefs,
   userId: Id<"users">,
   account: any
-) {
+): Promise<{ account: any; repaired: boolean }> {
   if (!isStaleMissingScopeReconnectAccount(account)) {
-    return account;
+    return { account, repaired: false };
   }
 
-  const nextStatus: Exclude<XAccountStatus, "disconnected"> =
-    account.expiresAt > getCurrentUTCTimestamp() ? "connected" : "expired";
-  await patchAccount(ctx, store, userId, {
-    status: nextStatus,
-    grantedScopes: normalizeXScopes(account.grantedScopes ?? []),
-    clearLastRefreshError: true,
-  });
-  return await readStoredAccount(ctx, store, userId);
+  const result = await ctx.runMutation(
+    store.repairStaleMissingScopeXAccountInternal,
+    {
+      userId,
+      now: getCurrentUTCTimestamp(),
+    }
+  );
+  return {
+    account: result?.account ?? null,
+    repaired: result?.repaired === true,
+  };
+}
+
+async function schedulePostRepairSetupIfConnected(
+  ctx: any,
+  userId: Id<"users">,
+  account: any
+) {
+  if (
+    account?.status !== "connected" ||
+    typeof ctx?.scheduler?.runAfter !== "function"
+  ) {
+    return;
+  }
+
+  await ctx.scheduler.runAfter(
+    0,
+    internal.styleMonitorActions.ensureStyleMonitor,
+    { userId }
+  );
+  await ctx.scheduler.runAfter(
+    0,
+    internal.xActivity.ensureDmActivitySubscriptionsForUserInternal,
+    { userId }
+  );
 }
 
 export async function beginXAuthorizationForUser(
@@ -795,12 +824,13 @@ export async function getXConnectionStatusForUser(
     return buildDisconnectedXConnectionStatus();
   }
 
-  account = await selfHealStaleScopeReconnectAccount(
+  const repair = await selfHealStaleScopeReconnectAccount(
     ctx,
     store,
     userId,
     account
   );
+  account = repair.account;
   if (!account) {
     return buildDisconnectedXConnectionStatus();
   }
@@ -835,6 +865,10 @@ export async function getXConnectionStatusForUser(
 
   if (!account) {
     return buildDisconnectedXConnectionStatus();
+  }
+
+  if (repair.repaired && account.status === "connected") {
+    await schedulePostRepairSetupIfConnected(ctx, userId, account);
   }
 
   if (shouldRefreshXSubscriptionMetadata(account)) {
@@ -895,12 +929,13 @@ export async function getXProviderContextForUser(
     );
   }
 
-  account = await selfHealStaleScopeReconnectAccount(
+  const repair = await selfHealStaleScopeReconnectAccount(
     ctx,
     store,
     args.userId,
     account
   );
+  account = repair.account;
   if (!account) {
     throw new Error(
       "No X account is connected. Connect X in Settings -> Connected accounts."
@@ -927,6 +962,10 @@ export async function getXProviderContextForUser(
     shouldRetryReconnect
   ) {
     account = await refreshXAccount(ctx, store, args.userId, account);
+  }
+
+  if (repair.repaired && account?.status === "connected") {
+    await schedulePostRepairSetupIfConnected(ctx, args.userId, account);
   }
 
   if (!account || account.status !== "connected") {

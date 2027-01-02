@@ -15,6 +15,7 @@ import {
 import {
   getXConnectionStatusForUser,
   getXProviderContextForUser,
+  type XStoreRefs,
 } from "./xdkAuth";
 import {
   getBookmarks,
@@ -22,16 +23,6 @@ import {
   getLikedPosts,
   getRepostedBy,
 } from "./xdkTwitterProvider";
-
-type XStoreRefs = {
-  getXAccountForUserInternal: unknown;
-  upsertXAccountInternal: unknown;
-  patchXAccountInternal: unknown;
-  disconnectXAccountInternal: unknown;
-  createXAuthSessionInternal: unknown;
-  getXAuthSessionByStateInternal: unknown;
-  completeXAuthSessionInternal: unknown;
-};
 
 const VIEWER_STATE_REQUIRED_SCOPES = [
   "tweet.read",

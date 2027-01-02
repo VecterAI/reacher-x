@@ -495,6 +495,15 @@ const PLAN_BATCH_BLOCKED_ERROR_COPY: Readonly<Record<string, string>> = {
     "X/Twitter could not confirm DM access right now. Check your connection and try again.",
 };
 
+const PLAN_BATCH_PASS_THROUGH_BLOCK_ERRORS = new Set<string>([
+  "X/Twitter DM blocked: not_allowed",
+  "X/Twitter DM blocked: subscription_required",
+  "LinkedIn DM blocked without connection",
+  "Existing LinkedIn DM tasks require public engagement",
+  "Plan required",
+  "User not authenticated",
+]);
+
 type PlanBatchToolResultLike = {
   toolName?: unknown;
   output?: unknown;
@@ -560,14 +569,18 @@ export function extractBlockedPlanBatchReason(
         if (mapped) {
           return mapped;
         }
+        if (
+          PLAN_BATCH_PASS_THROUGH_BLOCK_ERRORS.has(payload.error) &&
+          typeof payload.message === "string" &&
+          !looksLikeInternalErrorMessage(payload.message)
+        ) {
+          return payload.message.trim().slice(0, 240);
+        }
       }
 
-      if (
-        typeof payload.message === "string" &&
-        !looksLikeInternalErrorMessage(payload.message)
-      ) {
-        return payload.message.trim().slice(0, 240);
-      }
+      // Stop at the latest failed plan call so transient or filtered errors keep
+      // the workpool retry path instead of surfacing an older block reason.
+      return null;
     }
   }
 
