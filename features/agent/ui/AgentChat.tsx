@@ -3956,7 +3956,7 @@ export function AgentChat({
                 <MessageScrollerContent
                   className={cn(
                     AGENT_CHAT_CONTENT_COLUMN_CLASS_NAME,
-                    "gap-0 px-4 pt-4 pb-16",
+                    "gap-0 px-4 pt-4 pb-20",
                     showCenteredWorkspaceEmptyState &&
                       "flex min-h-full flex-col justify-center"
                   )}
@@ -4161,7 +4161,7 @@ export function AgentChat({
         </div>
 
         {!showCenteredWorkspaceEmptyState ? (
-          <div className="bg-background shrink-0 px-4 pb-4">
+          <div className="from-background relative z-10 -mt-6 shrink-0 bg-gradient-to-t from-55% to-transparent px-4 pt-0 pb-4">
             {composerContent}
           </div>
         ) : null}

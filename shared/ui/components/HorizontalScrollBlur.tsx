@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { cn } from "@/shared/lib/utils";
+import { ProgressiveBlur } from "@/shared/ui/components/ProgressiveBlur";
 
 export type HorizontalScrollBlurProps =
   React.ComponentPropsWithoutRef<"div"> & {
@@ -81,13 +82,13 @@ export const HorizontalScrollBlur = React.forwardRef<
       >
         {children}
       </div>
-      <div
-        aria-hidden="true"
-        className="scroll-edge-blur-left absolute inset-y-0 left-0 z-10 w-7"
+      <ProgressiveBlur
+        side="left"
+        className="scroll-edge-blur-left absolute inset-y-0 left-0 z-10 w-9"
       />
-      <div
-        aria-hidden="true"
-        className="scroll-edge-blur-right absolute inset-y-0 right-0 z-10 w-7"
+      <ProgressiveBlur
+        side="right"
+        className="scroll-edge-blur-right absolute inset-y-0 right-0 z-10 w-9"
       />
     </div>
   );

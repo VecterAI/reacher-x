@@ -286,7 +286,7 @@ function ConversationMessageViewportSession({
             ref={contentRef}
             aria-hidden={isInitialHistoryLoading}
             className={cn(
-              "gap-0 px-4 pt-4 pb-16",
+              "gap-0 px-4 pt-4 pb-20",
               isInitialHistoryLoading && "invisible",
               contentClassName
             )}

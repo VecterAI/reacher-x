@@ -621,66 +621,286 @@ html[data-rx-signed-in="1"] [data-rx-anon-only] {
 }
 
 /*
- * Theme-adaptive progressive frosted blur above Agent Chat and DM composers.
- * Uses a single static layer instead of scroll-driven mask animations.
+ * Four-layer optical progressive blur shared by Agent Chat/DM composers and
+ * horizontal scroll strips. Overlapping blur radii + masks avoid the harsh
+ * double-vision halo of a single masked backdrop-filter layer in both themes.
  */
-.composer-top-blur {
+.progressive-blur {
   pointer-events: none;
+}
+
+.progressive-blur-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.progressive-blur-bottom {
   background: linear-gradient(
-    to top,
-    hsl(var(--background)) 0%,
-    hsl(var(--background) / 0.72) 45%,
-    transparent 100%
+    to bottom,
+    transparent 0%,
+    hsl(var(--background) / 0.12) 45%,
+    hsl(var(--background) / 0.55) 78%,
+    hsl(var(--background)) 100%
   );
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
+}
+
+.progressive-blur-bottom .progressive-blur-layer-1 {
+  -webkit-backdrop-filter: blur(0.5px);
+  backdrop-filter: blur(0.5px);
   -webkit-mask-image: linear-gradient(
-    to top,
-    black 0%,
-    black 38%,
+    to bottom,
+    transparent 0%,
+    black 25%,
+    black 50%,
+    transparent 75%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    black 25%,
+    black 50%,
+    transparent 75%
+  );
+}
+
+.progressive-blur-bottom .progressive-blur-layer-2 {
+  -webkit-backdrop-filter: blur(1.5px);
+  backdrop-filter: blur(1.5px);
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 20%,
+    black 48%,
+    black 75%,
     transparent 100%
   );
-  mask-image: linear-gradient(to top, black 0%, black 38%, transparent 100%);
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 20%,
+    black 48%,
+    black 75%,
+    transparent 100%
+  );
+}
+
+.progressive-blur-bottom .progressive-blur-layer-3 {
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 45%,
+    black 75%,
+    black 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 45%,
+    black 75%,
+    black 100%
+  );
+}
+
+.progressive-blur-bottom .progressive-blur-layer-4 {
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 68%, black 100%);
+  mask-image: linear-gradient(to bottom, transparent 68%, black 100%);
+}
+
+.progressive-blur-left {
+  background: linear-gradient(
+    to left,
+    transparent 0%,
+    hsl(var(--background) / 0.12) 45%,
+    hsl(var(--background) / 0.6) 80%,
+    hsl(var(--background)) 100%
+  );
+}
+
+.progressive-blur-left .progressive-blur-layer-1 {
+  -webkit-backdrop-filter: blur(0.5px);
+  backdrop-filter: blur(0.5px);
+  -webkit-mask-image: linear-gradient(
+    to left,
+    transparent 0%,
+    black 25%,
+    black 50%,
+    transparent 75%
+  );
+  mask-image: linear-gradient(
+    to left,
+    transparent 0%,
+    black 25%,
+    black 50%,
+    transparent 75%
+  );
+}
+
+.progressive-blur-left .progressive-blur-layer-2 {
+  -webkit-backdrop-filter: blur(1.5px);
+  backdrop-filter: blur(1.5px);
+  -webkit-mask-image: linear-gradient(
+    to left,
+    transparent 20%,
+    black 48%,
+    black 75%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to left,
+    transparent 20%,
+    black 48%,
+    black 75%,
+    transparent 100%
+  );
+}
+
+.progressive-blur-left .progressive-blur-layer-3 {
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+  -webkit-mask-image: linear-gradient(
+    to left,
+    transparent 45%,
+    black 75%,
+    black 100%
+  );
+  mask-image: linear-gradient(to left, transparent 45%, black 75%, black 100%);
+}
+
+.progressive-blur-left .progressive-blur-layer-4 {
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
+  -webkit-mask-image: linear-gradient(to left, transparent 68%, black 100%);
+  mask-image: linear-gradient(to left, transparent 68%, black 100%);
+}
+
+.progressive-blur-right {
+  background: linear-gradient(
+    to right,
+    transparent 0%,
+    hsl(var(--background) / 0.12) 45%,
+    hsl(var(--background) / 0.6) 80%,
+    hsl(var(--background)) 100%
+  );
+}
+
+.progressive-blur-right .progressive-blur-layer-1 {
+  -webkit-backdrop-filter: blur(0.5px);
+  backdrop-filter: blur(0.5px);
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    black 25%,
+    black 50%,
+    transparent 75%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    black 25%,
+    black 50%,
+    transparent 75%
+  );
+}
+
+.progressive-blur-right .progressive-blur-layer-2 {
+  -webkit-backdrop-filter: blur(1.5px);
+  backdrop-filter: blur(1.5px);
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 20%,
+    black 48%,
+    black 75%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 20%,
+    black 48%,
+    black 75%,
+    transparent 100%
+  );
+}
+
+.progressive-blur-right .progressive-blur-layer-3 {
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 45%,
+    black 75%,
+    black 100%
+  );
+  mask-image: linear-gradient(to right, transparent 45%, black 75%, black 100%);
+}
+
+.progressive-blur-right .progressive-blur-layer-4 {
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
+  -webkit-mask-image: linear-gradient(to right, transparent 68%, black 100%);
+  mask-image: linear-gradient(to right, transparent 68%, black 100%);
 }
 
 /*
  * Horizontal scroll edge blurs driven by data attributes on HorizontalScrollBlur.
- * Hidden edges keep backdrop-filter off so non-overflowing rows pay zero GPU cost.
+ * Hidden edges disable backdrop-filter on child layers so non-overflowing rows
+ * pay zero GPU cost.
  */
 .scroll-edge-blur-left,
 .scroll-edge-blur-right {
-  pointer-events: none;
   opacity: 0;
   visibility: hidden;
   transition: opacity 150ms ease;
 }
 
-.scroll-edge-blur-left {
-  background: linear-gradient(
-    to right,
-    hsl(var(--background)) 0%,
-    hsl(var(--background) / 0.65) 55%,
-    transparent 100%
-  );
-  -webkit-mask-image: linear-gradient(to right, black 0%, transparent 100%);
-  mask-image: linear-gradient(to right, black 0%, transparent 100%);
-}
-
-.scroll-edge-blur-right {
-  background: linear-gradient(
-    to left,
-    hsl(var(--background)) 0%,
-    hsl(var(--background) / 0.65) 55%,
-    transparent 100%
-  );
-  -webkit-mask-image: linear-gradient(to left, black 0%, transparent 100%);
-  mask-image: linear-gradient(to left, black 0%, transparent 100%);
+.scroll-edge-blur-left .progressive-blur-layer,
+.scroll-edge-blur-right .progressive-blur-layer {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 [data-scroll-blur-left="true"] > .scroll-edge-blur-left,
 [data-scroll-blur-right="true"] > .scroll-edge-blur-right {
   opacity: 1;
   visibility: visible;
+}
+
+[data-scroll-blur-left="true"]
+  > .scroll-edge-blur-left
+  .progressive-blur-layer-1,
+[data-scroll-blur-right="true"]
+  > .scroll-edge-blur-right
+  .progressive-blur-layer-1 {
+  -webkit-backdrop-filter: blur(0.5px);
+  backdrop-filter: blur(0.5px);
+}
+
+[data-scroll-blur-left="true"]
+  > .scroll-edge-blur-left
+  .progressive-blur-layer-2,
+[data-scroll-blur-right="true"]
+  > .scroll-edge-blur-right
+  .progressive-blur-layer-2 {
+  -webkit-backdrop-filter: blur(1.5px);
+  backdrop-filter: blur(1.5px);
+}
+
+[data-scroll-blur-left="true"]
+  > .scroll-edge-blur-left
+  .progressive-blur-layer-3,
+[data-scroll-blur-right="true"]
+  > .scroll-edge-blur-right
+  .progressive-blur-layer-3 {
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+
+[data-scroll-blur-left="true"]
+  > .scroll-edge-blur-left
+  .progressive-blur-layer-4,
+[data-scroll-blur-right="true"]
+  > .scroll-edge-blur-right
+  .progressive-blur-layer-4 {
   -webkit-backdrop-filter: blur(5px);
   backdrop-filter: blur(5px);
 }
