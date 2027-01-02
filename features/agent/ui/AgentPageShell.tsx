@@ -84,6 +84,7 @@ export function AgentPageShell() {
   const [planPanelProspectId, setPlanPanelProspectId] = useState<string | null>(
     null
   );
+  const [planPanelPlanId, setPlanPanelPlanId] = useState<string | null>(null);
 
   const [effectiveThreadId, setEffectiveThreadId] = useState<string | null>(
     null
@@ -223,6 +224,7 @@ export function AgentPageShell() {
 
   const handleHistoryClick = useCallback(() => {
     setPlanPanelProspectId(null);
+    setPlanPanelPlanId(null);
     setProspectPanelSessionProspectId(null);
     closeProspect();
 
@@ -254,6 +256,7 @@ export function AgentPageShell() {
     setNewThreadSignal((current) => current + 1);
     setEffectiveThreadId(null);
     setPlanPanelProspectId(null);
+    setPlanPanelPlanId(null);
     setParams({
       threadId: null,
       action: null,
@@ -270,6 +273,7 @@ export function AgentPageShell() {
 
   const handleDeleteCurrentThread = useCallback(() => {
     setPlanPanelProspectId(null);
+    setPlanPanelPlanId(null);
     setParams({
       threadId: null,
       action: null,
@@ -286,6 +290,7 @@ export function AgentPageShell() {
   const handleSelectThread = useCallback(
     (newThreadId: string) => {
       setPlanPanelProspectId(null);
+      setPlanPanelPlanId(null);
       setParams({
         threadId: newThreadId,
         panel: null,
@@ -538,21 +543,30 @@ export function AgentPageShell() {
       : panelState === "approval" || panelState === "posted"
         ? panelState
         : null;
-  const activePlanPanelProspectId = prospectId ?? planPanelProspectId;
+  const hasActivePanelUrlParams = Boolean(
+    panel ||
+    panelState ||
+    taskId ||
+    actionRequestId ||
+    targetTweetId ||
+    workspaceProfileRequestId
+  );
+  const activePlanPanelProspectId = planPanelProspectId ?? prospectId;
   const activeDynamicPanelProspectId =
     prospectId ?? cardPayload?.prospectId ?? null;
   const activeProspectSurfaceId =
     prospectPanelSessionProspectId ?? activeDynamicPanelProspectId;
+  const isPlanPanelActive =
+    !!activePlanPanelProspectId &&
+    rightPanelSessionOpen &&
+    (planPanelProspectId !== null || isPlanPanelRequested);
   const hasPanelContext =
+    !isPlanPanelActive &&
     !!activeDynamicPanelProspectId &&
     rightPanelSessionOpen &&
     ((!!prospectId && (isDmPanelRequested || !!requestedPanelMode)) ||
       (!!cardPayload &&
         (cardPayload.kind === "dm" || cardPayload.kind === "post")));
-  const isPlanPanelActive =
-    !!activePlanPanelProspectId &&
-    rightPanelSessionOpen &&
-    isPlanPanelRequested;
 
   useEffect(() => {
     const nextRoutePanelKey = `${prospectId ?? ""}:${threadId ?? ""}`;
@@ -569,6 +583,7 @@ export function AgentPageShell() {
         closeProfile();
         closeProspect();
         setPlanPanelProspectId(null);
+        setPlanPanelPlanId(null);
         setProspectPanelSessionProspectId(null);
       });
       routePanelKeyRef.current = nextRoutePanelKey;
@@ -633,6 +648,7 @@ export function AgentPageShell() {
         setHistoryOpen(false);
         setCardPayload(null);
         setPlanPanelProspectId(null);
+        setPlanPanelPlanId(null);
         setRightPanelSessionActive(false);
         closeProfile();
         closeProspect();
@@ -675,6 +691,7 @@ export function AgentPageShell() {
 
       setProspectPanelSessionProspectId(null);
       setPlanPanelProspectId(null);
+      setPlanPanelPlanId(null);
       closeProspect();
       setHistoryOpen(false);
       setRightPanelSessionActive(true);
@@ -711,7 +728,7 @@ export function AgentPageShell() {
   );
 
   const handleOpenPlanPanel = useCallback(
-    (targetProspectId?: string | null) => {
+    (targetProspectId?: string | null, targetPlanId?: string | null) => {
       const resolvedProspectId =
         typeof targetProspectId === "string" &&
         targetProspectId.trim().length > 0
@@ -719,23 +736,32 @@ export function AgentPageShell() {
           : (prospectId ?? selectedThreadProspectId);
       if (!resolvedProspectId) return;
 
+      const resolvedPlanId =
+        typeof targetPlanId === "string" && targetPlanId.trim().length > 0
+          ? targetPlanId
+          : null;
+
       setProspectPanelSessionProspectId(null);
       setPlanPanelProspectId(resolvedProspectId);
+      setPlanPanelPlanId(resolvedPlanId);
       closeProspect();
       setHistoryOpen(false);
       setRightPanelSessionActive(true);
       setCardPayload(null);
-      setParams({
-        panel: "plan",
-        panelState: null,
-        taskId: null,
-        actionRequestId: null,
-        targetTweetId: null,
-        workspaceProfileRequestId: null,
-      });
+      if (hasActivePanelUrlParams) {
+        setParams({
+          panel: null,
+          panelState: null,
+          taskId: null,
+          actionRequestId: null,
+          targetTweetId: null,
+          workspaceProfileRequestId: null,
+        });
+      }
     },
     [
       closeProspect,
+      hasActivePanelUrlParams,
       prospectId,
       selectedThreadProspectId,
       setParams,
@@ -747,6 +773,7 @@ export function AgentPageShell() {
     (requestId: string) => {
       setProspectPanelSessionProspectId(null);
       setPlanPanelProspectId(null);
+      setPlanPanelPlanId(null);
       closeProspect();
       setHistoryOpen(false);
       setCardPayload(null);
@@ -775,6 +802,7 @@ export function AgentPageShell() {
 
       setProspectPanelSessionProspectId(null);
       setPlanPanelProspectId(null);
+      setPlanPanelPlanId(null);
       closeProspect();
       setHistoryOpen(false);
       setRightPanelSessionActive(true);
@@ -804,15 +832,18 @@ export function AgentPageShell() {
     setRightPanelSessionActive(false);
     setCardPayload(null);
     setPlanPanelProspectId(null);
-    setParams({
-      panel: null,
-      panelState: null,
-      taskId: null,
-      actionRequestId: null,
-      targetTweetId: null,
-      workspaceProfileRequestId: null,
-    });
-  }, [setParams, setRightPanelSessionActive]);
+    setPlanPanelPlanId(null);
+    if (hasActivePanelUrlParams) {
+      setParams({
+        panel: null,
+        panelState: null,
+        taskId: null,
+        actionRequestId: null,
+        targetTweetId: null,
+        workspaceProfileRequestId: null,
+      });
+    }
+  }, [hasActivePanelUrlParams, setParams, setRightPanelSessionActive]);
 
   const handleResolvedTaskId = useCallback(
     (resolvedTaskId: string, resolvedTargetTweetId?: string | null) => {
@@ -864,6 +895,7 @@ export function AgentPageShell() {
       setHistoryOpen(false);
       setCardPayload(null);
       setPlanPanelProspectId(null);
+      setPlanPanelPlanId(null);
       setProspectPanelSessionProspectId(resolvedProspectId);
       closeProspect();
       openProspect(resolvedProspectId as Id<"prospects">);
@@ -909,6 +941,7 @@ export function AgentPageShell() {
     }) => {
       setProspectPanelSessionProspectId(null);
       setPlanPanelProspectId(null);
+      setPlanPanelPlanId(null);
       closeProspect();
       setHistoryOpen(false);
       setRightPanelSessionActive(true);
@@ -1014,6 +1047,7 @@ export function AgentPageShell() {
   const showSetupChatOnly =
     isSetupRoute && isMobile && setupOnboardingPanelOpen;
   const showWorkspaceProfilePanel =
+    !isPlanPanelActive &&
     isWorkspaceProfilePanelRequested &&
     Boolean(workspaceProfileRequestId) &&
     rightPanelSessionOpen &&
@@ -1025,11 +1059,11 @@ export function AgentPageShell() {
       <PageLayout
         className={cn(
           "h-full w-full max-w-none flex-1 basis-0 border-none",
-          ((showDynamicPanel || showPlanPanel || showWorkspaceProfilePanel) &&
-            isMobile) ||
-            showSetupChatOnly
-            ? "hidden"
-            : null
+          showDynamicPanel || showPlanPanel || showWorkspaceProfilePanel
+            ? "hidden md:block"
+            : showSetupChatOnly
+              ? "hidden"
+              : null
         )}
       >
         <PageContent className="h-full p-0">
@@ -1164,6 +1198,7 @@ export function AgentPageShell() {
       {showPlanPanel && activePlanPanelProspectId && (
         <AgentPlanPanel
           prospectId={activePlanPanelProspectId}
+          planId={planPanelPlanId}
           currentThreadId={planPanelThreadId}
           onClose={handleClosePanel}
           onViewTask={handleViewTask}

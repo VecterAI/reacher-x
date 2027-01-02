@@ -1,0 +1,124 @@
+name: Retry Rate-Limited CodeRabbit Reviews
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Log which PR would be retried without posting a comment
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: retry-coderabbit
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  retry:
+    name: Trigger next rate-limited PR review
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts/retry-coderabbit.mjs
+          sparse-checkout-cone-mode: false
+
+      - name: Select and retry oldest rate-limited PR
+        uses: actions/github-script@v7
+        env:
+          HAS_CUSTOM_TOKEN: ${{ secrets.CODERABBIT_RETRY_TOKEN != '' }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        with:
+          github-token: ${{ secrets.CODERABBIT_RETRY_TOKEN || github.token }}
+          script: |
+            const { pathToFileURL } = require("node:url");
+            const path = require("node:path");
+            const helperUrl = pathToFileURL(
+              path.resolve(".github/scripts/retry-coderabbit.mjs")
+            ).href;
+            const {
+              RETRY_COMMENT_BODY,
+              selectPrForCodeRabbitRetry,
+            } = await import(helperUrl);
+
+            const openPrs = await github.paginate(github.rest.pulls.list, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: "open",
+              sort: "updated",
+              direction: "desc",
+              per_page: 100,
+            });
+
+            const pullRequests = [];
+
+            // Fetch comments sequentially to avoid secondary GitHub API rate limits.
+            // Draft PRs are included so manual review commands on drafts count
+            // toward the global cooldown, while retry-coderabbit.mjs excludes
+            // drafts from retry candidates.
+            for (const pr of openPrs) {
+              const comments = await github.paginate(
+                github.rest.issues.listComments,
+                {
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: pr.number,
+                  per_page: 100,
+                }
+              );
+              pullRequests.push({
+                number: pr.number,
+                draft: pr.draft,
+                created_at: pr.created_at,
+                comments,
+              });
+            }
+
+            const decision = selectPrForCodeRabbitRetry({
+              pullRequests,
+              nowMs: Date.now(),
+            });
+
+            if (decision.skippedUnansweredPrs.length > 0) {
+              core.warning(
+                `Skipped PR(s) with unanswered auto-retries: #${decision.skippedUnansweredPrs.join(", #")}. If CodeRabbit is ignoring github-actions[bot], configure the CODERABBIT_RETRY_TOKEN secret and delete the unanswered auto-retry comments before rerunning.`
+              );
+            }
+
+            if (decision.action !== "trigger") {
+              core.info(
+                `Skipping retry: ${decision.reason} (rateLimitedCount=${decision.rateLimitedCount}, eligibleCount=${decision.eligibleCount}, nextAvailableAt=${decision.nextAvailableAt ?? "n/a"}, lastTriggerAt=${decision.lastTriggerAt ?? "n/a"}).`
+              );
+              return;
+            }
+
+            if (process.env.DRY_RUN === "true") {
+              core.info(
+                `[dry-run] Would trigger CodeRabbit review on PR #${decision.prNumber} (rateLimitedAt=${decision.rateLimitedAt}, eligibleCount=${decision.eligibleCount}/${decision.rateLimitedCount}).`
+              );
+              return;
+            }
+
+            if (process.env.HAS_CUSTOM_TOKEN !== "true") {
+              core.warning(
+                "CODERABBIT_RETRY_TOKEN is not set; posting with GITHUB_TOKEN (github-actions[bot]), which CodeRabbit may ignore."
+              );
+            }
+
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: decision.prNumber,
+              body: RETRY_COMMENT_BODY,
+            });
+
+            core.info(
+              `Triggered CodeRabbit review on PR #${decision.prNumber} (rateLimitedAt=${decision.rateLimitedAt}, eligibleCount=${decision.eligibleCount}/${decision.rateLimitedCount}).`
+            );

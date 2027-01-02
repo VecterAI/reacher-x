@@ -979,15 +979,36 @@ export async function getProspectActivePlanDocument(
   );
 }
 
-export async function getProspectActivePlan(
+/**
+ * Get a prospect's active plan, optionally falling back to the most recent
+ * completed plan when no active plan exists.
+ */
+export async function getProspectPlanDocument(
+  db: GenericDatabaseReader<DataModel>,
+  prospectId: Id<"prospects">,
+  options?: { includeCompleted?: boolean }
+): Promise<Doc<"outreachPlans"> | null> {
+  const activePlan = await getProspectActivePlanDocument(db, prospectId);
+  if (activePlan || !options?.includeCompleted) {
+    return activePlan;
+  }
+
+  return await db
+    .query("outreachPlans")
+    .withIndex("by_prospect_and_status", (q) =>
+      q.eq("prospectId", prospectId).eq("status", "completed")
+    )
+    .order("desc")
+    .first();
+}
+
+async function loadPlanWithActiveTasks(
   ctx: QueryCtx,
-  prospectId: Id<"prospects">
+  plan: Doc<"outreachPlans"> | null
 ): Promise<{
   plan: Doc<"outreachPlans">;
   tasks: Doc<"outreachTasks">[];
 } | null> {
-  const plan = await getProspectActivePlanDocument(ctx.db, prospectId);
-
   if (!plan) return null;
 
   const tasks = await ctx.db
@@ -999,6 +1020,33 @@ export async function getProspectActivePlan(
     plan,
     tasks: tasks.filter((task) => task.supersededAt === undefined),
   };
+}
+
+export async function getProspectActivePlan(
+  ctx: QueryCtx,
+  prospectId: Id<"prospects">
+): Promise<{
+  plan: Doc<"outreachPlans">;
+  tasks: Doc<"outreachTasks">[];
+} | null> {
+  const plan = await getProspectActivePlanDocument(ctx.db, prospectId);
+  return await loadPlanWithActiveTasks(ctx, plan);
+}
+
+/**
+ * Get a prospect's active plan with non-superseded tasks, optionally falling
+ * back to the latest completed plan.
+ */
+export async function getProspectPlanWithTasks(
+  ctx: QueryCtx,
+  prospectId: Id<"prospects">,
+  options?: { includeCompleted?: boolean }
+): Promise<{
+  plan: Doc<"outreachPlans">;
+  tasks: Doc<"outreachTasks">[];
+} | null> {
+  const plan = await getProspectPlanDocument(ctx.db, prospectId, options);
+  return await loadPlanWithActiveTasks(ctx, plan);
 }
 
 /**

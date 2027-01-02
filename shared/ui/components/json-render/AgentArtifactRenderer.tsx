@@ -64,7 +64,10 @@ import { useOutreachPlanPreviewState } from "@/shared/hooks";
 import { buildAgentOpsMemoryHref } from "@/shared/lib/urls/agentOpsHref";
 
 interface AgentArtifactActionContextValue {
-  onOpenPlanPanel?: (prospectId?: string | null) => void;
+  onOpenPlanPanel?: (
+    prospectId?: string | null,
+    planId?: string | null
+  ) => void;
   onOpenPostPanel?: (payload: InlinePanelOpenPayload) => void;
   onOpenPanel?: (payload: InlinePanelOpenPayload) => void;
   onApprovePlan?: (planId: string) => void | Promise<void>;
@@ -415,7 +418,11 @@ function PlanPreviewArtifactCard({
         onOpenPlanPanel
           ? {
               label: "Show plan",
-              onClick: () => onOpenPlanPanel(props.prospectId ?? null),
+              onClick: () =>
+                onOpenPlanPanel(
+                  liveProspectId ?? props.prospectId ?? null,
+                  props.planId ?? null
+                ),
               disabled: resolvedPlanPreview.showPlanDisabled,
               title: resolvedPlanPreview.showPlanDisabled
                 ? "This plan has been deleted"
@@ -965,7 +972,10 @@ const { registry } = defineRegistry(agentArtifactCatalog, {
 
 export interface AgentArtifactRendererProps {
   artifact: AgentArtifactEnvelope;
-  onOpenPlanPanel?: (prospectId?: string | null) => void;
+  onOpenPlanPanel?: (
+    prospectId?: string | null,
+    planId?: string | null
+  ) => void;
   onOpenPostPanel?: (payload: InlinePanelOpenPayload) => void;
   onOpenPanel?: (payload: InlinePanelOpenPayload) => void;
   onApprovePlan?: (planId: string) => void | Promise<void>;
