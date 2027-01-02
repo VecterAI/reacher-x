@@ -4,6 +4,7 @@ import { convexTest } from "convex-test";
 import { describe, expect, test, vi } from "vitest";
 import { getFunctionName } from "convex/server";
 import { api, internal } from "./_generated/api";
+import { buildProspectSummaryRecord } from "./lib/readModelHelpers";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -625,5 +626,97 @@ describe("Convex workspace platformScope mutations, auth, concurrency, and fallb
       fallbackPolicy: "strict",
       source: "user_override",
     });
+  });
+
+  test("stale ready leads on disabled platform do not hide fallback offer, and toggling discovery never alters connected outreach accounts", async () => {
+    const t = convexTest(schema, modules);
+    const now = Date.now();
+    const { userId, workspaceId } = await seedUserAndWorkspace(t, {
+      subject: "adversarial_scope_user",
+      name: "Switched to X",
+      targetingSpec: makeTargetingSpec({
+        platforms: ["twitter"],
+        fallbackPolicy: "allow_fallback",
+        source: "user_override",
+      }),
+      bootstrapCycleCount: 3,
+    });
+
+    // Seed 5 ready LinkedIn prospects from BEFORE the user switched to X-only,
+    // plus active connected X and LinkedIn outreach accounts.
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 5; i += 1) {
+        const prospectId = await ctx.db.insert("prospects", {
+          workspaceId,
+          userId,
+          platform: "linkedin",
+          origin: "workspace_discovery",
+          externalId: `li_old_${i}`,
+          data: {},
+          displayName: `Old LinkedIn Lead ${i}`,
+          qualificationStatus: "qualified",
+          qualificationScore: 85,
+          enrichmentStatus: "enriched",
+          status: "new",
+          updatedAt: now,
+        });
+        const prospectDoc = (await ctx.db.get(prospectId))!;
+        await ctx.db.insert("prospectSummaries", {
+          ...buildProspectSummaryRecord(prospectDoc),
+          readyQualifiedEnriched: true,
+          actionableReady: true,
+        });
+      }
+      await ctx.db.insert("xAccounts", {
+        userId,
+        xUserId: "x_outreach_1",
+        username: "founder_x",
+        status: "connected",
+        accessToken: "test_token",
+        expiresAt: now + 3_600_000,
+        grantedScopes: ["tweet.read", "dm.write"],
+        tokenType: "bearer",
+        updatedAt: now,
+      });
+      await ctx.db.insert("linkedinAccounts", {
+        userId,
+        accountId: "li_outreach_1",
+        status: "connected",
+        updatedAt: now,
+      });
+    });
+
+    const asUser = t.withIdentity({ subject: "adversarial_scope_user" });
+    // Even with 5 ready LinkedIn prospects, X has 0 ready matches so fallback offer MUST surface
+    const status = await asUser.query(
+      api.workspaces.getWorkspaceDiscoveryScopeStatus,
+      { workspaceId }
+    );
+    expect(status?.fallbackOffer).toEqual({
+      primaryPlatform: "twitter",
+      suggestedPlatform: "linkedin",
+      reason: "low_matches",
+    });
+
+    // Toggling discovery to LinkedIn-only must NOT disconnect or mutate connected outreach accounts
+    await asUser.mutation(api.workspaces.updateWorkspaceDiscoveryPlatforms, {
+      workspaceId,
+      platforms: ["linkedin"],
+      fallbackPolicy: "strict",
+    });
+    const [xAcc, liAcc] = await t.run(async (ctx) =>
+      Promise.all([
+        ctx.db
+          .query("xAccounts")
+          .withIndex("by_user", (q) => q.eq("userId", userId))
+          .first(),
+        ctx.db
+          .query("linkedinAccounts")
+          .withIndex("by_user", (q) => q.eq("userId", userId))
+          .first(),
+      ])
+    );
+    expect(xAcc?.status).toBe("connected");
+    expect(liAcc?.status).toBe("connected");
   });
 });

@@ -3046,14 +3046,32 @@ export const getWorkspaceDiscoveryScopeStatus = query({
     const platformScope = resolveWorkspacePlatformScope(
       workspace.targetingSpec
     );
+    const primaryPlatform =
+      platformScope.platforms.length === 1
+        ? platformScope.platforms[0]
+        : undefined;
     const [
-      stats,
+      primaryReadyRows,
       socialApiCircuit,
       linkedInCircuit,
       xAccount,
       linkedinAccount,
     ] = await Promise.all([
-      getWorkspaceStatsSnapshot({ db: ctx.db, workspace }),
+      primaryPlatform
+        ? ctx.db
+            .query("prospectSummaries")
+            .withIndex("by_workspace_actionable_score", (q) =>
+              q.eq("workspaceId", args.workspaceId).eq("actionableReady", true)
+            )
+            .filter((q) =>
+              q.and(
+                q.eq(q.field("platform"), primaryPlatform),
+                q.neq(q.field("origin"), "setup_preview"),
+                q.neq(q.field("status"), "archived")
+              )
+            )
+            .take(3)
+        : Promise.resolve([]),
       ctx.db
         .query("providerCircuitStates")
         .withIndex("by_provider", (q) => q.eq("provider", "socialapi"))
@@ -3074,10 +3092,6 @@ export const getWorkspaceDiscoveryScopeStatus = query({
         .first(),
     ]);
 
-    const primaryPlatform =
-      platformScope.platforms.length === 1
-        ? platformScope.platforms[0]
-        : undefined;
     const primaryCircuit =
       primaryPlatform === "twitter"
         ? socialApiCircuit
@@ -3093,7 +3107,7 @@ export const getWorkspaceDiscoveryScopeStatus = query({
 
     const fallbackOffer = evaluatePlatformFallbackOffer({
       platformScope,
-      readyCount: stats?.actionableReadyCount ?? 0,
+      readyCount: primaryReadyRows.length,
       bootstrapCycleCount: workspace.prospectingBootstrapCycleCount ?? 0,
       bootstrapCompletedAt: workspace.prospectingBootstrapCompletedAt,
       primaryProviderUnavailable,
@@ -3177,6 +3191,15 @@ export const updateWorkspaceDiscoveryPlatforms = mutation({
           }
         : {}),
     });
+
+    // If X/Twitter discovery is disabled, pause active X conversation monitors
+    // so remote SocialAPI monitors stop billing without altering outreach accounts.
+    if (!validatedPlatforms.includes("twitter")) {
+      await ctx.runMutation(
+        internal.socialapiMonitors.pauseWorkspaceMonitorsInternal,
+        { workspaceId: workspace._id }
+      );
+    }
 
     return {
       workspaceId: workspace._id,

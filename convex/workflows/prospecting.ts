@@ -1754,6 +1754,29 @@ export const searchLinkedInInternal = internalAction({
       error?: string;
     }>;
   }> => {
+    // Get workspace before any recursive split so a mid-flight scope change
+    // short-circuits immediately with zero extra action dispatches or provider calls.
+    const workspace = await ctx.runQuery(internal.workspaces.getById, {
+      workspaceId: args.workspaceId,
+    });
+
+    if (!workspace) {
+      throw new Error("Workspace not found");
+    }
+
+    if (
+      !resolveWorkspacePlatformScope(
+        workspace.targetingSpec
+      ).platforms.includes("linkedin")
+    ) {
+      return {
+        success: true,
+        saved: 0,
+        postQueryStats: [],
+        peopleQueryStats: [],
+      };
+    }
+
     if (
       args.relaxedQueries?.length &&
       args.applyProviderFilters === undefined
@@ -1795,30 +1818,6 @@ export const searchLinkedInInternal = internalAction({
             .join("; ") || undefined,
       };
     }
-    // Get workspace for userId
-    const workspace = await ctx.runQuery(internal.workspaces.getById, {
-      workspaceId: args.workspaceId,
-    });
-
-    if (!workspace) {
-      throw new Error("Workspace not found");
-    }
-
-    // Defense-in-depth: if platformScope changed during an active cycle,
-    // immediately skip provider calls for disabled platforms.
-    if (
-      !resolveWorkspacePlatformScope(
-        workspace.targetingSpec
-      ).platforms.includes("linkedin")
-    ) {
-      return {
-        success: true,
-        saved: 0,
-        postQueryStats: [],
-        peopleQueryStats: [],
-      };
-    }
-
     const filterStage: DiscoveryStage =
       args.applyProviderFilters === false ? "balanced" : "strict";
     const filters = resolveDiscoverySearchFiltersForStage(

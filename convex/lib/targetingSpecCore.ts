@@ -58,9 +58,9 @@ const EXPLICIT_TWITTER_MENTION_PATTERN =
   /\b(?:twitter|x\/twitter|twitter\/x|tweet(?:s|ing)?)\b|\b(?:on|from|via|search(?:ing)?|only\s+on|using|active\s+on|post(?:ing|s)?\s+on|find(?:\s+[\w-]+){0,5}\s+on)\s+x\b|\b(?:both\s+)?x\s+(?:and|&|or)\s+linked\s*in\b|\blinked\s*in\s+(?:and|&|or)\s+x\b|\bx\s+(?:only|profiles?|accounts?|users?|posts?)\b/i;
 const EXPLICIT_LINKEDIN_MENTION_PATTERN = /\blinked\s*in\b/i;
 const EXCLUDE_LINKEDIN_PATTERN =
-  /\b(?:no|not\s+on|exclude|excluding|without|skip|ignore|never(?:\s+search)?|don'?t\s+(?:search|use|include|pull\s+from))\s+linked\s*in\b/i;
+  /\b(?:no|not(?:\s+on)?|exclude|excluding|without|skip|ignore|never(?:\s+search)?|instead\s+of|rather\s+than|(?:don'?t|do\s+not)\s+(?:search|use|include|pull\s+from))\s+linked\s*in\b/i;
 const EXCLUDE_TWITTER_PATTERN =
-  /\b(?:no|not\s+on|exclude|excluding|without|skip|ignore|never(?:\s+search)?|don'?t\s+(?:search|use|include|pull\s+from))\s+(?:twitter|x\/twitter|twitter\/x|x)\b/i;
+  /\b(?:no|not(?:\s+on)?|exclude|excluding|without|skip|ignore|never(?:\s+search)?|instead\s+of|rather\s+than|(?:don'?t|do\s+not)\s+(?:search|use|include|pull\s+from))\s+(?:twitter|x\/twitter|twitter\/x|x)\b/i;
 const STRICT_TWITTER_ONLY_PATTERN =
   /\b(?:only(?:\s+on)?\s+(?:twitter|x\/twitter|twitter\/x|x)|(?:twitter|x\/twitter|twitter\/x|x)\s+only|exclusively\s+(?:on\s+)?(?:twitter|x))\b/i;
 const STRICT_LINKEDIN_ONLY_PATTERN =

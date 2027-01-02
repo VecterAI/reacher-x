@@ -74,6 +74,31 @@ describe("platformScope prompt inference and normalization", () => {
       fallbackPolicy: "strict",
       source: "prompt",
     });
+
+    // Adversarial natural-language exclusions ("not LinkedIn", "instead of LinkedIn", "do not search X")
+    expect(
+      inferPlatformScopeFromPrompt("Find founders on X, not LinkedIn")
+    ).toEqual({
+      platforms: ["twitter"],
+      fallbackPolicy: "strict",
+      source: "prompt",
+    });
+    expect(
+      inferPlatformScopeFromPrompt("Find CTOs on X instead of LinkedIn")
+    ).toEqual({
+      platforms: ["twitter"],
+      fallbackPolicy: "strict",
+      source: "prompt",
+    });
+    expect(
+      inferPlatformScopeFromPrompt(
+        "Find engineering managers on LinkedIn, do not search X"
+      )
+    ).toEqual({
+      platforms: ["linkedin"],
+      fallbackPolicy: "strict",
+      source: "prompt",
+    });
   });
 
   test("infers LinkedIn-only strict and allow_fallback correctly", () => {
