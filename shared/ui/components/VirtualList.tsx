@@ -120,6 +120,12 @@ export function VirtualList<T>({
       timer = setTimeout(updateMargin, RESIZE_SETTLE_MS);
     });
     observer.observe(list);
+    // Also observe the scroll container's content wrapper so sections above the
+    // list (e.g. an expandable outreach plan) refresh scrollMargin when resized.
+    const scrollContent = resolvedScrollElement.firstElementChild;
+    if (scrollContent && scrollContent !== list) {
+      observer.observe(scrollContent);
+    }
     return () => {
       observer.disconnect();
       clearTimeout(timer);
