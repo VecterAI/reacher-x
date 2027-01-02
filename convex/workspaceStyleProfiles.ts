@@ -131,6 +131,8 @@ export const upsertWorkspaceStyleProfile = internalMutation({
     promotedMemoryId: v.optional(v.string()),
     lastError: v.optional(v.string()),
     lastErrorAt: v.optional(v.number()),
+    waitingForSamples: v.optional(v.boolean()),
+    resetStatusUpdatedAt: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     return await upsertWorkspaceStyleProfileOnDb(ctx.db, args);
@@ -153,6 +155,7 @@ export const patchWorkspaceStyleProfile = internalMutation({
       promotedMemoryId: v.optional(v.string()),
       lastError: v.optional(v.string()),
       lastErrorAt: v.optional(v.number()),
+      waitingForSamples: v.optional(v.boolean()),
     }),
   },
   handler: async (ctx, args) => {
@@ -175,12 +178,16 @@ export const patchWorkspaceStyleProfile = internalMutation({
       return existing._id;
     }
 
-    const nextPatch =
+    const nextPatch: Record<string, unknown> =
       (args.patch.status !== undefined &&
         args.patch.status !== existing.status) ||
       existing.statusUpdatedAt === undefined
         ? { ...patch, statusUpdatedAt: getCurrentUTCTimestamp() }
-        : patch;
+        : { ...patch };
+
+    if (args.patch.status !== undefined && args.patch.status !== "collecting") {
+      nextPatch.waitingForSamples = undefined;
+    }
 
     await ctx.db.patch(existing._id, nextPatch);
     return existing._id;
@@ -212,14 +219,20 @@ export const recoverStaleStyleSyncsInternal = internalMutation({
     const [collectingCandidates, analyzingCandidates] = await Promise.all([
       ctx.db
         .query("workspaceStyleProfiles")
-        .withIndex("by_status_updated_at", (q) =>
-          q.eq("status", "collecting").lt("statusUpdatedAt", collectingCutoff)
+        .withIndex("by_status_waiting_updated_at", (q) =>
+          q
+            .eq("status", "collecting")
+            .eq("waitingForSamples", undefined)
+            .lt("statusUpdatedAt", collectingCutoff)
         )
         .take(STALE_STYLE_SYNC_RECOVERY_BATCH_SIZE),
       ctx.db
         .query("workspaceStyleProfiles")
-        .withIndex("by_status_updated_at", (q) =>
-          q.eq("status", "analyzing").lt("statusUpdatedAt", analyzingCutoff)
+        .withIndex("by_status_waiting_updated_at", (q) =>
+          q
+            .eq("status", "analyzing")
+            .eq("waitingForSamples", undefined)
+            .lt("statusUpdatedAt", analyzingCutoff)
         )
         .take(STALE_STYLE_SYNC_RECOVERY_BATCH_SIZE),
     ]);
@@ -238,6 +251,7 @@ export const recoverStaleStyleSyncsInternal = internalMutation({
       await ctx.db.patch(profile._id, {
         status: recovery.nextStatus,
         statusUpdatedAt: now,
+        waitingForSamples: undefined,
         lastError: STYLE_SYNC_TIMEOUT_ERROR,
         lastErrorAt: now,
       });

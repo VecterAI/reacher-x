@@ -156,6 +156,7 @@ async function updateTwitterStyleStatus(
     };
     status: "collecting" | "failed";
     lastError?: string;
+    resetStatusUpdatedAt?: boolean;
   }
 ) {
   const sourceVersion = getTwitterStyleSourceVersion(args.xAccount);
@@ -170,6 +171,8 @@ async function updateTwitterStyleStatus(
       args.status === "failed"
         ? (args.lastError ?? "X style sync failed")
         : undefined,
+    waitingForSamples: args.status === "collecting" ? false : undefined,
+    resetStatusUpdatedAt: args.resetStatusUpdatedAt,
   });
 
   if (args.status === "failed") {
@@ -199,6 +202,7 @@ async function scheduleTwitterBackfill(
     userId: args.userId,
     xAccount: args.xAccount,
     status: "collecting",
+    resetStatusUpdatedAt: true,
   });
   await ctx.runMutation(internal.styleMonitors.updateBackfillStatus, {
     userId: args.userId,
@@ -224,6 +228,7 @@ async function replayTwitterStyleFromExistingSamples(
       xUserId: string;
     };
     sampleCount: number;
+    forceRetry?: boolean;
   }
 ) {
   if (args.sampleCount < BATCH_ANALYSIS_THRESHOLD) {
@@ -235,6 +240,7 @@ async function replayTwitterStyleFromExistingSamples(
     userId: args.userId,
     xAccount: args.xAccount,
     status: "collecting",
+    resetStatusUpdatedAt: true,
   });
   await ctx.runMutation(internal.styleMonitors.updateBackfillStatus, {
     userId: args.userId,
@@ -262,8 +268,8 @@ async function replayTwitterStyleFromExistingSamples(
     const isAlreadyCurrent =
       existingProfile?.sourceVersion === sourceVersion &&
       existingProfile?.sourceExternalUserId === args.xAccount.xUserId &&
-      (existingProfile.status === "ready" ||
-        existingProfile.status === "analyzing");
+      (existingProfile.status === "analyzing" ||
+        (!args.forceRetry && existingProfile.status === "ready"));
 
     if (isAlreadyCurrent) {
       continue;
@@ -370,8 +376,12 @@ async function repairTwitterSourceVersionIfNeeded(
  * Called after X account authorization completes.
  */
 export const ensureStyleMonitor = internalAction({
-  args: { userId: v.id("users") },
+  args: {
+    userId: v.id("users"),
+    forceRetry: v.optional(v.boolean()),
+  },
   handler: async (ctx, args) => {
+    const forceRetry = args.forceRetry === true;
     // 1. Get active X account
     let xAccount = await ctx.runQuery(
       internal.xStore.getXAccountForUserInternal,
@@ -429,6 +439,7 @@ export const ensureStyleMonitor = internalAction({
             userId: args.userId,
             xAccount,
             sampleCount,
+            forceRetry,
           });
         if (reusedExistingSamples) {
           return;
@@ -492,6 +503,7 @@ export const ensureStyleMonitor = internalAction({
           userId: args.userId,
           xAccount,
           sampleCount,
+          forceRetry,
         }
       );
       if (reusedExistingSamples) {
@@ -538,6 +550,7 @@ export const ensureStyleMonitor = internalAction({
         userId: args.userId,
         xAccount,
         sampleCount,
+        forceRetry,
       }
     );
     if (reusedExistingSamples) {

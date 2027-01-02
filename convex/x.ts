@@ -1761,12 +1761,14 @@ export const retryTwitterStyleSync = action({
         sourceVersion,
         sourceExternalUserId: xAccount.xUserId,
         lastError: undefined,
+        waitingForSamples: false,
+        resetStatusUpdatedAt: true,
       }
     );
     await ctx.scheduler.runAfter(
       0,
       internal.styleMonitorActions.ensureStyleMonitor,
-      { userId }
+      { userId, forceRetry: true }
     );
 
     return { scheduled: true as const };

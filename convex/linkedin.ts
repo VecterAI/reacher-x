@@ -2585,6 +2585,8 @@ async function scheduleLinkedInStyleBackfillIfNeeded(
     sourceVersion,
     sourceExternalUserId,
     lastError: undefined,
+    waitingForSamples: false,
+    resetStatusUpdatedAt: true,
   });
   await ctx.scheduler.runAfter(
     0,
@@ -3560,6 +3562,8 @@ export const retryLinkedInStyleSync = action({
         sourceVersion,
         sourceExternalUserId,
         lastError: undefined,
+        waitingForSamples: false,
+        resetStatusUpdatedAt: true,
       }
     );
     await ctx.scheduler.runAfter(

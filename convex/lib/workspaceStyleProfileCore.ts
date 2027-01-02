@@ -25,11 +25,18 @@ const STYLE_MEMORY_RECOVERY_EVENT_SCAN_LIMIT = 100;
 export function resolveStaleStyleSyncRecovery(
   profile: Pick<
     WorkspaceStyleProfileDoc,
-    "status" | "version" | "statusUpdatedAt" | "_creationTime"
+    | "status"
+    | "version"
+    | "statusUpdatedAt"
+    | "waitingForSamples"
+    | "_creationTime"
   >,
   now: number
 ): { nextStatus: "ready" | "failed" } | null {
   if (profile.status !== "collecting" && profile.status !== "analyzing") {
+    return null;
+  }
+  if (profile.status === "collecting" && profile.waitingForSamples === true) {
     return null;
   }
   const staleAfterMs =
@@ -178,6 +185,8 @@ export async function upsertWorkspaceStyleProfileOnDb(
     promotedMemoryId?: string;
     lastError?: string;
     lastErrorAt?: number;
+    waitingForSamples?: boolean;
+    resetStatusUpdatedAt?: boolean;
   }
 ) {
   const existing = await getWorkspaceStyleProfileRow(db, {
@@ -185,11 +194,22 @@ export async function upsertWorkspaceStyleProfileOnDb(
     platform: args.platform,
   });
   const statusUpdatedAt =
+    args.resetStatusUpdatedAt ||
     !existing ||
     existing.status !== args.status ||
     existing.statusUpdatedAt === undefined
       ? getCurrentUTCTimestamp()
       : existing.statusUpdatedAt;
+  const waitingForSamples =
+    args.status !== "collecting"
+      ? undefined
+      : args.waitingForSamples !== undefined
+        ? args.waitingForSamples
+          ? true
+          : undefined
+        : args.resetStatusUpdatedAt
+          ? undefined
+          : existing?.waitingForSamples;
   const payload = {
     workspaceId: args.workspaceId,
     userId: args.userId,
@@ -205,6 +225,7 @@ export async function upsertWorkspaceStyleProfileOnDb(
     promotedMemoryId: args.promotedMemoryId,
     lastError: args.lastError,
     lastErrorAt: args.lastErrorAt,
+    waitingForSamples,
     statusUpdatedAt,
   };
 
@@ -504,6 +525,8 @@ export async function bootstrapWorkspaceStyleProfileForPlatformOnDb(
     promotedMemoryId: existingProfile?.promotedMemoryId,
     lastError: undefined,
     lastErrorAt: isRepairAttempt ? existingProfile?.lastErrorAt : undefined,
+    waitingForSamples: false,
+    resetStatusUpdatedAt: true,
   });
 
   await recordMemoryWorkflowEvent(ctx, {
