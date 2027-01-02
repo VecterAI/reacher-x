@@ -552,44 +552,15 @@ export function TweetFooter({
           active={viewerState?.commented}
           id="rx-tour-reply"
         />
-        {/* Repost: dropdown with Repost (enabled) and Quote (disabled) */}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size={showRepeatLabel ? "xs" : "xsIcon"}
-              aria-label={`Repost (${formattedRepeatSum})`}
-              className={cn(
-                "text-muted-foreground gap-1 font-mono",
-                isRetweeted && "bg-muted text-green-600"
-              )}
-            >
-              {isRetweeted ? (
-                <Repeat1 className="size-4" aria-hidden />
-              ) : (
-                <Repeat className="size-4" aria-hidden />
-              )}
-              {showRepeatLabel && (
-                <AnimatedNumber
-                  value={repeatAnimated.value}
-                  suffix={repeatAnimated.suffix}
-                  decimals={repeatAnimated.decimals}
-                  format={{ useGrouping: false }}
-                  animateOnMount={false}
-                />
-              )}
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start">
-            <DropdownMenuItem
-              onClick={handleRetweetToggle}
-              disabled={!tweetId || isActionPending}
-            >
-              {isRetweeted ? "Undo repost" : "Repost"}
-            </DropdownMenuItem>
-            <DropdownMenuItem disabled>Quote (coming soon)</DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        {/* Repost: lazy-mounted dropdown with Repost (enabled) and Quote (disabled) */}
+        <TweetRepostMenu
+          formattedRepeatSum={formattedRepeatSum}
+          isRetweeted={isRetweeted}
+          showRepeatLabel={showRepeatLabel}
+          repeatAnimated={repeatAnimated}
+          disabled={!tweetId || isActionPending}
+          onRetweetToggle={handleRetweetToggle}
+        />
         {/* Like: toggles like on click */}
         <TweetActionButton
           icon={Heart}
@@ -635,5 +606,135 @@ function PassiveTweetMetric({
         />
       ) : null}
     </span>
+  );
+}
+
+interface TweetRepostMenuProps {
+  formattedRepeatSum: string;
+  isRetweeted: boolean;
+  showRepeatLabel: boolean;
+  repeatAnimated: { value: number; suffix?: string; decimals: number };
+  disabled: boolean;
+  onRetweetToggle: (e: React.MouseEvent) => void;
+}
+
+function TweetRepostTriggerContent({
+  isRetweeted,
+  showRepeatLabel,
+  repeatAnimated,
+}: Pick<
+  TweetRepostMenuProps,
+  "isRetweeted" | "showRepeatLabel" | "repeatAnimated"
+>) {
+  return (
+    <>
+      {isRetweeted ? (
+        <Repeat1 className="size-4" aria-hidden />
+      ) : (
+        <Repeat className="size-4" aria-hidden />
+      )}
+      {showRepeatLabel && (
+        <AnimatedNumber
+          value={repeatAnimated.value}
+          suffix={repeatAnimated.suffix}
+          decimals={repeatAnimated.decimals}
+          format={{ useGrouping: false }}
+          animateOnMount={false}
+        />
+      )}
+    </>
+  );
+}
+
+function MountedTweetRepostMenu({
+  formattedRepeatSum,
+  isRetweeted,
+  showRepeatLabel,
+  repeatAnimated,
+  disabled,
+  onRetweetToggle,
+  focusFirstItem,
+}: TweetRepostMenuProps & { focusFirstItem: boolean }) {
+  const [open, setOpen] = React.useState(true);
+  const focusFirstItemRef = React.useRef(focusFirstItem);
+  const focusFirstItemOnMount = (content: HTMLDivElement | null) => {
+    if (!content || !focusFirstItemRef.current) return;
+    focusFirstItemRef.current = false;
+    content
+      .querySelector<HTMLElement>('[role="menuitem"]:not([data-disabled])')
+      ?.focus();
+  };
+
+  return (
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size={showRepeatLabel ? "xs" : "xsIcon"}
+          aria-label={`Repost (${formattedRepeatSum})`}
+          className={cn(
+            "text-muted-foreground gap-1 font-mono",
+            isRetweeted && "bg-muted text-green-600"
+          )}
+        >
+          <TweetRepostTriggerContent
+            isRetweeted={isRetweeted}
+            showRepeatLabel={showRepeatLabel}
+            repeatAnimated={repeatAnimated}
+          />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent ref={focusFirstItemOnMount} align="start">
+        <DropdownMenuItem onClick={onRetweetToggle} disabled={disabled}>
+          {isRetweeted ? "Undo repost" : "Repost"}
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled>Quote (coming soon)</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function TweetRepostMenu(props: TweetRepostMenuProps) {
+  const [openedWith, setOpenedWith] = React.useState<
+    "pointer" | "keyboard" | null
+  >(null);
+
+  if (openedWith === null) {
+    return (
+      <Button
+        variant="ghost"
+        size={props.showRepeatLabel ? "xs" : "xsIcon"}
+        aria-label={`Repost (${props.formattedRepeatSum})`}
+        aria-haspopup="menu"
+        aria-expanded={false}
+        className={cn(
+          "text-muted-foreground gap-1 font-mono",
+          props.isRetweeted && "bg-muted text-green-600"
+        )}
+        onClick={(event) => {
+          event.stopPropagation();
+          setOpenedWith(event.detail === 0 ? "keyboard" : "pointer");
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowDown") return;
+          event.preventDefault();
+          event.stopPropagation();
+          setOpenedWith("keyboard");
+        }}
+      >
+        <TweetRepostTriggerContent
+          isRetweeted={props.isRetweeted}
+          showRepeatLabel={props.showRepeatLabel}
+          repeatAnimated={props.repeatAnimated}
+        />
+      </Button>
+    );
+  }
+
+  return (
+    <MountedTweetRepostMenu
+      {...props}
+      focusFirstItem={openedWith === "keyboard"}
+    />
   );
 }

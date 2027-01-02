@@ -18,16 +18,7 @@ import { getVisibleTweetPlainText } from "@/shared/lib/utils";
 import { toast } from "sonner";
 import { useTwitterProfileNavigation } from "./useTwitterProfileNavigation";
 
-export function TweetMenu({
-  tweetUrl,
-  profileUrl,
-  screenName,
-  tweet,
-  characterLimit = 280,
-  showFullContent = false,
-  className,
-  readOnly = false,
-}: {
+interface TweetMenuProps {
   tweetUrl: string;
   profileUrl: string;
   screenName: string;
@@ -36,8 +27,29 @@ export function TweetMenu({
   showFullContent?: boolean;
   className?: string;
   readOnly?: boolean;
-}) {
+}
+
+function MountedTweetMenu({
+  tweetUrl,
+  profileUrl,
+  screenName,
+  tweet,
+  characterLimit = 280,
+  showFullContent = false,
+  className,
+  readOnly = false,
+  focusFirstItem,
+}: TweetMenuProps & { focusFirstItem: boolean }) {
   const { openProfile } = useTwitterProfileNavigation();
+  const [open, setOpen] = React.useState(true);
+  const focusFirstItemRef = React.useRef(focusFirstItem);
+  const focusFirstItemOnMount = (content: HTMLDivElement | null) => {
+    if (!content || !focusFirstItemRef.current) return;
+    focusFirstItemRef.current = false;
+    content
+      .querySelector<HTMLElement>('[role="menuitem"]:not([data-disabled])')
+      ?.focus();
+  };
 
   const handleCopyLink = (event: React.MouseEvent) => {
     event.stopPropagation();
@@ -85,7 +97,7 @@ export function TweetMenu({
   };
 
   return (
-    <DropdownMenu>
+    <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
         <Button
           size="xsIcon"
@@ -100,7 +112,7 @@ export function TweetMenu({
           />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent ref={focusFirstItemOnMount} align="end">
         <DropdownMenuLabel>↳ Menu</DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={handleViewTweet}>
@@ -132,5 +144,43 @@ export function TweetMenu({
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+export function TweetMenu(props: TweetMenuProps) {
+  const [openedWith, setOpenedWith] = React.useState<
+    "pointer" | "keyboard" | null
+  >(null);
+
+  if (openedWith === null) {
+    return (
+      <Button
+        size="xsIcon"
+        variant="ghost"
+        aria-label="More options"
+        aria-haspopup="menu"
+        aria-expanded={false}
+        className={props.className}
+        onClick={(event) => {
+          event.stopPropagation();
+          setOpenedWith(event.detail === 0 ? "keyboard" : "pointer");
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowDown") return;
+          event.preventDefault();
+          event.stopPropagation();
+          setOpenedWith("keyboard");
+        }}
+      >
+        <MoreHorizontal
+          className="text-muted-foreground size-4"
+          aria-hidden="true"
+        />
+      </Button>
+    );
+  }
+
+  return (
+    <MountedTweetMenu {...props} focusFirstItem={openedWith === "keyboard"} />
   );
 }

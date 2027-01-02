@@ -31,6 +31,7 @@ import {
 import { Badge } from "@/shared/ui/components/Badge";
 import { Button } from "@/shared/ui/components/Button";
 import { InfiniteScrollTrigger } from "@/shared/ui/components/InfiniteScrollTrigger";
+import { VirtualList } from "@/shared/ui/components/VirtualList";
 import { Drawer, DrawerContent } from "@/shared/ui/components/Drawer";
 import {
   DropdownMenu,
@@ -1131,6 +1132,36 @@ export function LinkedInProfilePanel({
     />
   ) : null;
 
+  const getLinkedInPostKey = React.useCallback(
+    (post: UnifiedPost) => post.id,
+    []
+  );
+  const renderLinkedInPost = React.useCallback(
+    (post: UnifiedPost, index: number) => (
+      <div
+        className={cn(
+          "border-border border-b px-4 pb-2",
+          index === 0 ? "pt-4" : "pt-2"
+        )}
+      >
+        <LinkedInPostCard
+          post={post}
+          prospectId={prospectId}
+          characterLimit={300}
+          readOnly={Boolean(localActions)}
+          previewMode={Boolean(localActions)}
+          disableExternalNavigation
+          onClick={localActions ? undefined : () => openPostThread(post)}
+          commentBehavior="open_thread"
+          onToggleComments={(linkedinPost) =>
+            !localActions && openPostThread(linkedinPost)
+          }
+        />
+      </div>
+    ),
+    [localActions, openPostThread, prospectId]
+  );
+
   // -----------------------------------------------------------------------
   // Posts tab
   // -----------------------------------------------------------------------
@@ -1138,31 +1169,16 @@ export function LinkedInProfilePanel({
     loadingInitialPosts && recentPosts.length === 0;
   const postsTab = (
     <TabsContent value="posts">
-      <div className="divide-y">
-        {mergedRecentPosts.length > 0
-          ? mergedRecentPosts.map((post, index) => (
-              <div
-                key={post.id}
-                className={cn("px-4 pb-2", index === 0 ? "pt-4" : "pt-2")}
-              >
-                <LinkedInPostCard
-                  post={post}
-                  prospectId={prospectId}
-                  characterLimit={300}
-                  readOnly={Boolean(localActions)}
-                  previewMode={Boolean(localActions)}
-                  disableExternalNavigation
-                  onClick={
-                    localActions ? undefined : () => openPostThread(post)
-                  }
-                  commentBehavior="open_thread"
-                  onToggleComments={(linkedinPost) =>
-                    !localActions && openPostThread(linkedinPost)
-                  }
-                />
-              </div>
-            ))
-          : null}
+      <div>
+        {mergedRecentPosts.length > 0 ? (
+          <VirtualList
+            items={mergedRecentPosts}
+            getKey={getLinkedInPostKey}
+            renderItem={renderLinkedInPost}
+            estimateSize={260}
+            aria-busy={loadingMorePosts}
+          />
+        ) : null}
 
         {showInitialPostSkeletons
           ? Array.from({ length: 4 }).map((_, index) => (
