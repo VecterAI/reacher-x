@@ -76,12 +76,44 @@ describe("ChatMessage memoization and smooth-text gating", () => {
     } as unknown as UIMessage;
 
     act(() => {
-      root.render(<ChatMessage message={streamingAssistant} />);
+      root.render(<ChatMessage key="msg-2" message={streamingAssistant} />);
     });
 
     expect(host.textContent).toContain("Searching profiles...");
     expect(mocks.useSmoothText).toHaveBeenCalledWith("Searching profiles...", {
       startStreaming: true,
     });
+  });
+
+  test("keeps the same message body mounted when status transitions from streaming to success", () => {
+    const streamingMessage = {
+      key: "msg-live",
+      role: "assistant",
+      status: "streaming",
+      text: "Drafting response...",
+      parts: [{ type: "text", text: "Drafting response..." }],
+    } as unknown as UIMessage;
+
+    act(() => {
+      root.render(<ChatMessage key="msg-live" message={streamingMessage} />);
+    });
+
+    const initialNode = host.firstElementChild;
+    expect(initialNode).not.toBeNull();
+
+    const completedMessage = {
+      key: "msg-live",
+      role: "assistant",
+      status: "success",
+      text: "Drafting response... done.",
+      parts: [{ type: "text", text: "Drafting response... done." }],
+    } as unknown as UIMessage;
+
+    act(() => {
+      root.render(<ChatMessage key="msg-live" message={completedMessage} />);
+    });
+
+    expect(host.firstElementChild).toBe(initialNode);
+    expect(host.textContent).toContain("Drafting response... done.");
   });
 });
