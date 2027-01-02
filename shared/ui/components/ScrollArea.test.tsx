@@ -82,8 +82,28 @@ describe("ScrollArea", () => {
     expect(viewport).not.toBeNull();
     expect(viewport?.className).toContain("overflow-y-auto");
     expect(viewport?.className).toContain("overscroll-contain");
+    expect(viewport?.className).toContain("scrollbar-thin");
+    expect(viewport?.className).toContain("outline-none");
     expect(viewport?.className).not.toContain("scroll-fade");
     expect(radixScrollbar).toBeNull();
     expect(observedViewport).toBe(viewport);
+  });
+
+  test('native mode with scrollbar="none" keeps scrolling and hides scrollbar', () => {
+    act(() => {
+      root.render(
+        <ScrollArea native scrollbar="none" scrollFade={false}>
+          <div>content</div>
+        </ScrollArea>
+      );
+    });
+
+    const viewport = host.querySelector('[data-slot="scroll-area-viewport"]');
+    expect(viewport).not.toBeNull();
+    expect(viewport?.className).toContain("overflow-auto");
+    expect(viewport?.className).not.toContain("overflow-hidden");
+    expect(viewport?.className).not.toContain("scrollbar-thin");
+    expect(viewport?.className).toContain("[scrollbar-width:none]");
+    expect(viewport?.className).toContain("[&::-webkit-scrollbar]:hidden");
   });
 });
