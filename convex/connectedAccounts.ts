@@ -62,7 +62,11 @@ export const getConnectionSnapshot = query({
         ? toStoredXConnectionStatus(twitter).missingScopes
         : undefined,
       styleSyncIssue: issue
-        ? { key: issue.key, lastError: issue.lastError }
+        ? {
+            key: issue.key,
+            lastError: issue.lastError,
+            hasExistingStyle: issue.hasExistingStyle,
+          }
         : undefined,
     };
     return platform === "linkedin"

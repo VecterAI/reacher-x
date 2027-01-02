@@ -42,8 +42,10 @@ export default function ConnectedAccountsPage() {
     statusLoading: xStatusLoading,
     statusError: xStatusError,
     isMutating: xIsMutating,
+    isRetryingStyleSync: xIsRetryingStyleSync,
     handleConnectX,
     handleDisconnectX,
+    handleRetryStyleSync: handleRetryXStyleSync,
   } = useXAccountConnection({
     callbackUrl,
     enabled: accountsEnabled,
@@ -54,10 +56,12 @@ export default function ConnectedAccountsPage() {
     statusLoading: linkedInStatusLoading,
     statusError: linkedInStatusError,
     isMutating: linkedInIsMutating,
+    isRetryingStyleSync: linkedInIsRetryingStyleSync,
     isFinalizing: linkedInFinalizing,
     retryConnection: retryLinkedInConnection,
     handleConnectLinkedIn,
     handleDisconnectLinkedIn,
+    handleRetryStyleSync: handleRetryLinkedInStyleSync,
   } = useLinkedInAccountConnection({
     callbackUrl,
     enabled: accountsEnabled,
@@ -114,8 +118,14 @@ export default function ConnectedAccountsPage() {
                 linkedinStatus={linkedinStatus}
                 onConnectX={handleConnectX}
                 onDisconnectX={handleDisconnectX}
+                onRetryXStyleSync={() => void handleRetryXStyleSync()}
+                isRetryingXStyleSync={xIsRetryingStyleSync}
                 onConnectLinkedIn={() => setLinkedInDialogOpen(true)}
                 onDisconnectLinkedIn={handleDisconnectLinkedIn}
+                onRetryLinkedInStyleSync={() =>
+                  void handleRetryLinkedInStyleSync()
+                }
+                isRetryingLinkedInStyleSync={linkedInIsRetryingStyleSync}
                 onRetryLinkedIn={
                   linkedInStatusError && linkedinStatus?.status === "connecting"
                     ? () => void retryLinkedInConnection()

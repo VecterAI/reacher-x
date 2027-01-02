@@ -14,6 +14,7 @@ export type XAccountStatus =
 export type ConnectionStyleSyncIssue = {
   key: string;
   lastError?: string;
+  hasExistingStyle?: boolean;
 };
 
 export type XConnectionStatus = {

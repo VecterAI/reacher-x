@@ -23,6 +23,10 @@ export interface ConnectedAccountsListProps {
   onConnectLinkedIn: () => void;
   onDisconnectLinkedIn: () => void;
   onRetryLinkedIn?: () => void;
+  onRetryXStyleSync?: () => void;
+  isRetryingXStyleSync?: boolean;
+  onRetryLinkedInStyleSync?: () => void;
+  isRetryingLinkedInStyleSync?: boolean;
   /** When true, omit Disconnect (e.g. onboarding). */
   hideXDisconnect?: boolean;
   hideLinkedInDisconnect?: boolean;
@@ -40,6 +44,10 @@ export function ConnectedAccountsList({
   onConnectLinkedIn,
   onDisconnectLinkedIn,
   onRetryLinkedIn,
+  onRetryXStyleSync,
+  isRetryingXStyleSync,
+  onRetryLinkedInStyleSync,
+  isRetryingLinkedInStyleSync,
   hideXDisconnect,
   hideLinkedInDisconnect,
 }: ConnectedAccountsListProps) {
@@ -74,11 +82,17 @@ export function ConnectedAccountsList({
       linkedinStatus!.status === "restricted");
   const xStyleIssueMessage =
     xIsFullyConnected && xStatus?.styleSyncIssue?.key
-      ? getStyleSyncIssueInlineMessage("twitter")
+      ? getStyleSyncIssueInlineMessage(
+          "twitter",
+          xStatus.styleSyncIssue.hasExistingStyle
+        )
       : null;
   const linkedInStyleIssueMessage =
     linkedInIsFullyConnected && linkedinStatus?.styleSyncIssue?.key
-      ? getStyleSyncIssueInlineMessage("linkedin")
+      ? getStyleSyncIssueInlineMessage(
+          "linkedin",
+          linkedinStatus.styleSyncIssue.hasExistingStyle
+        )
       : null;
 
   return (
@@ -106,9 +120,22 @@ export function ConnectedAccountsList({
           accountHandle={xHandle}
           accountMeta={
             xStyleIssueMessage ? (
-              <p className="text-xs leading-4 break-words text-amber-600">
-                {xStyleIssueMessage}
-              </p>
+              <div className="space-y-1.5">
+                <p className="text-xs leading-4 break-words text-amber-600 dark:text-amber-500">
+                  {xStyleIssueMessage}
+                </p>
+                {onRetryXStyleSync ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    disabled={isRetryingXStyleSync}
+                    onClick={onRetryXStyleSync}
+                  >
+                    {isRetryingXStyleSync ? "Retrying..." : "Retry sync"}
+                  </Button>
+                ) : null}
+              </div>
             ) : null
           }
           renderRight={() => {
@@ -177,9 +204,22 @@ export function ConnectedAccountsList({
           accountHandle={linkedInHandle}
           accountMeta={
             linkedInStyleIssueMessage ? (
-              <p className="text-xs leading-4 break-words text-amber-600">
-                {linkedInStyleIssueMessage}
-              </p>
+              <div className="space-y-1.5">
+                <p className="text-xs leading-4 break-words text-amber-600 dark:text-amber-500">
+                  {linkedInStyleIssueMessage}
+                </p>
+                {onRetryLinkedInStyleSync ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    disabled={isRetryingLinkedInStyleSync}
+                    onClick={onRetryLinkedInStyleSync}
+                  >
+                    {isRetryingLinkedInStyleSync ? "Retrying..." : "Retry sync"}
+                  </Button>
+                ) : null}
+              </div>
             ) : null
           }
           renderRight={() => {

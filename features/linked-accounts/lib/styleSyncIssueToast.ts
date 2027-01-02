@@ -12,6 +12,7 @@ const STYLE_SYNC_ISSUE_STORAGE_KEY = "linked-accounts:style-sync-issues";
 type StyleSyncIssueToast = {
   key: string;
   lastError?: string;
+  hasExistingStyle?: boolean;
 };
 
 function getSeenIssueKeys(): string[] {
@@ -63,6 +64,9 @@ export function showStyleSyncIssueToast(args: {
 
   rememberSeenIssueKey(args.issue.key);
   toast.error(getStyleSyncIssueTitle(args.platform), {
-    description: getStyleSyncIssueDescription(args.platform),
+    description: getStyleSyncIssueDescription(
+      args.platform,
+      args.issue.hasExistingStyle
+    ),
   });
 }

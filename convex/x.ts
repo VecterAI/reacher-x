@@ -288,6 +288,7 @@ async function attachXStyleSyncIssue(
     styleSyncIssue: {
       key: issue.key,
       lastError: issue.lastError,
+      hasExistingStyle: issue.hasExistingStyle,
     },
   };
 }
@@ -1728,6 +1729,47 @@ export const completeTwitterConnection = action({
     });
 
     return resultWithIssue;
+  },
+});
+
+export const retryTwitterStyleSync = action({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getCurrentUserId(ctx);
+    const xAccount = await ctx.runQuery(
+      internal.xStore.getXAccountForUserInternal,
+      { userId }
+    );
+    if (!xAccount || xAccount.status !== "connected") {
+      throwAppError(
+        "ACCOUNT_NOT_CONNECTED",
+        "Connect your X/Twitter account before retrying style sync."
+      );
+    }
+
+    const sourceVersion =
+      typeof xAccount.styleSourceVersion === "number"
+        ? xAccount.styleSourceVersion
+        : xAccount._creationTime;
+    await ctx.runMutation(
+      internal.styleAnalysis.updateUserWorkspaceStyleStatus,
+      {
+        userId,
+        platform: "twitter",
+        status: "collecting",
+        sourceKey: xAccount.styleSourceKey,
+        sourceVersion,
+        sourceExternalUserId: xAccount.xUserId,
+        lastError: undefined,
+      }
+    );
+    await ctx.scheduler.runAfter(
+      0,
+      internal.styleMonitorActions.ensureStyleMonitor,
+      { userId }
+    );
+
+    return { scheduled: true as const };
   },
 });
 

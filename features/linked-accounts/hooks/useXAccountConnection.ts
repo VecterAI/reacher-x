@@ -26,6 +26,7 @@ export type TwitterConnectionStatus = {
   styleSyncIssue?: {
     key: string;
     lastError?: string;
+    hasExistingStyle?: boolean;
   };
 };
 
@@ -57,6 +58,7 @@ export function useXAccountConnection({
   const getXStatus = useAction(api.x.getTwitterConnectionStatus);
   const getXConnectLink = useAction(api.x.getTwitterConnectLink);
   const completeXConnection = useAction(api.x.completeTwitterConnection);
+  const retryTwitterStyleSync = useAction(api.x.retryTwitterStyleSync);
   const disconnectTwitter = useAction(api.x.disconnectTwitter);
   const getXStatusRef = useRef(getXStatus);
   const onConnectedRef = useRef(onConnected);
@@ -73,6 +75,7 @@ export function useXAccountConnection({
     statusQuery.data?.platform === "twitter" ? statusQuery.data : null;
   const [statusError, setStatusError] = useState<string | null>(null);
   const [isMutating, setIsMutating] = useState(false);
+  const [isRetryingStyleSync, setIsRetryingStyleSync] = useState(false);
   // Keep the populated list visible during post-connect background rechecks.
   const statusLoading = enabled && statusQuery.isPending;
 
@@ -308,6 +311,23 @@ export function useXAccountConnection({
     }
   }, [disconnectTwitter, refreshStatus]);
 
+  const handleRetryStyleSync = useCallback(async () => {
+    try {
+      setIsRetryingStyleSync(true);
+      await retryTwitterStyleSync({});
+      shownStyleSyncIssueKeyRef.current = null;
+      schedulePostConnectStatusChecks();
+      toast.success("Retrying X/Twitter writing style sync");
+    } catch (err) {
+      logger.error("Failed to retry X style sync:", err);
+      toast.error("Couldn't retry style sync", {
+        description: getClientErrorMessage(err, "Please try again."),
+      });
+    } finally {
+      setIsRetryingStyleSync(false);
+    }
+  }, [retryTwitterStyleSync, schedulePostConnectStatusChecks]);
+
   return {
     xStatus,
     statusLoading,
@@ -320,8 +340,10 @@ export function useXAccountConnection({
           )
         : null),
     isMutating,
+    isRetryingStyleSync,
     refreshStatus,
     handleConnectX,
     handleDisconnectX,
+    handleRetryStyleSync,
   };
 }

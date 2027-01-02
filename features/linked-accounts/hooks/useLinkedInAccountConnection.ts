@@ -37,6 +37,7 @@ export type LinkedInConnectionStatus = {
   styleSyncIssue?: {
     key: string;
     lastError?: string;
+    hasExistingStyle?: boolean;
   };
 };
 
@@ -60,6 +61,7 @@ export function useLinkedInAccountConnection({
   const getLinkedInStatus = useAction(linkedinApi.getLinkedInConnectionStatus);
   const syncLinkedInConnection = useAction(linkedinApi.syncLinkedInConnection);
   const getLinkedInConnectLink = useAction(linkedinApi.getLinkedInConnectLink);
+  const retryLinkedInStyleSync = useAction(linkedinApi.retryLinkedInStyleSync);
   const disconnectLinkedIn = useAction(linkedinApi.disconnectLinkedIn);
   const getLinkedInStatusRef = useRef(getLinkedInStatus);
   const syncLinkedInConnectionRef = useRef(syncLinkedInConnection);
@@ -77,6 +79,7 @@ export function useLinkedInAccountConnection({
   const finalizingRef = useRef(false);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [isMutating, setIsMutating] = useState(false);
+  const [isRetryingStyleSync, setIsRetryingStyleSync] = useState(false);
   // Keep the populated list visible during post-connect background rechecks.
   const statusLoading = enabled && statusQuery.isPending;
 
@@ -277,6 +280,23 @@ export function useLinkedInAccountConnection({
     }
   }, [disconnectLinkedIn]);
 
+  const handleRetryStyleSync = useCallback(async () => {
+    try {
+      setIsRetryingStyleSync(true);
+      await retryLinkedInStyleSync({});
+      shownStyleSyncIssueKeyRef.current = null;
+      schedulePostConnectStatusChecks();
+      toast.success("Retrying LinkedIn writing style sync");
+    } catch (err) {
+      logger.error("Failed to retry LinkedIn style sync:", err);
+      toast.error("Couldn't retry style sync", {
+        description: getClientErrorMessage(err, "Please try again."),
+      });
+    } finally {
+      setIsRetryingStyleSync(false);
+    }
+  }, [retryLinkedInStyleSync, schedulePostConnectStatusChecks]);
+
   return {
     linkedinStatus,
     statusLoading,
@@ -290,9 +310,11 @@ export function useLinkedInAccountConnection({
         : null),
     isFinalizing,
     isMutating,
+    isRetryingStyleSync,
     refreshStatus,
     retryConnection,
     handleConnectLinkedIn,
     handleDisconnectLinkedIn,
+    handleRetryStyleSync,
   };
 }

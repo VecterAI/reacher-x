@@ -522,10 +522,12 @@ export default defineSchema({
     promotedMemoryId: v.optional(v.string()),
     lastError: v.optional(v.string()),
     lastErrorAt: v.optional(v.number()),
+    statusUpdatedAt: v.optional(v.number()),
   })
     .index("by_workspace", ["workspaceId"])
     .index("by_workspace_platform", ["workspaceId", "platform"])
-    .index("by_user_platform_status", ["userId", "platform", "status"]),
+    .index("by_user_platform_status", ["userId", "platform", "status"])
+    .index("by_status_updated_at", ["status", "statusUpdatedAt"]),
 
   /**
    * Canonical onboarding/setup session state.

@@ -89,6 +89,12 @@ crons.interval(
 );
 
 crons.interval(
+  "recover stale writing style syncs",
+  { minutes: 10 },
+  internal.workspaceStyleProfiles.recoverStaleStyleSyncsInternal
+);
+
+crons.interval(
   "recover expired tenant scheduler leases",
   { minutes: 10 },
   internal.tenantScheduler.reapExpiredJobsInternal
