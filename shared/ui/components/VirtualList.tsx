@@ -121,7 +121,8 @@ export function VirtualList<T>({
     });
     observer.observe(list);
     // Also observe the scroll container's content wrapper so sections above the
-    // list (e.g. an expandable outreach plan) refresh scrollMargin when resized.
+    // list (e.g. an expandable outreach plan or refreshed profile summary)
+    // refresh scrollMargin when resized.
     const scrollContent = resolvedScrollElement.firstElementChild;
     if (scrollContent && scrollContent !== list) {
       observer.observe(scrollContent);
@@ -166,6 +167,8 @@ export function VirtualList<T>({
             data-index={virtualRow.index}
             ref={virtualizer.measureElement}
             role={role === "list" ? "listitem" : undefined}
+            aria-setsize={role === "list" ? items.length : undefined}
+            aria-posinset={role === "list" ? virtualRow.index + 1 : undefined}
             className={itemClassName}
             style={{
               position: "absolute",
