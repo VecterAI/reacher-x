@@ -80,6 +80,11 @@ export function registerSetupStory(
     generationRequestedAt: null,
     generationSourceMessageId: null,
     generatedProfiles: [],
+    platformScope: {
+      platforms: ["twitter", "linkedin"],
+      fallbackPolicy: "allow_fallback",
+      source: "default",
+    },
     preferenceChoice: null,
     planChoice: null,
     targetWorkspaceId: null,

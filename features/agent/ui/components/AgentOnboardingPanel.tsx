@@ -33,8 +33,12 @@ export function AgentOnboardingPanel({
 }) {
   const { setupDraft: session, isLoading } = useSetupThreadDraft(threadId);
   const approve = useMutation(api.setupSessions.approveSetupGeneration);
+  const updatePlatformScope = useMutation(
+    api.setupSessions.updateSetupSessionPlatformScope
+  );
   const startCheckout = useAction(api.billing.startCheckoutFlow);
   const [isApproving, setIsApproving] = useState(false);
+  const [isUpdatingPlatformScope, setIsUpdatingPlatformScope] = useState(false);
   const [approvalFailure, setApprovalFailure] = useState<{
     revisionKey: string;
     message: string;
@@ -105,6 +109,34 @@ export function AgentOnboardingPanel({
     [isStartingCheckout, startCheckout, threadId]
   );
 
+  const handleUpdatePlatformScope = useCallback(
+    async (next: {
+      platforms: ("twitter" | "linkedin")[];
+      fallbackPolicy: "strict" | "allow_fallback";
+    }) => {
+      if (!session || isUpdatingPlatformScope) return;
+      setIsUpdatingPlatformScope(true);
+      try {
+        await updatePlatformScope({
+          sessionId: session.sessionId,
+          platforms: next.platforms,
+          fallbackPolicy: next.fallbackPolicy,
+        });
+      } catch (error) {
+        toast.error("Could not update discovery platforms", {
+          description: captureClientErrorMessage(
+            error,
+            "Please try again.",
+            "AgentOnboardingPanel"
+          ),
+        });
+      } finally {
+        setIsUpdatingPlatformScope(false);
+      }
+    },
+    [isUpdatingPlatformScope, session, updatePlatformScope]
+  );
+
   const title =
     step === "plan"
       ? "Choose a plan"
@@ -149,6 +181,11 @@ export function AgentOnboardingPanel({
               <SetupExampleProfiles
                 profiles={session.generatedProfiles}
                 useCaseKey={session.useCaseKey}
+                platformScope={session.platformScope}
+                isUpdatingPlatformScope={isUpdatingPlatformScope}
+                onUpdatePlatformScope={(next) =>
+                  void handleUpdatePlatformScope(next)
+                }
               />
             ) : step === "plan" ? (
               <div className="px-4 py-4">

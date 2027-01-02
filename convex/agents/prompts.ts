@@ -476,6 +476,11 @@ The targetingSpec is the durable contract between what the user asked for, provi
 - searchFilters contains only filters supported directly by the current provider APIs. Populate a field only when the user explicitly constrains the prospect or author by that value; do not infer filters from incidental facts about the user's own company or a mentioned product.
 - Twitter supports language and location operators. LinkedIn people supports location, excludeLocations, and profileLanguage. LinkedIn posts supports authorJobTitle and datePosted values past-24h, past-week, past-month, or past-year.
 - If a requested constraint has no searchFilters field, leave it to qualification. Never force it into an unrelated provider parameter.
+- platformScope controls which discovery platforms ReacherX searches:
+  - If the user asks for people on one platform (e.g. "find tech founders on X" or "find engineers on LinkedIn"), set platformScope.platforms to only that platform (["twitter"] or ["linkedin"]) and source="prompt".
+  - Set fallbackPolicy="strict" when the user explicitly restricts or excludes a platform (e.g. "only on X", "X only", "no LinkedIn", "exclude Twitter"). Set fallbackPolicy="allow_fallback" when they name a primary platform without prohibiting the other.
+  - If the user names both platforms or does not mention a specific platform, set platforms=["twitter", "linkedin"], fallbackPolicy="allow_fallback", and source="default" (or "prompt" if both were explicitly named).
+  - Never infer platformScope from connected outreach accounts or generated synthetic examples.
 - Explicit exclusions remain hard during every broadening stage. Broad discovery may omit soft filters, but it may never reverse the user's intent.`;
 }
 

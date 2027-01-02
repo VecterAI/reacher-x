@@ -35,13 +35,12 @@ When a fix applies to more than one caller, it belongs in the core, not in a too
 `convex/workflows/prospecting.ts` runs one complete cycle per workspace, then schedules the next run. Each cycle:
 
 1. Checks the prospect limit against the plan.
-2. Generates seed keywords with AI.
-3. Converts the seed keywords into social queries with AI.
-4. Searches X/Twitter with performance-based query reuse.
-5. Searches LinkedIn posts and people.
-6. Saves prospects.
-7. Qualifies the new prospects.
-8. Schedules the next run through the completion handler.
+2. Resolves `targetingSpec.platformScope` (defaulting to both X/Twitter and LinkedIn for legacy or unspecified workspaces, and strictly honoring single-platform requests or user overrides).
+3. Checks provider configuration only for enabled discovery platforms.
+4. Generates seed keywords and platform-specific social queries only for enabled platforms.
+5. Runs X/Twitter and/or LinkedIn searches only for enabled platforms (disabled platforms incur zero query fetches, circuit checks, provider calls, or failure reports).
+6. Saves prospects and qualifies them via per-prospect streaming workflows.
+7. Schedules the next run through the completion handler, evaluating provider circuit waits only across enabled platforms. When `fallbackPolicy` is `"allow_fallback"` on a single-platform workspace and matches stay low or the enabled provider is unavailable, the UI surfaces an explicit opt-in suggestion rather than silently searching the other platform.
 
 Query quality is learned. `convex/lib/queryPrioritizationCore.ts` sorts queries into new, proven, learning, and cold groups based on recorded performance, so a query that keeps producing nothing stops consuming attention.
 

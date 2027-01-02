@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useConvexAuth } from "convex/react";
 import { useAuth as useWorkosAuth } from "@workos-inc/authkit-nextjs/components";
@@ -103,6 +104,17 @@ export default function ConnectedAccountsPage() {
       <PageHeader title="Connected accounts" />
       <div className="min-h-0 min-w-0 flex-1 scrollbar-thin overflow-y-auto">
         <PageContent className="mx-4 mt-4 max-w-lg min-w-0 pb-4">
+          <p className="text-muted-foreground mb-4 text-xs leading-5">
+            Accounts used to send DMs, replies, and comments. To change where
+            Agent searches for new people, update discovery platforms in{" "}
+            <Link
+              href="/workspace"
+              className="text-foreground underline underline-offset-2"
+            >
+              Workspace settings
+            </Link>
+            .
+          </p>
           <ConnectedAccountsListWithErrorHint statusError={statusError}>
             {!userUnavailable && (
               <ConnectedAccountsList

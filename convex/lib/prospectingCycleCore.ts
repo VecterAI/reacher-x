@@ -20,11 +20,18 @@ export function buildProspectingCycleOutcome(args: {
   twitterSaved: number;
   linkedinSaved: number;
   failedPlatforms: ProspectingPlatform[];
+  enabledPlatforms?: readonly ProspectingPlatform[];
 }): ProspectingCycleOutcome {
+  const enabledSet = args.enabledPlatforms?.length
+    ? new Set(args.enabledPlatforms)
+    : null;
+  const scopedFailedPlatforms = enabledSet
+    ? args.failedPlatforms.filter((platform) => enabledSet.has(platform))
+    : args.failedPlatforms;
   const prospectsFound = args.twitterSaved + args.linkedinSaved;
 
-  if (args.failedPlatforms.length > 0) {
-    const platformNames = args.failedPlatforms.map((platform) =>
+  if (scopedFailedPlatforms.length > 0) {
+    const platformNames = scopedFailedPlatforms.map((platform) =>
       platform === "twitter" ? "X/Twitter" : "LinkedIn"
     );
 
@@ -34,7 +41,7 @@ export function buildProspectingCycleOutcome(args: {
       prospectsFound,
       twitterSaved: args.twitterSaved,
       linkedinSaved: args.linkedinSaved,
-      failedPlatforms: args.failedPlatforms,
+      failedPlatforms: scopedFailedPlatforms,
       shouldContinue: true,
     };
   }
