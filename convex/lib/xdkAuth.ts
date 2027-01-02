@@ -2,6 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 import { generateCodeChallenge, generateCodeVerifier } from "@xdevplatform/xdk";
+import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { decryptXSecret, encryptXSecret } from "./xdkCrypto";
 import {
@@ -25,11 +26,12 @@ import {
 import {
   buildDisconnectedXConnectionStatus,
   getMissingXScopes,
+  isStaleMissingScopeReconnectAccount,
   type XAccountStatus,
   type XConnectionStatus,
   toStoredXConnectionStatus,
 } from "./xConnectionStateCore";
-import { X_CORE_SCOPES } from "./xScopes";
+import { X_CORE_SCOPES, hasRequiredXScope } from "./xScopes";
 import { getCurrentUTCTimestamp } from "../../shared/lib/utils/time/timeUtils";
 export type { XAccountStatus, XConnectionStatus } from "./xConnectionStateCore";
 
@@ -76,10 +78,11 @@ function pickSubscriptionTypeFromMe(
   );
 }
 
-type XStoreRefs = {
+export type XStoreRefs = {
   getXAccountForUserInternal: unknown;
   upsertXAccountInternal: unknown;
   patchXAccountInternal: unknown;
+  repairStaleMissingScopeXAccountInternal: unknown;
   disconnectXAccountInternal: unknown;
   createXAuthSessionInternal: unknown;
   getXAuthSessionByStateInternal: unknown;
@@ -496,6 +499,53 @@ async function patchAccount(
   });
 }
 
+async function selfHealStaleScopeReconnectAccount(
+  ctx: any,
+  store: XStoreRefs,
+  userId: Id<"users">,
+  account: any
+): Promise<{ account: any; repaired: boolean }> {
+  if (!isStaleMissingScopeReconnectAccount(account)) {
+    return { account, repaired: false };
+  }
+
+  const result = await ctx.runMutation(
+    store.repairStaleMissingScopeXAccountInternal,
+    {
+      userId,
+      now: getCurrentUTCTimestamp(),
+    }
+  );
+  return {
+    account: result?.account ?? null,
+    repaired: result?.repaired === true,
+  };
+}
+
+async function schedulePostRepairSetupIfConnected(
+  ctx: any,
+  userId: Id<"users">,
+  account: any
+) {
+  if (
+    account?.status !== "connected" ||
+    typeof ctx?.scheduler?.runAfter !== "function"
+  ) {
+    return;
+  }
+
+  await ctx.scheduler.runAfter(
+    0,
+    internal.styleMonitorActions.ensureStyleMonitor,
+    { userId }
+  );
+  await ctx.scheduler.runAfter(
+    0,
+    internal.xActivity.ensureDmActivitySubscriptionsForUserInternal,
+    { userId }
+  );
+}
+
 export async function beginXAuthorizationForUser(
   ctx: any,
   store: XStoreRefs,
@@ -774,6 +824,17 @@ export async function getXConnectionStatusForUser(
     return buildDisconnectedXConnectionStatus();
   }
 
+  const repair = await selfHealStaleScopeReconnectAccount(
+    ctx,
+    store,
+    userId,
+    account
+  );
+  account = repair.account;
+  if (!account) {
+    return buildDisconnectedXConnectionStatus();
+  }
+
   const missingScopes = getMissingXScopes(account.grantedScopes ?? []);
   if (missingScopes.length > 0 && account.status !== "reconnect_required") {
     await patchAccount(ctx, store, userId, {
@@ -804,6 +865,10 @@ export async function getXConnectionStatusForUser(
 
   if (!account) {
     return buildDisconnectedXConnectionStatus();
+  }
+
+  if (repair.repaired && account.status === "connected") {
+    await schedulePostRepairSetupIfConnected(ctx, userId, account);
   }
 
   if (shouldRefreshXSubscriptionMetadata(account)) {
@@ -864,8 +929,21 @@ export async function getXProviderContextForUser(
     );
   }
 
+  const repair = await selfHealStaleScopeReconnectAccount(
+    ctx,
+    store,
+    args.userId,
+    account
+  );
+  account = repair.account;
+  if (!account) {
+    throw new Error(
+      "No X account is connected. Connect X in Settings -> Connected accounts."
+    );
+  }
+
   const missingScopes = (args.requiredScopes ?? []).filter(
-    (scope) => !(account.grantedScopes ?? []).includes(scope)
+    (scope) => !hasRequiredXScope(account.grantedScopes ?? [], scope)
   );
   if (missingScopes.length > 0) {
     await patchAccount(ctx, store, args.userId, {
@@ -884,6 +962,10 @@ export async function getXProviderContextForUser(
     shouldRetryReconnect
   ) {
     account = await refreshXAccount(ctx, store, args.userId, account);
+  }
+
+  if (repair.repaired && account?.status === "connected") {
+    await schedulePostRepairSetupIfConnected(ctx, args.userId, account);
   }
 
   if (!account || account.status !== "connected") {

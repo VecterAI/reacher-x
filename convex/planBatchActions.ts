@@ -6,6 +6,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internalAction } from "./lib/functionBuilders";
 import {
   buildScopedPlanBatchPrompt,
+  extractBlockedPlanBatchReason,
   resolvePlanBatchApplication,
   type PlanBatchItemOperation,
 } from "./lib/planBatchCore";
@@ -28,6 +29,11 @@ type PlanBatchItemResult =
     }
   | {
       outcome: "skipped";
+      reason: string;
+      threadId?: string;
+    }
+  | {
+      outcome: "failed";
       reason: string;
       threadId?: string;
     }
@@ -150,7 +156,7 @@ export const processPlanBatchItem = internalAction({
       attachments: context.run.attachments,
     });
 
-    await outreachAgent.generateText(
+    const generation = await outreachAgent.generateText(
       {
         ...ctx,
         planBatchItemId: context.item._id,
@@ -199,6 +205,15 @@ export const processPlanBatchItem = internalAction({
     }
     if (verified?.outcome === "skipped") {
       return verified;
+    }
+
+    const blockedReason = extractBlockedPlanBatchReason(generation.steps);
+    if (blockedReason) {
+      return {
+        outcome: "failed",
+        reason: blockedReason,
+        threadId: ensuredThread.threadId,
+      };
     }
 
     const operationLabel =

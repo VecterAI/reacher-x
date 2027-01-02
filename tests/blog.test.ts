@@ -307,6 +307,7 @@ test("public routing covers blog and discovery without broadening private app ac
     "/logout",
     "/logout/complete",
     "/callback",
+    "/api/x/callback",
   ])
     assert.ok(
       authPaths.some((pattern) => pattern.test(url)),

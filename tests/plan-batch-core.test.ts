@@ -8,6 +8,7 @@ import {
   buildPlanBatchReferenceCatalogContext,
   createPlanBatchReferenceKey,
   buildScopedPlanBatchPrompt,
+  extractBlockedPlanBatchReason,
   filterLegacySharedBatchTurns,
   getDefaultPlanBatchInstruction,
   getLatestPlanBatchUserPrompt,
@@ -442,5 +443,180 @@ test("unrelated plan changes cannot satisfy a batch item", () => {
       appliedPlanVersion: 3,
     }),
     { outcome: "succeeded", planId: "plan_1" }
+  );
+});
+
+test("extractBlockedPlanBatchReason maps known X DM blocks and filters transient/internal errors", () => {
+  assert.equal(
+    extractBlockedPlanBatchReason([
+      {
+        toolResults: [
+          {
+            toolName: "generatePlan",
+            output: {
+              type: "json",
+              value: {
+                success: false,
+                error: "X/Twitter DM blocked: unknown",
+                message: "Try again before sending a DM.",
+              },
+            },
+          },
+        ],
+      },
+    ]),
+    "X/Twitter could not confirm DM access right now. Check your connection and try again."
+  );
+
+  assert.equal(
+    extractBlockedPlanBatchReason([
+      {
+        toolResults: [
+          {
+            toolName: "refinePlan",
+            result: {
+              success: false,
+              error: "X/Twitter DM blocked: missing_connection",
+            },
+          },
+        ],
+      },
+    ]),
+    "Reconnect your X/Twitter account before creating a DM plan."
+  );
+
+  assert.equal(
+    extractBlockedPlanBatchReason([
+      {
+        toolResults: [
+          {
+            toolName: "generatePlan",
+            output: {
+              success: false,
+              error: "X/Twitter DM blocked: missing_scopes",
+            },
+          },
+        ],
+      },
+    ]),
+    "Reconnect your X/Twitter account and approve messaging permissions before creating a DM plan."
+  );
+
+  assert.equal(
+    extractBlockedPlanBatchReason([
+      {
+        toolResults: [
+          {
+            toolName: "generatePlan",
+            output: {
+              success: false,
+              error: "X/Twitter DM blocked: not_allowed",
+              message: "This person is not accepting DMs from your account.",
+            },
+          },
+        ],
+      },
+    ]),
+    "This person is not accepting DMs from your account."
+  );
+
+  assert.equal(
+    extractBlockedPlanBatchReason([
+      {
+        toolResults: [
+          {
+            toolName: "generatePlan",
+            output: {
+              success: false,
+              error: "LinkedIn DM blocked without connection",
+              message: "Connect on LinkedIn before sending a DM.",
+            },
+          },
+        ],
+      },
+    ]),
+    "Connect on LinkedIn before sending a DM."
+  );
+
+  assert.equal(
+    extractBlockedPlanBatchReason([
+      {
+        toolResults: [
+          {
+            toolName: "generatePlan",
+            output: {
+              success: false,
+              error: "Plan required",
+              message: "Upgrade your plan to create outreach plans.",
+            },
+          },
+        ],
+      },
+    ]),
+    "Upgrade your plan to create outreach plans."
+  );
+
+  // Raw transport errors stay retryable (return null so the action throws).
+  assert.equal(
+    extractBlockedPlanBatchReason([
+      {
+        toolResults: [
+          {
+            toolName: "generatePlan",
+            output: {
+              success: false,
+              error: "fetch failed",
+              message: "Unable to create plan: fetch failed",
+            },
+          },
+        ],
+      },
+    ]),
+    null
+  );
+
+  // Stop at the latest failed plan call rather than resurrecting an older block.
+  assert.equal(
+    extractBlockedPlanBatchReason([
+      {
+        toolResults: [
+          {
+            toolName: "generatePlan",
+            output: {
+              success: false,
+              error: "X/Twitter DM blocked: missing_scopes",
+              message: "Reconnect X/Twitter.",
+            },
+          },
+        ],
+      },
+      {
+        toolResults: [
+          {
+            toolName: "generatePlan",
+            output: {
+              success: false,
+              error: "fetch failed",
+              message: "[CONVEX A(x:send)] Uncaught Error: boom",
+            },
+          },
+        ],
+      },
+    ]),
+    null
+  );
+
+  assert.equal(
+    extractBlockedPlanBatchReason([
+      {
+        toolResults: [
+          {
+            toolName: "generatePlan",
+            output: { success: true },
+          },
+        ],
+      },
+    ]),
+    null
   );
 });

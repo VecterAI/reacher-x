@@ -2,6 +2,8 @@ import { v } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
 import { internalMutation, internalQuery } from "./lib/functionBuilders";
 import { buildChangedPatchWithUpdatedAt } from "./lib/patchHelpers";
+import { isStaleMissingScopeReconnectAccount } from "./lib/xConnectionStateCore";
+import { normalizeXScopes } from "./lib/xScopes";
 import {
   xAccountStatusValidator,
   xActivityAuthModeValidator,
@@ -166,6 +168,12 @@ export const patchXAccountInternal = internalMutation({
     // `undefined` does not survive Convex function argument serialization.
     // Clear capability-specific errors inside the mutation that owns the DB
     // write whenever that capability has just been verified healthy.
+    if (
+      normalizedPatch.status === "connected" &&
+      normalizedPatch.lastRefreshError === undefined
+    ) {
+      normalizedPatch.lastRefreshError = undefined;
+    }
     if (normalizedPatch.dmActivitySubscriptionStatus === "healthy") {
       normalizedPatch.dmActivitySubscriptionsLastError = undefined;
     }
@@ -175,6 +183,46 @@ export const patchXAccountInternal = internalMutation({
 
     await ctx.db.patch(existing._id, normalizedPatch);
     return existing._id;
+  },
+});
+
+/** Atomically repairs an xAccounts row stuck in reconnect_required solely due to a scope alias. */
+export const repairStaleMissingScopeXAccountInternal = internalMutation({
+  args: {
+    userId: v.id("users"),
+    now: v.number(),
+  },
+  handler: async (ctx, { userId, now }) => {
+    const existing = await ctx.db
+      .query("xAccounts")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .first();
+
+    if (!existing || !isStaleMissingScopeReconnectAccount(existing)) {
+      return { repaired: false as const, account: existing };
+    }
+
+    const nextStatus =
+      existing.expiresAt > now ? ("connected" as const) : ("expired" as const);
+    const grantedScopes = normalizeXScopes(existing.grantedScopes ?? []);
+
+    await ctx.db.patch(existing._id, {
+      status: nextStatus,
+      grantedScopes,
+      lastRefreshError: undefined,
+      updatedAt: now,
+    });
+
+    return {
+      repaired: true as const,
+      account: {
+        ...existing,
+        status: nextStatus,
+        grantedScopes,
+        lastRefreshError: undefined,
+        updatedAt: now,
+      },
+    };
   },
 });
 

@@ -7,6 +7,10 @@ import { parseAsString, useQueryStates } from "nuqs";
 import { api } from "@/convex/_generated/api";
 import { getClientErrorMessage } from "@/shared/lib/errors";
 import { showStyleSyncIssueToast } from "@/features/linked-accounts/lib/styleSyncIssueToast";
+import {
+  getXConnectionCompletionToast,
+  isXConnectionComplete,
+} from "@/features/linked-accounts/lib/xConnectionHelpers";
 import { logger } from "@/shared/lib/logger";
 import { toast } from "sonner";
 import { clearXChatBrowserData } from "@/features/agent/lib/xChatBrowserSession";
@@ -224,11 +228,18 @@ export function useXAccountConnection({
           }
         }
         setStatusError(null);
-        toast.success("Connected X/Twitter account", {
-          description: "Your X/Twitter account is ready.",
-        });
-        schedulePostConnectStatusChecks();
-        onConnectedRef.current?.();
+        const completionToast = getXConnectionCompletionToast(nextStatus);
+        if (isXConnectionComplete(nextStatus)) {
+          toast.success(completionToast.title, {
+            description: completionToast.description,
+          });
+          schedulePostConnectStatusChecks();
+          onConnectedRef.current?.();
+        } else {
+          toast.error(completionToast.title, {
+            description: completionToast.description,
+          });
+        }
       } catch (exchangeError) {
         logger.error("Failed to finalize X connection:", exchangeError);
         toast.error("Unable to connect X/Twitter", {

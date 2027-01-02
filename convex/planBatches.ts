@@ -98,6 +98,11 @@ type PlanBatchItemResult =
       threadId?: string;
     }
   | {
+      outcome: "failed";
+      reason: string;
+      threadId?: string;
+    }
+  | {
       outcome: "cancelled";
       reason: string;
     };
@@ -1698,6 +1703,10 @@ export const handlePlanBatchItemComplete = internalMutation({
       } else if (result.outcome === "skipped") {
         nextStatus = "skipped";
         skipReason = result.reason;
+        threadId = result.threadId;
+      } else if (result.outcome === "failed") {
+        nextStatus = "failed";
+        errorMessage = result.reason;
         threadId = result.threadId;
       } else {
         nextStatus = "cancelled";

@@ -39,6 +39,7 @@ const AUTH_PATH_PATTERNS = [
   /^\/signup$/,
   /^\/logout(?:\/complete)?$/,
   /^\/callback$/,
+  /^\/api\/x\/callback$/,
   /^\/api\/auth\/(?:token|session)$/,
 ];
 
