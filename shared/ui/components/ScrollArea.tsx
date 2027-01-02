@@ -69,9 +69,11 @@ const ScrollArea = React.forwardRef<
         ? "overflow-x-auto overflow-y-hidden"
         : scrollbar === "vertical"
           ? "overflow-x-hidden overflow-y-auto"
-          : scrollbar === "none"
-            ? "overflow-hidden"
-            : "overflow-auto";
+          : "overflow-auto";
+    const nativeScrollbarClassName =
+      scrollbar === "none"
+        ? "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        : "scrollbar-thin";
 
     const contextValue = React.useMemo(
       () => ({ isTouch: useNativeScroll, viewportRef }),
@@ -93,8 +95,9 @@ const ScrollArea = React.forwardRef<
               ref={viewportRef}
               data-slot="scroll-area-viewport"
               className={cn(
-                "size-full min-w-0 rounded-[inherit]",
+                "size-full min-w-0 rounded-[inherit] outline-none",
                 nativeOverflowClassName,
+                nativeScrollbarClassName,
                 scrollFadeClassName,
                 resolvedOverscrollClassName,
                 viewportClassName
