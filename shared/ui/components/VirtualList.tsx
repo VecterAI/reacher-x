@@ -30,11 +30,15 @@ const observeViewportHeight: typeof observeElementRect = (instance, onRect) => {
 function findScrollableAncestor(
   element: HTMLElement | null
 ): HTMLElement | null {
+  const knownViewport = element?.closest<HTMLElement>(
+    '[data-slot="scroll-area-viewport"], [data-slot="page-scroll-area"]'
+  );
+  if (knownViewport) {
+    return knownViewport;
+  }
+
   let current = element?.parentElement ?? null;
   while (current) {
-    if (current.dataset.slot === "page-scroll-area") {
-      return current;
-    }
     const { overflowY } = getComputedStyle(current);
     if (overflowY === "auto" || overflowY === "scroll") {
       return current;
