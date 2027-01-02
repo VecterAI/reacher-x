@@ -13,6 +13,7 @@ import { Button } from "@/shared/ui/components/Button";
 import { Input } from "@/shared/ui/components/Input";
 import { Checkbox } from "@/shared/ui/components/Checkbox";
 import { ScrollArea } from "@/shared/ui/components/ScrollArea";
+import { HorizontalScrollBlur } from "@/shared/ui/components/HorizontalScrollBlur";
 import { Separator } from "@/shared/ui/components/Separator";
 import { RadioGroup, RadioGroupItem } from "@/shared/ui/components/RadioGroup";
 import {
@@ -431,7 +432,7 @@ export const TwitterFilterPanel = memo<TwitterFilterPanelProps>(
         {/* Tabs Navigation */}
         <Tabs defaultValue="users" className="flex h-full min-h-0 flex-col">
           <div className="relative my-4">
-            <div className="scroll-fade-x scrollbar-none overflow-x-scroll [overflow-y:clip] px-4 [&::-webkit-scrollbar]:hidden">
+            <HorizontalScrollBlur className="px-4">
               <TabsList size="sm">
                 <TabsTrigger value="users" size="sm">
                   Users
@@ -449,7 +450,7 @@ export const TwitterFilterPanel = memo<TwitterFilterPanelProps>(
                   Engagement
                 </TabsTrigger>
               </TabsList>
-            </div>
+            </HorizontalScrollBlur>
           </div>
 
           {/* Form Content */}

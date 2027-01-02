@@ -302,7 +302,7 @@ export function UsagePage() {
           </Select>
         }
       />
-      <PageContent className="scroll-fade min-h-0 flex-1 overflow-y-auto p-4">
+      <PageContent className="min-h-0 flex-1 scrollbar-thin overflow-y-auto p-4">
         {usageError ? (
           <div className="border-destructive bg-destructive/10 mb-4 rounded-lg border p-4">
             <p className="text-destructive text-sm font-medium">

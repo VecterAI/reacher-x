@@ -211,7 +211,7 @@ export function DemoAnalyticsPage() {
   return (
     <PageLayout className="flex h-full min-h-0 w-full max-w-none min-w-0 flex-1 flex-col overflow-hidden border-none">
       <PageHeader title={pageLabels.analytics} />
-      <PageContent className="scroll-fade min-h-0 flex-1 overflow-y-auto p-4">
+      <PageContent className="min-h-0 flex-1 scrollbar-thin overflow-y-auto p-4">
         <div>
           <DemoDateRangeSelector className="mb-4" />
 

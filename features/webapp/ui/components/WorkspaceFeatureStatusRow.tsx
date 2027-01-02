@@ -4,6 +4,7 @@ import { useActiveUseCaseLabels } from "@/shared/hooks";
 import type { WorkspaceFeatureStatus } from "@/shared/lib/workspaceSystem";
 import { cn } from "@/shared/lib/utils";
 import { Badge } from "@/shared/ui/components/Badge";
+import { HorizontalScrollBlur } from "@/shared/ui/components/HorizontalScrollBlur";
 import {
   Tooltip,
   TooltipContent,
@@ -98,7 +99,10 @@ export function WorkspaceFeatureStatusRow({
 
   return (
     <TooltipProvider>
-      <div className="scroll-fade-x border-border scrollbar-none overflow-x-auto [overflow-y:clip] border-b px-4 py-2.5 [&::-webkit-scrollbar]:hidden">
+      <HorizontalScrollBlur
+        wrapperClassName="border-border border-b"
+        className="px-4 py-2.5"
+      >
         <ul className="flex w-max list-none items-center gap-1.5 p-0">
           {features.map((feature) => {
             const copy = getWorkspaceFeatureCopy(
@@ -139,7 +143,7 @@ export function WorkspaceFeatureStatusRow({
             );
           })}
         </ul>
-      </div>
+      </HorizontalScrollBlur>
     </TooltipProvider>
   );
 }

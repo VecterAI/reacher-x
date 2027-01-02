@@ -167,7 +167,7 @@ test("workspace status shows end-user feature names with consistent X/Twitter co
   );
   assert.match(statusSource, /label: "X\/Twitter"/);
   assert.match(statusSource, /label: "LinkedIn"/);
-  assert.match(rowSource, /scroll-fade-x/);
+  assert.match(rowSource, /HorizontalScrollBlur/);
   assert.match(rowSource, /useActiveUseCaseLabels/);
   assert.match(rowSource, /variant="outline"/);
   assert.match(rowSource, /rounded-sm/);

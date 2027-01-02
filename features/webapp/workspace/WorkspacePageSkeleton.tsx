@@ -1,6 +1,7 @@
 "use client";
 
 import { Skeleton } from "@/shared/ui/components/Skeleton";
+import { HorizontalScrollBlur } from "@/shared/ui/components/HorizontalScrollBlur";
 import { Tabs, TabsList, TabsTrigger } from "@/shared/ui/components/Tabs";
 import { PageContent, PageScrollArea } from "@/features/webapp/ui/components";
 import { WORKSPACE_USE_CASE_FIELD_LABEL } from "@/shared/lib/workspaceUseCases";
@@ -36,7 +37,7 @@ export function WorkspacePageSkeleton({
       className="flex min-h-0 flex-1 flex-col overflow-hidden"
     >
       <div className="border-border shrink-0 border-b">
-        <div className="scroll-fade-x scrollbar-none overflow-x-auto [overflow-y:clip] px-4 [&::-webkit-scrollbar]:hidden">
+        <HorizontalScrollBlur className="px-4">
           <TabsList variant="underline">
             <TabsTrigger value="details" variant="underline" disabled>
               Details
@@ -48,7 +49,7 @@ export function WorkspacePageSkeleton({
               Agent
             </TabsTrigger>
           </TabsList>
-        </div>
+        </HorizontalScrollBlur>
       </div>
 
       <PageScrollArea className="pt-4 pb-24">

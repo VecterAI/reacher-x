@@ -21,7 +21,7 @@ type ScrollAreaProps = React.ComponentPropsWithoutRef<
   viewportClassName?: string;
   viewportOverscrollClassName?: string;
   scrollbar?: "vertical" | "horizontal" | "both" | "none";
-  /** Disable CSS scroll-fade mask animations on heavy viewports. */
+  /** Enable CSS scroll-fade mask animations (opt-in; off by default). */
   scrollFade?: boolean;
   /**
    * Render a lightweight native scroll container instead of Radix ScrollArea
@@ -43,7 +43,7 @@ const ScrollArea = React.forwardRef<
       viewportClassName,
       viewportOverscrollClassName,
       scrollbar = "vertical",
-      scrollFade = true,
+      scrollFade = false,
       native = false,
       ...props
     },

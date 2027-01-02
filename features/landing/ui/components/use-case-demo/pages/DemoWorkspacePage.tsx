@@ -32,6 +32,7 @@ import {
   type Resolver,
 } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { HorizontalScrollBlur } from "@/shared/ui/components/HorizontalScrollBlur";
 import { format } from "date-fns";
 import {
   PageHeader,
@@ -646,7 +647,7 @@ export function DemoWorkspacePage({
             }
           >
             <div className="border-border shrink-0 border-b">
-              <div className="scroll-fade-x scrollbar-none overflow-x-auto [overflow-y:clip] px-4 [&::-webkit-scrollbar]:hidden">
+              <HorizontalScrollBlur className="px-4">
                 <TabsList variant="underline">
                   <TabsTrigger value="details" variant="underline">
                     Details
@@ -658,7 +659,7 @@ export function DemoWorkspacePage({
                     Agent
                   </TabsTrigger>
                 </TabsList>
-              </div>
+              </HorizontalScrollBlur>
             </div>
 
             <PageScrollArea

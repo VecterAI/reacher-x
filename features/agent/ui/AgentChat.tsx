@@ -2423,7 +2423,7 @@ function ChatSkeleton({
         </ChatContainerRoot>
 
         {/* Skeleton input area - matches actual input structure */}
-        <div className="bg-background shrink-0 px-4 pb-4 backdrop-blur-xl">
+        <div className="bg-background shrink-0 px-4 pb-4">
           <div
             className={cn(
               AGENT_CHAT_CONTENT_COLUMN_CLASS_NAME,
@@ -3945,7 +3945,10 @@ export function AgentChat({
         {/* Chat Messages Area - scrollable container */}
         <div className="relative min-h-0 flex-1">
           <MessageScrollerProvider autoScroll defaultScrollPosition="end">
-            <MessageScroller className="relative h-full min-h-0">
+            <MessageScroller
+              bottomBlur={!showCenteredWorkspaceEmptyState}
+              className="relative h-full min-h-0"
+            >
               <AgentHistoryLoadingIndicator
                 isLoading={messageStatus === "LoadingMore"}
               />
@@ -4158,7 +4161,7 @@ export function AgentChat({
         </div>
 
         {!showCenteredWorkspaceEmptyState ? (
-          <div className="bg-background shrink-0 px-4 pb-4 backdrop-blur-xl">
+          <div className="bg-background shrink-0 px-4 pb-4">
             {composerContent}
           </div>
         ) : null}

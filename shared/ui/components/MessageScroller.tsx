@@ -20,8 +20,13 @@ function MessageScrollerProvider(
 
 function MessageScroller({
   className,
+  children,
+  bottomBlur = false,
   ...props
-}: React.ComponentProps<typeof MessageScrollerPrimitive.Root>) {
+}: React.ComponentProps<typeof MessageScrollerPrimitive.Root> & {
+  /** Render a progressive frosted blur scrim at the bottom edge above the composer. */
+  bottomBlur?: boolean;
+}) {
   return (
     <MessageScrollerPrimitive.Root
       data-slot="message-scroller"
@@ -30,7 +35,16 @@ function MessageScroller({
         className
       )}
       {...props}
-    />
+    >
+      {children}
+      {bottomBlur ? (
+        <div
+          aria-hidden="true"
+          data-slot="message-scroller-bottom-blur"
+          className="composer-top-blur absolute inset-x-0 bottom-0 z-[5] h-10"
+        />
+      ) : null}
+    </MessageScrollerPrimitive.Root>
   );
 }
 
@@ -42,7 +56,7 @@ function MessageScrollerViewport({
     <MessageScrollerPrimitive.Viewport
       data-slot="message-scroller-viewport"
       className={cn(
-        "scroll-fade size-full min-h-0 min-w-0 overflow-y-auto overscroll-contain",
+        "size-full min-h-0 min-w-0 scrollbar-thin overflow-y-auto overscroll-contain",
         className
       )}
       {...props}

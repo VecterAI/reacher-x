@@ -449,7 +449,7 @@ export function AgentOpsPanel({
                     {eventDetail.data.error}
                   </p>
                 ) : null}
-                <pre className="bg-muted/30 scroll-fade-x overflow-x-auto [overflow-y:clip] rounded-md border p-3 text-xs">
+                <pre className="bg-muted/30 scrollbar-thin overflow-x-auto [overflow-y:clip] rounded-md border p-3 text-xs">
                   {JSON.stringify(eventDetail.data.payload, null, 2)}
                 </pre>
               </CardContent>

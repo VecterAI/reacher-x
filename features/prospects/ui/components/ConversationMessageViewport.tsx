@@ -258,7 +258,10 @@ function ConversationMessageViewportSession({
       autoScroll
       defaultScrollPosition="end"
     >
-      <MessageScroller className={cn("relative min-h-0 flex-1", className)}>
+      <MessageScroller
+        bottomBlur
+        className={cn("relative min-h-0 flex-1", className)}
+      >
         <ConversationScrollController request={scrollToLatestRequest} />
         <MessageScrollerViewport
           ref={viewportRef}

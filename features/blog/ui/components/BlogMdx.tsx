@@ -54,7 +54,7 @@ export async function BlogPre({ children }: { children?: ReactNode }) {
         </CodeBlockActions>
       )}
       <div
-        className="blog-code scroll-fade-x overflow-x-auto text-sm [&_pre]:m-0 [&_pre]:bg-transparent! [&_pre]:px-3 [&_pre]:py-3"
+        className="blog-code scrollbar-thin overflow-x-auto text-sm [&_pre]:m-0 [&_pre]:bg-transparent! [&_pre]:px-3 [&_pre]:py-3"
         dangerouslySetInnerHTML={{ __html: html }}
       />
     </CodeBlock>

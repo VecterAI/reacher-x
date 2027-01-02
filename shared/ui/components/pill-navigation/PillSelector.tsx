@@ -4,6 +4,7 @@ import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@/shared/ui/components/ToggleGroup";
+import { HorizontalScrollBlur } from "@/shared/ui/components/HorizontalScrollBlur";
 import { pillClassName, pillListClassName } from "./Pill";
 
 /**
@@ -41,9 +42,10 @@ export function PillSelector<T extends string>({
   }, [value]);
 
   return (
-    <div
+    <HorizontalScrollBlur
       ref={containerRef}
-      className="scroll-fade-x max-w-full scrollbar-none overflow-x-auto"
+      wrapperClassName="max-w-full"
+      className="max-w-full"
     >
       <ToggleGroup
         type="single"
@@ -65,6 +67,6 @@ export function PillSelector<T extends string>({
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
-    </div>
+    </HorizontalScrollBlur>
   );
 }

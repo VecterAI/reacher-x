@@ -14,6 +14,7 @@ import { cn } from "@/shared/lib/utils";
 import AnimatedNumber from "@/shared/ui/components/AnimatedNumber";
 import { AnimatedElapsedTimer } from "@/shared/ui/components/AnimatedElapsedTimer";
 import { Badge } from "@/shared/ui/components/Badge";
+import { HorizontalScrollBlur } from "@/shared/ui/components/HorizontalScrollBlur";
 import { Button } from "@/shared/ui/components/Button";
 import { Card, CardContent, CardHeader } from "@/shared/ui/components/Card";
 import {
@@ -201,7 +202,10 @@ export function DemoAgentStatusDialog({
 
           {/* Feature status row (same presentation as WorkspaceFeatureStatusRow) */}
           <TooltipProvider>
-            <div className="scroll-fade-x border-border scrollbar-none overflow-x-auto [overflow-y:clip] border-b px-4 py-2.5 [&::-webkit-scrollbar]:hidden">
+            <HorizontalScrollBlur
+              wrapperClassName="border-border border-b"
+              className="px-4 py-2.5"
+            >
               <ul className="flex w-max list-none items-center gap-1.5 p-0">
                 {features.map((feature) => (
                   <li key={feature.key}>
@@ -234,7 +238,7 @@ export function DemoAgentStatusDialog({
                   </li>
                 ))}
               </ul>
-            </div>
+            </HorizontalScrollBlur>
           </TooltipProvider>
 
           {/* OnboardingProgressCard presentation (displayMode="running") */}

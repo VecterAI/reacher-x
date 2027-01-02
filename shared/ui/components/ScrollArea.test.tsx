@@ -21,7 +21,7 @@ afterEach(() => {
 });
 
 describe("ScrollArea", () => {
-  test("applies scroll-fade by default and omits it when scrollFade is false", () => {
+  test("omits scroll-fade by default and applies it when scrollFade is true", () => {
     act(() => {
       root.render(
         <ScrollArea>
@@ -33,20 +33,20 @@ describe("ScrollArea", () => {
     const defaultViewport = host.querySelector(
       '[data-slot="scroll-area-viewport"]'
     );
-    expect(defaultViewport?.className).toContain("scroll-fade");
+    expect(defaultViewport?.className).not.toContain("scroll-fade");
 
     act(() => {
       root.render(
-        <ScrollArea scrollFade={false}>
+        <ScrollArea scrollFade>
           <div>content</div>
         </ScrollArea>
       );
     });
 
-    const optOutViewport = host.querySelector(
+    const optInViewport = host.querySelector(
       '[data-slot="scroll-area-viewport"]'
     );
-    expect(optOutViewport?.className).not.toContain("scroll-fade");
+    expect(optInViewport?.className).toContain("scroll-fade");
   });
 
   test("native mode renders a native scroll container without Radix scrollbar and preserves viewport ref context", () => {

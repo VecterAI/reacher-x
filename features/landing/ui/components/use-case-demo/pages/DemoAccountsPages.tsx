@@ -22,7 +22,7 @@ export function DemoConnectedAccountsPage() {
   return (
     <PageLayout className="flex max-w-none flex-col overflow-hidden border-none">
       <PageHeader title="Connected accounts" />
-      <div className="scroll-fade min-h-0 min-w-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 min-w-0 flex-1 scrollbar-thin overflow-y-auto">
         <PageContent className="mx-4 mt-4 max-w-lg min-w-0 pb-4">
           <ConnectedAccountsListWithErrorHint statusError={null}>
             <ConnectedAccountsList

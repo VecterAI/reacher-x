@@ -15,6 +15,7 @@ import {
 import { AttachmentMedia } from "@/shared/ui/components/Attachment";
 import { FileVisualIcon } from "@/shared/ui/components/FileVisualIcon";
 import { Skeleton } from "@/shared/ui/components/Skeleton";
+import { HorizontalScrollBlur } from "@/shared/ui/components/HorizontalScrollBlur";
 import {
   ToggleGroup,
   ToggleGroupItem,
@@ -229,7 +230,7 @@ export function MentionEntityMenu({
       ref={listboxRef}
       id={listboxId}
       role="listbox"
-      className="scroll-fade-b max-h-72 overflow-auto p-1"
+      className="max-h-72 scrollbar-thin overflow-auto p-1"
       style={bodyStyle}
     >
       {loading ? (
@@ -304,7 +305,7 @@ export function MentionEntityMenu({
     >
       {searchSlot ? <div className="border-b p-2">{searchSlot}</div> : null}
       {showGroups ? (
-        <div className="scroll-fade-x scrollbar-none overflow-x-auto [overflow-y:clip] border-b px-2 py-2 [&::-webkit-scrollbar]:hidden">
+        <HorizontalScrollBlur wrapperClassName="border-b" className="px-2 py-2">
           <ToggleGroup
             type="single"
             value={activeFilter}
@@ -333,7 +334,7 @@ export function MentionEntityMenu({
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
-        </div>
+        </HorizontalScrollBlur>
       ) : null}
       <MentionEntityMenuBoundary
         resetKey={`${loading}:${results.map((item) => item.id).join("|")}`}

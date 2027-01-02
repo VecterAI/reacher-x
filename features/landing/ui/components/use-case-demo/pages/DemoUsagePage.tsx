@@ -121,7 +121,7 @@ export function DemoUsagePage() {
           </Select>
         }
       />
-      <PageContent className="scroll-fade min-h-0 flex-1 overflow-y-auto p-4">
+      <PageContent className="min-h-0 flex-1 scrollbar-thin overflow-y-auto p-4">
         <UsageDashboard data={data} isLoading={false} />
       </PageContent>
     </PageLayout>

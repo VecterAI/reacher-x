@@ -619,3 +619,117 @@ html[data-rx-signed-in="1"] [data-rx-anon-only] {
     background-color: hsl(var(--muted-foreground) / 0.5);
   }
 }
+
+/*
+ * Theme-adaptive progressive frosted blur above Agent Chat and DM composers.
+ * Uses a single static layer instead of scroll-driven mask animations.
+ */
+.composer-top-blur {
+  pointer-events: none;
+  background: linear-gradient(
+    to top,
+    hsl(var(--background)) 0%,
+    hsl(var(--background) / 0.72) 45%,
+    transparent 100%
+  );
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  -webkit-mask-image: linear-gradient(
+    to top,
+    black 0%,
+    black 38%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(to top, black 0%, black 38%, transparent 100%);
+}
+
+/*
+ * Horizontal scroll edge blurs driven by data attributes on HorizontalScrollBlur.
+ * Hidden edges keep backdrop-filter off so non-overflowing rows pay zero GPU cost.
+ */
+.scroll-edge-blur-left,
+.scroll-edge-blur-right {
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 150ms ease;
+}
+
+.scroll-edge-blur-left {
+  background: linear-gradient(
+    to right,
+    hsl(var(--background)) 0%,
+    hsl(var(--background) / 0.65) 55%,
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(to right, black 0%, transparent 100%);
+  mask-image: linear-gradient(to right, black 0%, transparent 100%);
+}
+
+.scroll-edge-blur-right {
+  background: linear-gradient(
+    to left,
+    hsl(var(--background)) 0%,
+    hsl(var(--background) / 0.65) 55%,
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(to left, black 0%, transparent 100%);
+  mask-image: linear-gradient(to left, black 0%, transparent 100%);
+}
+
+[data-scroll-blur-left="true"] > .scroll-edge-blur-left,
+[data-scroll-blur-right="true"] > .scroll-edge-blur-right {
+  opacity: 1;
+  visibility: visible;
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
+}
+
+/*
+ * Smooth React 19 <ViewTransition> reflow for prospect card grids when sidebars
+ * or side panels change the available width.
+ */
+::view-transition {
+  pointer-events: none;
+}
+
+::view-transition-group(.prospect-card-reflow) {
+  animation-duration: 240ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+::view-transition-old(.prospect-card-reflow) {
+  height: 100%;
+  animation: 110ms ease-out both prospect-card-fade reverse;
+}
+
+::view-transition-new(.prospect-card-reflow) {
+  height: 100%;
+  animation: 190ms ease-out both prospect-card-fade;
+}
+
+::view-transition-old(.prospect-card-exit) {
+  animation: 120ms ease-out both prospect-card-fade reverse;
+}
+
+::view-transition-new(.prospect-card-enter) {
+  animation: 190ms ease-out both prospect-card-fade;
+}
+
+@keyframes prospect-card-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(*),
+  ::view-transition-new(*),
+  ::view-transition-group(*) {
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
+  }
+}
