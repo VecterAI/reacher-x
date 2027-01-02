@@ -140,6 +140,7 @@ export const regenerateWorkspaceTargeting = action({
       submittedProfiles: args.currentProfiles,
     });
     const generation = await generateInitialSetupDraft({
+      currentPlatformScope: workspace.targetingSpec?.platformScope ?? null,
       currentProfiles: manualProfiles,
       operation: "regenerateWorkspaceTargeting",
       seedDescription: rawUserDescription,

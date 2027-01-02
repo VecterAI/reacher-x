@@ -1,6 +1,7 @@
 import { resolveWorkspaceUseCaseKey } from "../../shared/lib/workspaceUseCases";
 import type { Doc } from "../_generated/dataModel";
 import { createStableHash } from "./memoryHelpers";
+import { resolveWorkspacePlatformScope } from "./targetingSpecCore";
 
 type LearningTarget = Pick<
   Doc<"workspaces">,
@@ -16,6 +17,14 @@ type LearningTarget = Pick<
 export function getLearningTargetingFingerprint(
   workspace: LearningTarget
 ): string {
+  const resolvedPlatformScope = workspace.targetingSpec?.platformScope
+    ? resolveWorkspacePlatformScope(workspace.targetingSpec)
+    : undefined;
+  const includePlatformScope =
+    resolvedPlatformScope !== undefined &&
+    (resolvedPlatformScope.platforms.length !== 2 ||
+      resolvedPlatformScope.fallbackPolicy !== "allow_fallback");
+
   return createStableHash(
     JSON.stringify({
       description: workspace.description,
@@ -30,6 +39,14 @@ export function getLearningTargetingFingerprint(
         version: workspace.targetingSpec.version,
         summary: workspace.targetingSpec.summary,
         criteria: workspace.targetingSpec.criteria,
+        ...(includePlatformScope
+          ? {
+              platformScope: {
+                platforms: resolvedPlatformScope.platforms,
+                fallbackPolicy: resolvedPlatformScope.fallbackPolicy,
+              },
+            }
+          : {}),
       },
     })
   );

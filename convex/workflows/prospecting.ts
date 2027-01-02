@@ -33,7 +33,10 @@ import {
   formatQualifiedProspectLimitReachedMessage,
   getProspectingRecoveryDelayMs,
 } from "../lib/prospectingHelpers";
-import { decideProspectingSchedule } from "../lib/prospectingSchedulingCore";
+import {
+  decideProspectingSchedule,
+  resolveEnabledProviderRetryAfterAt,
+} from "../lib/prospectingSchedulingCore";
 import {
   chunkLinkedInItems,
   chunkLinkedInProspectsForSave,
@@ -114,6 +117,7 @@ import {
   getAllowedDiscoveryStages,
   getRequiredDiscoverySearchFilterFlags,
   resolveDiscoverySearchFiltersForStage,
+  resolveWorkspacePlatformScope,
   shouldUseLinkedInPostsDiscovery,
   type DiscoveryStage,
 } from "../lib/targetingSpecCore";
@@ -356,10 +360,18 @@ export const prospectingWorkflow = workflow.define({
       };
     }
 
+    const platformScope = resolveWorkspacePlatformScope(
+      workspace.targetingSpec
+    );
+    const enabledPlatforms = platformScope.platforms;
+    const twitterEnabled = enabledPlatforms.includes("twitter");
+    const linkedinEnabled = enabledPlatforms.includes("linkedin");
+
     // Check configuration before model calls or provider retry queues.
     const configuration = await step.runQuery(
       internal.workflows.prospecting.getDiscoveryConfigurationInternal,
-      {}
+      { platforms: enabledPlatforms },
+      { unstableArgs: true }
     );
     if (!configuration.configured) {
       await step.runMutation(
@@ -474,7 +486,7 @@ export const prospectingWorkflow = workflow.define({
             workspaceId: args.workspaceId,
             workspaceName: workspace.name,
             syntheticPosts: allSyntheticPosts,
-            platforms: ["twitter", "linkedin"],
+            platforms: enabledPlatforms,
             businessContext: buildDiscoveryBusinessContext(workspace),
             targetingSpec: workspace.targetingSpec,
             useCaseKey: workspace.useCaseKey,
@@ -537,7 +549,7 @@ export const prospectingWorkflow = workflow.define({
         {
           workspaceId: args.workspaceId,
           keywords: prospectingKeywords,
-          platforms: ["twitter", "linkedin"],
+          platforms: enabledPlatforms,
           businessContext: buildDiscoveryBusinessContext(workspace),
           targetingSpec: workspace.targetingSpec,
           useCaseKey: workspace.useCaseKey,
@@ -612,8 +624,22 @@ export const prospectingWorkflow = workflow.define({
     let twitterMatchedQueriesByPostId: Record<string, string[]> = {};
 
     const [twitterResult, linkedinResult] = await Promise.all([
-      // Twitter search
+      // Twitter search (skipped entirely when X/Twitter is not in platformScope)
       (async () => {
+        if (!twitterEnabled) {
+          return {
+            platformFailed: false,
+            saved: 0,
+            queryStats: [] as Array<{
+              query: string;
+              postsFound: number;
+              success: boolean;
+              error?: string;
+            }>,
+            posts: [] as TwitterPost[],
+            matchedQueriesByPostId: {} as Record<string, string[]>,
+          };
+        }
         try {
           const twitterQueue = await step.runQuery(
             internal.keywords.getPrioritizedTwitterQueries,
@@ -757,8 +783,26 @@ export const prospectingWorkflow = workflow.define({
         }
       })(),
 
-      // LinkedIn search
+      // LinkedIn search (skipped entirely when LinkedIn is not in platformScope)
       (async () => {
+        if (!linkedinEnabled) {
+          return {
+            success: true,
+            saved: 0,
+            postQueryStats: [] as Array<{
+              query: string;
+              postsFound: number;
+              success: boolean;
+              error?: string;
+            }>,
+            peopleQueryStats: [] as Array<{
+              query: string;
+              postsFound: number;
+              success: boolean;
+              error?: string;
+            }>,
+          };
+        }
         try {
           const [linkedInPostQueue, linkedInPeopleQueue] = await Promise.all([
             step.runQuery(internal.keywords.getPrioritizedLinkedInQueries, {
@@ -971,10 +1015,10 @@ export const prospectingWorkflow = workflow.define({
     linkedinSaved = linkedinResult.saved;
     const failedPlatforms: ProspectingPlatform[] = [];
 
-    if (twitterResult.platformFailed) {
+    if (twitterEnabled && twitterResult.platformFailed) {
       failedPlatforms.push("twitter");
     }
-    if (!linkedinResult.success) {
+    if (linkedinEnabled && !linkedinResult.success) {
       failedPlatforms.push("linkedin");
     }
 
@@ -989,7 +1033,7 @@ export const prospectingWorkflow = workflow.define({
     }
 
     let promotedSeedCount = 0;
-    if (twitterSeedCandidates.length > 0) {
+    if (twitterEnabled && twitterSeedCandidates.length > 0) {
       try {
         const promotionResult = await step.runAction(
           internal.xConversationDiscovery.promoteConversationSeedsInternal,
@@ -1042,6 +1086,7 @@ export const prospectingWorkflow = workflow.define({
       twitterSaved,
       linkedinSaved,
       failedPlatforms,
+      enabledPlatforms,
     });
 
     if (!onboardingIssueRaised) {
@@ -1066,6 +1111,7 @@ export const prospectingWorkflow = workflow.define({
         prospectsFound: outcome.prospectsFound,
         twitterSaved,
         linkedinSaved,
+        enabledPlatforms,
         failedPlatforms,
         promotedSeedCount,
         generatedQueryCount: socialQueries.length,
@@ -1404,6 +1450,16 @@ export const searchTwitterInternal = internalAction({
 
     if (!workspace) {
       throw new Error("Workspace not found");
+    }
+
+    // Defense-in-depth: if platformScope changed during an active cycle,
+    // immediately skip provider calls for disabled platforms.
+    if (
+      !resolveWorkspacePlatformScope(
+        workspace.targetingSpec
+      ).platforms.includes("twitter")
+    ) {
+      return createEmptyTwitterSearchResult();
     }
 
     const runtimeConfig = getSystemRuntimeConfig().prospecting.batch;
@@ -1746,6 +1802,21 @@ export const searchLinkedInInternal = internalAction({
 
     if (!workspace) {
       throw new Error("Workspace not found");
+    }
+
+    // Defense-in-depth: if platformScope changed during an active cycle,
+    // immediately skip provider calls for disabled platforms.
+    if (
+      !resolveWorkspacePlatformScope(
+        workspace.targetingSpec
+      ).platforms.includes("linkedin")
+    ) {
+      return {
+        success: true,
+        saved: 0,
+        postQueryStats: [],
+        peopleQueryStats: [],
+      };
     }
 
     const filterStage: DiscoveryStage =
@@ -2547,20 +2618,16 @@ export const getProspectingSchedulingStateInternal = internalQuery({
         isRealProspectingCandidate(summary) &&
         !(summary.actionableReady ?? summary.readyQualifiedEnriched)
     ).length;
-    const blockedProviderCircuits = [socialApiCircuit, linkedInCircuit].filter(
-      (state) => state?.status === "open" || state?.status === "half_open"
-    );
-    const providerRetryAfterAt =
-      blockedProviderCircuits.length === 2
-        ? blockedProviderCircuits
-            .flatMap((state) => [state?.retryAfterAt, state?.probeLeaseUntil])
-            .filter((value): value is number => typeof value === "number")
-            .reduce<number | undefined>(
-              (latest, value) =>
-                latest === undefined ? value : Math.max(latest, value),
-              undefined
-            )
-        : undefined;
+    const enabledPlatforms = resolveWorkspacePlatformScope(
+      workspace.targetingSpec
+    ).platforms;
+    const providerRetryAfterAt = resolveEnabledProviderRetryAfterAt({
+      enabledPlatforms,
+      circuitsByPlatform: {
+        twitter: socialApiCircuit,
+        linkedin: linkedInCircuit,
+      },
+    });
 
     return {
       bootstrapStartedAt: workspace.prospectingBootstrapStartedAt,
@@ -2931,12 +2998,23 @@ export const handleWorkflowComplete = internalMutation({
 
 /** Report presence only; provider secrets never leave the backend. */
 export const getDiscoveryConfigurationInternal = internalQuery({
-  args: {},
+  args: {
+    platforms: v.optional(v.array(prospectPlatformValidator)),
+  },
   returns: v.object({ configured: v.boolean() }),
-  handler: async () => ({
-    configured: Boolean(
-      process.env.SOCIALAPI_API_KEY?.trim() &&
-      hasConfiguredLinkedInDataProvider()
-    ),
-  }),
+  handler: async (_ctx, args) => {
+    const enabledPlatforms =
+      args.platforms && args.platforms.length > 0
+        ? args.platforms
+        : (["twitter", "linkedin"] as const);
+    const twitterConfigured =
+      !enabledPlatforms.includes("twitter") ||
+      Boolean(process.env.SOCIALAPI_API_KEY?.trim());
+    const linkedinConfigured =
+      !enabledPlatforms.includes("linkedin") ||
+      hasConfiguredLinkedInDataProvider();
+    return {
+      configured: twitterConfigured && linkedinConfigured,
+    };
+  },
 });

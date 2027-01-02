@@ -152,6 +152,28 @@ export const targetingSearchFiltersValidator = v.object({
   }),
 });
 
+export const prospectPlatformValidator = v.union(
+  v.literal("twitter"),
+  v.literal("linkedin")
+);
+
+export const targetingPlatformFallbackPolicyValidator = v.union(
+  v.literal("strict"),
+  v.literal("allow_fallback")
+);
+
+export const targetingPlatformScopeSourceValidator = v.union(
+  v.literal("prompt"),
+  v.literal("user_override"),
+  v.literal("default")
+);
+
+export const targetingPlatformScopeValidator = v.object({
+  platforms: v.array(prospectPlatformValidator),
+  fallbackPolicy: targetingPlatformFallbackPolicyValidator,
+  source: targetingPlatformScopeSourceValidator,
+});
+
 export const workspaceTargetingSpecValidator = v.object({
   version: v.literal(1),
   // Deprecated compatibility field. New setup generations use only summary
@@ -161,6 +183,7 @@ export const workspaceTargetingSpecValidator = v.object({
   criteria: v.array(targetingCriterionValidator),
   searchHints: targetingSearchHintsValidator,
   searchFilters: v.optional(targetingSearchFiltersValidator),
+  platformScope: v.optional(targetingPlatformScopeValidator),
 });
 
 export const targetingCriterionVerdictValidator = v.union(
@@ -1422,12 +1445,7 @@ export const agentUsageSnapshotValidator = v.object({
   providerSelected: v.optional(v.string()),
 });
 
-// v4: Prospect validators
-export const prospectPlatformValidator = v.union(
-  v.literal("twitter"),
-  v.literal("linkedin")
-);
-
+// v4: Prospect validators (prospectPlatformValidator defined above with targeting validators)
 export const qualificationSourceContentTypeValidator = v.union(
   v.literal("post"),
   v.literal("reply"),

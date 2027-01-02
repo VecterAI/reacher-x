@@ -1,13 +1,15 @@
 import { validateSyntheticProfileExamples } from "./lib/syntheticProfileCore";
 import { getWorkspaceIcpRefreshFingerprint } from "./lib/workspaceIcpSignalsCore";
 import { throwAppError } from "./lib/appError";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import type { WorkflowId } from "@convex-dev/workflow";
 import {
   updateWorkspaceArgsValidator,
   updateWorkspaceSettingsArgsValidator,
   getWorkspaceArgsValidator,
   setDefaultWorkspaceArgsValidator,
+  prospectPlatformValidator,
+  targetingPlatformFallbackPolicyValidator,
   workspaceUseCaseKeyValidator,
   workspaceTargetingSpecValidator,
   workspaceOnboardingIssueSourceValidator,
@@ -15,6 +17,15 @@ import {
   workspaceAgentAutonomyModeValidator,
   icpValidator,
 } from "./validators";
+import {
+  buildLegacyWorkspaceTargetingSpec,
+  evaluatePlatformFallbackOffer,
+  resolveWorkspacePlatformScope,
+  validateExplicitDiscoveryPlatforms,
+  type WorkspacePlatformScope,
+} from "./lib/targetingSpecCore";
+import { getLearningTargetingFingerprint } from "./lib/learningTargetingHelpers";
+import { getProviderForPlatform } from "./lib/backgroundWorkGuards";
 import {
   getCurrentUTCTimestamp,
   normalizeTimeZoneIdentifier,
@@ -3009,5 +3020,189 @@ export const getProspectingWorkflowStatus = query({
       status: workspace.prospectingWorkflowStatus || "stopped",
       startedAt: workspace.prospectingWorkflowStartedAt,
     };
+  },
+});
+
+export const getWorkspaceDiscoveryScopeStatus = query({
+  args: {
+    workspaceId: v.id("workspaces"),
+  },
+  handler: async (ctx, args) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) {
+      return null;
+    }
+
+    const user = await getUserByIdentity(ctx, identity);
+    if (!user) {
+      return null;
+    }
+
+    const workspace = await getOwnedWorkspace(ctx, args.workspaceId, user._id);
+    if (!workspace) {
+      return null;
+    }
+
+    const platformScope = resolveWorkspacePlatformScope(
+      workspace.targetingSpec
+    );
+    const [
+      stats,
+      socialApiCircuit,
+      linkedInCircuit,
+      xAccount,
+      linkedinAccount,
+    ] = await Promise.all([
+      getWorkspaceStatsSnapshot({ db: ctx.db, workspace }),
+      ctx.db
+        .query("providerCircuitStates")
+        .withIndex("by_provider", (q) => q.eq("provider", "socialapi"))
+        .first(),
+      ctx.db
+        .query("providerCircuitStates")
+        .withIndex("by_provider", (q) =>
+          q.eq("provider", getProviderForPlatform("linkedin"))
+        )
+        .first(),
+      ctx.db
+        .query("xAccounts")
+        .withIndex("by_user", (q) => q.eq("userId", workspace.userId))
+        .first(),
+      ctx.db
+        .query("linkedinAccounts")
+        .withIndex("by_user", (q) => q.eq("userId", workspace.userId))
+        .first(),
+    ]);
+
+    const primaryPlatform =
+      platformScope.platforms.length === 1
+        ? platformScope.platforms[0]
+        : undefined;
+    const primaryCircuit =
+      primaryPlatform === "twitter"
+        ? socialApiCircuit
+        : primaryPlatform === "linkedin"
+          ? linkedInCircuit
+          : null;
+    const primaryProviderUnavailable =
+      primaryCircuit?.status === "open" ||
+      primaryCircuit?.status === "half_open";
+    const fingerprint = getLearningTargetingFingerprint(workspace);
+    const dismissed =
+      workspace.platformFallbackDismissedFingerprint === fingerprint;
+
+    const fallbackOffer = evaluatePlatformFallbackOffer({
+      platformScope,
+      readyCount: stats?.actionableReadyCount ?? 0,
+      bootstrapCycleCount: workspace.prospectingBootstrapCycleCount ?? 0,
+      bootstrapCompletedAt: workspace.prospectingBootstrapCompletedAt,
+      primaryProviderUnavailable,
+      dismissed,
+    });
+
+    return {
+      platformScope,
+      fallbackOffer,
+      connectedAccounts: {
+        xConnected: xAccount?.status === "connected",
+        linkedinConnected: linkedinAccount?.status === "connected",
+      },
+    };
+  },
+});
+
+export const updateWorkspaceDiscoveryPlatforms = mutation({
+  args: {
+    workspaceId: v.id("workspaces"),
+    platforms: v.array(prospectPlatformValidator),
+    fallbackPolicy: v.optional(targetingPlatformFallbackPolicyValidator),
+  },
+  handler: async (ctx, args) => {
+    const user = await requireUser(ctx, { notFoundMessage: "User not found" });
+    const workspace = await requireOwnedWorkspace(ctx, args.workspaceId, {
+      user,
+      notFoundMessage: "Workspace not found",
+      notAuthorizedMessage: "Not authorized to update this workspace",
+    });
+
+    let validatedPlatforms: WorkspacePlatformScope["platforms"];
+    try {
+      validatedPlatforms = validateExplicitDiscoveryPlatforms(args.platforms);
+    } catch (error) {
+      throw new ConvexError(
+        error instanceof Error
+          ? error.message
+          : "Select at least one discovery platform."
+      );
+    }
+
+    const existingSpec =
+      workspace.targetingSpec ??
+      buildLegacyWorkspaceTargetingSpec({
+        description:
+          workspace.improvedDescription || workspace.description || "",
+        profiles: (workspace.icps ?? []).map((icp) => ({
+          title: icp.title,
+          painPoints: icp.painPoints,
+          qualificationKeywords: icp.qualificationKeywords,
+        })),
+      });
+    const currentScope = resolveWorkspacePlatformScope(existingSpec);
+    const nextPlatformScope: WorkspacePlatformScope = {
+      platforms: validatedPlatforms,
+      fallbackPolicy:
+        validatedPlatforms.length === 2
+          ? "allow_fallback"
+          : (args.fallbackPolicy ?? currentScope.fallbackPolicy),
+      source: "user_override",
+    };
+    const nextSpec = {
+      ...existingSpec,
+      platformScope: nextPlatformScope,
+    };
+    const now = getCurrentUTCTimestamp();
+
+    await ctx.db.patch(workspace._id, {
+      targetingSpec: nextSpec,
+      platformFallbackDismissedFingerprint: undefined,
+      targetingLearningResetAt: now,
+      prospectingBootstrapCycleCount: 0,
+      prospectingBootstrapCompletedAt: undefined,
+      updatedAt: now,
+      ...(workspace.onboardingIssueSource === "search"
+        ? {
+            onboardingIssueStatusCode: undefined,
+            onboardingIssueSource: undefined,
+            onboardingIssueUpdatedAt: undefined,
+          }
+        : {}),
+    });
+
+    return {
+      workspaceId: workspace._id,
+      platformScope: nextPlatformScope,
+    };
+  },
+});
+
+export const dismissPlatformFallbackOffer = mutation({
+  args: {
+    workspaceId: v.id("workspaces"),
+  },
+  handler: async (ctx, args) => {
+    const user = await requireUser(ctx, { notFoundMessage: "User not found" });
+    const workspace = await requireOwnedWorkspace(ctx, args.workspaceId, {
+      user,
+      notFoundMessage: "Workspace not found",
+      notAuthorizedMessage: "Not authorized to update this workspace",
+    });
+
+    const fingerprint = getLearningTargetingFingerprint(workspace);
+    await ctx.db.patch(workspace._id, {
+      platformFallbackDismissedFingerprint: fingerprint,
+      updatedAt: getCurrentUTCTimestamp(),
+    });
+
+    return { dismissed: true as const };
   },
 });

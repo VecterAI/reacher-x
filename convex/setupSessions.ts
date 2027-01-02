@@ -47,11 +47,18 @@ import {
   createOrUpdateUserArgsValidator,
   icpValidator,
   planTierValidator,
+  prospectPlatformValidator,
   setupInputModeValidator,
   setupSessionModeValidator,
+  targetingPlatformFallbackPolicyValidator,
   workspaceTargetingSpecValidator,
   workspaceUseCaseKeyValidator,
 } from "./validators";
+import {
+  resolveWorkspacePlatformScope,
+  validateExplicitDiscoveryPlatforms,
+  type WorkspacePlatformScope,
+} from "./lib/targetingSpecCore";
 import { upsertViewerUser } from "./users";
 import { buildSetupHref } from "../shared/lib/urls/setupHref";
 import {
@@ -154,6 +161,7 @@ type SetupSessionPublicState = {
   generationRequestedAt: number | null;
   generationSourceMessageId: string | null;
   generatedProfiles: NonNullable<SetupSessionDoc["generatedProfiles"]>;
+  platformScope: WorkspacePlatformScope;
   preferenceChoice: SetupSessionDoc["preferenceChoice"] | null;
   planChoice: SetupSessionDoc["planChoice"] | null;
   targetWorkspaceId: Id<"workspaces"> | null;
@@ -244,6 +252,7 @@ async function toPublicSetupSessionState(
     generationRequestedAt: session.generationRequestedAt ?? null,
     generationSourceMessageId: session.generationSourceMessageId ?? null,
     generatedProfiles: session.generatedProfiles ?? [],
+    platformScope: resolveWorkspacePlatformScope(session.targetingSpec),
     preferenceChoice: session.preferenceChoice ?? null,
     planChoice: session.planChoice ?? null,
     targetWorkspaceId: session.targetWorkspaceId ?? null,
@@ -1826,6 +1835,59 @@ async function approveSetupExamplesForSession(
   return { success: true as const, status, alreadyCompleted: false };
 }
 
+export const updateSetupSessionPlatformScope = mutation({
+  args: {
+    sessionId: v.id("workspaceSetupSessions"),
+    platforms: v.array(prospectPlatformValidator),
+    fallbackPolicy: v.optional(targetingPlatformFallbackPolicyValidator),
+  },
+  handler: async (ctx, args) => {
+    const user = await requireViewerUser(ctx);
+    const session = await requireOwnedSetupSession(
+      ctx,
+      args.sessionId,
+      user._id
+    );
+    if (!session.targetingSpec) {
+      throw new ConvexError(
+        "Wait for Agent to finish preparing examples before changing platforms."
+      );
+    }
+
+    let validatedPlatforms: WorkspacePlatformScope["platforms"];
+    try {
+      validatedPlatforms = validateExplicitDiscoveryPlatforms(args.platforms);
+    } catch (error) {
+      throw new ConvexError(
+        error instanceof Error
+          ? error.message
+          : "Select at least one discovery platform."
+      );
+    }
+
+    const currentScope = resolveWorkspacePlatformScope(session.targetingSpec);
+    const nextPlatformScope: WorkspacePlatformScope = {
+      platforms: validatedPlatforms,
+      fallbackPolicy:
+        validatedPlatforms.length === 2
+          ? "allow_fallback"
+          : (args.fallbackPolicy ?? currentScope.fallbackPolicy),
+      source: "user_override",
+    };
+    const now = getCurrentUTCTimestamp();
+    await ctx.db.patch(session._id, {
+      targetingSpec: {
+        ...session.targetingSpec,
+        platformScope: nextPlatformScope,
+      },
+      lastUserActionAt: now,
+      lastActiveAt: now,
+    });
+
+    return { platformScope: nextPlatformScope };
+  },
+});
+
 export const approveSetupGeneration = mutation({
   args: {
     sessionId: v.id("workspaceSetupSessions"),
@@ -2343,6 +2405,7 @@ export const runSetupGenerationInternal = internalAction({
       generationStage = "profile_generation";
       const initialGeneration = !isProfileRevision
         ? await generateInitialSetupDraft({
+            currentPlatformScope: session.targetingSpec?.platformScope ?? null,
             keyProblems: analyzedUrl?.keyProblems,
             operation: "setupSessionGenerateDraft",
             seedDescription: sourceOfTruthSeed,
@@ -2353,6 +2416,7 @@ export const runSetupGenerationInternal = internalAction({
       const profileRevision = isProfileRevision
         ? await generateSetupProfileRevision({
             currentImprovedDescription: session.improvedDescription,
+            currentPlatformScope: session.targetingSpec?.platformScope ?? null,
             currentProfiles: session.generatedProfiles ?? null,
             operation: "setupSessionReviseProfiles",
             revisionFeedback: generationFeedback,

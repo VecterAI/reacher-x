@@ -389,6 +389,7 @@ export default defineSchema({
     // intent. Optional while existing workspaces are lazily backfilled.
     targetingSpec: v.optional(workspaceTargetingSpecValidator),
     targetingLearningResetAt: v.optional(v.number()),
+    platformFallbackDismissedFingerprint: v.optional(v.string()),
 
     // v4 NEW: Structured Ideal Customer Profiles
     icps: v.optional(v.array(icpValidator)),

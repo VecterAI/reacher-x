@@ -3,7 +3,7 @@ title: "How ReacherX discovers people"
 description: "How an audience description becomes searches on X/Twitter and LinkedIn, and how the system learns which searches to run again."
 category: engineering
 date: "2026-07-08"
-updated: "2026-12-27"
+updated: "2027-01-02"
 related: ["how-reacherx-qualification-works", "how-reacherx-memory-works"]
 tags: ["engineering", "discovery", "contributors"]
 ---
@@ -14,7 +14,7 @@ Everything in this step starts in [convex/workflows/prospecting.ts](https://gith
 
 ## From an audience to search queries
 
-The workspace stores an audience description plus structured targeting criteria. The criteria cover requirements, preferences, exclusions, and the kinds of evidence that would satisfy them. [convex/lib/targetingSpecCore.ts](https://github.com/VecterAI/reacher-x/blob/main/convex/lib/targetingSpecCore.ts) normalizes that structure and keeps model-produced values bounded.
+The workspace stores an audience description plus structured targeting criteria. The criteria cover requirements, preferences, exclusions, optional `platformScope` (`platforms`, `fallbackPolicy`, `source`), and the kinds of evidence that would satisfy them. [convex/lib/targetingSpecCore.ts](https://github.com/VecterAI/reacher-x/blob/main/convex/lib/targetingSpecCore.ts) normalizes that structure, reconciles explicit platform requests and user overrides across revisions, and keeps model-produced values bounded.
 
 Each prospecting cycle checks capacity and workspace state, loads the audience data, and collects synthetic posts. Those are generated examples of what relevant people might say. They shape search language, and they are never treated as evidence that a real person said something.
 
@@ -32,7 +32,7 @@ Here is what that line means. If the audience requires evidence of an activity, 
 
 ## Search the platforms and preserve the reason
 
-The workflow can search X/Twitter and LinkedIn in parallel. The X/Twitter path separates exact and raw query modes and uses checkpoints to avoid re-fetching old results. LinkedIn has separate post and people searches.
+The workflow searches only the platforms enabled in `targetingSpec.platformScope` (defaulting to both X/Twitter and LinkedIn for legacy or unspecified workspaces). Disabled platforms skip query generation, queue reads, circuit checks, and provider calls so they incur zero API spend and never trigger `provider_wait` or false `search_failed` states. Connected outreach accounts only control sending messages and never silently override where discovery searches. When a single-platform workspace uses `fallbackPolicy: "allow_fallback"` and matches stay low or its provider is unavailable, the product surfaces a clear opt-in prompt rather than silently pulling leads from another platform. The X/Twitter path separates exact and raw query modes and uses checkpoints to avoid re-fetching old results. LinkedIn has separate post and people searches.
 
 Provider filters follow the targeting contract, not just the discovery stage. Filters backed by `required` or `exclusion` criteria (`profileLanguage`, `location`, `excludeLocations`) remain active across strict, balanced, and broad discovery and on people-search fallback retries, while `preferred` filters relax as queries widen. When a workspace requires a non-English `profileLanguage` and people search can satisfy its requirements, discovery skips LinkedIn post search (which has no language filter) so unfiltered posts do not spend qualification budget.
 

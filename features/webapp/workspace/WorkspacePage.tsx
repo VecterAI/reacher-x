@@ -27,6 +27,12 @@ import {
   PageContent,
   PageScrollArea,
 } from "@/features/webapp/ui/components";
+import { DiscoveryPlatformsControl } from "@/features/webapp/ui/components/DiscoveryPlatformsControl";
+import {
+  resolveWorkspacePlatformScope,
+  type DiscoveryPlatform,
+  type TargetingPlatformFallbackPolicy,
+} from "@/convex/lib/targetingSpecCore";
 import { Button } from "@/shared/ui/components/Button";
 import AnimatedNumber from "@/shared/ui/components/AnimatedNumber";
 import { CharacterCounter } from "@/shared/ui/components/CharacterCounter";
@@ -217,6 +223,11 @@ export default function WorkspacePage() {
   const updateWorkspaceAgentSettings = useMutation(
     api.workspaces.updateWorkspaceAgentSettings
   );
+  const updateWorkspaceDiscoveryPlatforms = useMutation(
+    api.workspaces.updateWorkspaceDiscoveryPlatforms
+  );
+  const [isUpdatingDiscoveryPlatforms, setIsUpdatingDiscoveryPlatforms] =
+    useState(false);
   const regenerateWorkspaceTargeting = useAction(
     api.workspaceSettingsActions.regenerateWorkspaceTargeting
   );
@@ -875,6 +886,45 @@ export default function WorkspacePage() {
                           ) : null}
                         </form>
                       </Form>
+
+                      <DiscoveryPlatformsControl
+                        className="mt-6"
+                        platformScope={resolveWorkspacePlatformScope(
+                          workspace.targetingSpec
+                        )}
+                        disabled={isUpdatingDiscoveryPlatforms}
+                        showConnectedAccountsLink
+                        onUpdate={(next: {
+                          platforms: DiscoveryPlatform[];
+                          fallbackPolicy: TargetingPlatformFallbackPolicy;
+                        }) => {
+                          if (!workspace || isUpdatingDiscoveryPlatforms)
+                            return;
+                          setIsUpdatingDiscoveryPlatforms(true);
+                          void updateWorkspaceDiscoveryPlatforms({
+                            workspaceId: workspace._id,
+                            platforms: next.platforms,
+                            fallbackPolicy: next.fallbackPolicy,
+                          })
+                            .then(() => {
+                              toast.success("Discovery platforms updated.");
+                            })
+                            .catch((error) => {
+                              toast.error(
+                                "Could not update discovery platforms",
+                                {
+                                  description: getClientErrorMessage(
+                                    error,
+                                    "Please try again."
+                                  ),
+                                }
+                              );
+                            })
+                            .finally(() => {
+                              setIsUpdatingDiscoveryPlatforms(false);
+                            });
+                        }}
+                      />
                     </TabsContent>
 
                     <TabsContent value="profiles" className="mt-0">

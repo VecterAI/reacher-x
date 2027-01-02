@@ -184,9 +184,9 @@ ${args.targetingSpec ? `\n**Authoritative targeting specification:**\n${JSON.str
 ${args.memoryContextBlock ?? ""}
 
 **Active surface gating:**
-- Twitter/X (\`twitterQueries\`): ${args.includeTwitter ? `ACTIVE, generate up to ${maxPerGroup} conversational X queries.` : "DISABLED, return []."}
-- LinkedIn posts (\`linkedinPostQueries\`): ${args.includeLinkedInPosts ? `ACTIVE, generate up to ${maxPerGroup} professional/topical LinkedIn post queries (distinct from Twitter queries).` : "DISABLED, return [] because this targeting specification requires a non-English profileLanguage that LinkedIn post search cannot filter."}
-- LinkedIn people (\`linkedinPeopleQueries\`): ${args.includeLinkedInPeople ? `ACTIVE, generate up to ${maxPerGroup} short role/title phrases.` : "DISABLED, return [] because this targeting specification contains a required activity-only criterion that people search results cannot prove."}
+- Twitter/X (\`twitterQueries\`): ${args.includeTwitter ? `ACTIVE, generate up to ${maxPerGroup} conversational X queries.` : "DISABLED by workspace platform scope, return []."}
+- LinkedIn posts (\`linkedinPostQueries\`): ${args.includeLinkedInPosts ? `ACTIVE, generate up to ${maxPerGroup} professional/topical LinkedIn post queries (distinct from Twitter queries).` : args.includeLinkedInPeople ? "DISABLED, return [] because this targeting specification requires a non-English profileLanguage that LinkedIn post search cannot filter." : "DISABLED by workspace platform scope or targeting specification, return []."}
+- LinkedIn people (\`linkedinPeopleQueries\`): ${args.includeLinkedInPeople ? `ACTIVE, generate up to ${maxPerGroup} short role/title phrases.` : args.includeLinkedInPosts ? "DISABLED, return [] because this targeting specification contains a required activity-only criterion that people search results cannot prove." : "DISABLED by workspace platform scope or targeting specification, return []."}
 
 ${entityInstruction}
 Do NOT include \`lang:\`, \`near:\`, or \`within:\` operators. Keep Twitter queries <= ${MAX_TWITTER_QUERY_CHARS} chars and LinkedIn queries <= ${MAX_LINKEDIN_QUERY_CHARS} chars. Return net-new queries when operational memory indicates existing themes are saturated.`;

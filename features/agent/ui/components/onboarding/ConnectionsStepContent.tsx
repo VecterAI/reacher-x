@@ -48,6 +48,10 @@ export function ConnectionsStepContent({
               You can also{" "}
               <span className="text-foreground">connect them later</span>.
             </p>
+            <p className="text-muted-foreground text-xs wrap-break-word">
+              Connected accounts are only used to send messages. They do not
+              change where Agent searches for people.
+            </p>
           </header>
 
           <div className="mt-4">

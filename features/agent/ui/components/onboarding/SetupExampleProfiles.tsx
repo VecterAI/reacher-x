@@ -1,5 +1,11 @@
 import type { Doc } from "@/convex/_generated/dataModel";
+import type {
+  DiscoveryPlatform,
+  TargetingPlatformFallbackPolicy,
+  WorkspacePlatformScope,
+} from "@/convex/lib/targetingSpecCore";
 import { ProspectCard } from "@/features/prospects/ui/components/prospect-card/ProspectCard";
+import { DiscoveryPlatformsControl } from "@/features/webapp/ui/components/DiscoveryPlatformsControl";
 import {
   getWorkspaceUseCase,
   type WorkspaceUseCaseKey,
@@ -8,11 +14,35 @@ import {
 export function SetupExampleProfiles({
   profiles,
   useCaseKey,
+  platformScope,
+  isUpdatingPlatformScope = false,
+  onUpdatePlatformScope,
 }: {
   profiles: NonNullable<Doc<"workspaces">["icps"]>;
   useCaseKey: WorkspaceUseCaseKey;
+  platformScope?: WorkspacePlatformScope;
+  isUpdatingPlatformScope?: boolean;
+  onUpdatePlatformScope?: (next: {
+    platforms: DiscoveryPlatform[];
+    fallbackPolicy: TargetingPlatformFallbackPolicy;
+  }) => void;
 }) {
   const labels = getWorkspaceUseCase(useCaseKey);
+  const allExamples = profiles.flatMap((profile) =>
+    (profile.syntheticExamples ?? []).map((example) => ({
+      profileTitle: profile.title,
+      example,
+    }))
+  );
+  const scopedExamples =
+    platformScope && platformScope.platforms.length > 0
+      ? allExamples.filter(({ example }) =>
+          platformScope.platforms.includes(example.platform)
+        )
+      : allExamples;
+  const visibleExamples =
+    scopedExamples.length > 0 ? scopedExamples : allExamples;
+
   return (
     <section className="space-y-4 px-4 py-4">
       <p className="text-muted-foreground text-sm text-pretty">
@@ -24,25 +54,30 @@ export function SetupExampleProfiles({
         <span className="text-foreground">right direction</span>.{" "}
         <span className="text-foreground">Continue if these look right.</span>
       </p>
+      {platformScope && onUpdatePlatformScope ? (
+        <DiscoveryPlatformsControl
+          platformScope={platformScope}
+          disabled={isUpdatingPlatformScope}
+          onUpdate={onUpdatePlatformScope}
+        />
+      ) : null}
       <div className="flex flex-col gap-3">
-        {profiles.flatMap((profile) =>
-          (profile.syntheticExamples ?? []).map((example) => (
-            <ProspectCard
-              key={`${profile.title}:${example.platform}:${example.displayName}`}
-              prospect={{
-                synthetic: true,
-                displayName: example.displayName,
-                title: example.title,
-                briefIntro: example.bio,
-                platform: example.platform,
-                prospectType: "individual",
-              }}
-              interactive={false}
-              showMenu={false}
-              entityLabel={labels.entitySingular}
-            />
-          ))
-        )}
+        {visibleExamples.map(({ profileTitle, example }) => (
+          <ProspectCard
+            key={`${profileTitle}:${example.platform}:${example.displayName}`}
+            prospect={{
+              synthetic: true,
+              displayName: example.displayName,
+              title: example.title,
+              briefIntro: example.bio,
+              platform: example.platform,
+              prospectType: "individual",
+            }}
+            interactive={false}
+            showMenu={false}
+            entityLabel={labels.entitySingular}
+          />
+        ))}
       </div>
     </section>
   );

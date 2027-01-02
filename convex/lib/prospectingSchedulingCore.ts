@@ -1,5 +1,49 @@
 import { type Infer } from "convex/values";
 import { prospectingBootstrapCompletionReasonValidator } from "../validators";
+import type { DiscoveryPlatform } from "./targetingSpecCore";
+
+export type ProviderCircuitScheduleSnapshot = {
+  status?: "closed" | "open" | "half_open";
+  retryAfterAt?: number;
+  probeLeaseUntil?: number;
+} | null;
+
+/**
+ * Computes `providerRetryAfterAt` using only the workspace's enabled discovery
+ * platforms. Disabled platforms never force `provider_wait`, and a single
+ * enabled platform enters `provider_wait` as soon as its own circuit is blocked.
+ */
+export function resolveEnabledProviderRetryAfterAt(args: {
+  enabledPlatforms: readonly DiscoveryPlatform[];
+  circuitsByPlatform: Partial<
+    Record<DiscoveryPlatform, ProviderCircuitScheduleSnapshot>
+  >;
+}): number | undefined {
+  const uniquePlatforms = Array.from(new Set(args.enabledPlatforms));
+  if (uniquePlatforms.length === 0) {
+    return undefined;
+  }
+
+  const blockedCircuits = uniquePlatforms
+    .map((platform) => args.circuitsByPlatform[platform])
+    .filter(
+      (state): state is NonNullable<ProviderCircuitScheduleSnapshot> =>
+        state?.status === "open" || state?.status === "half_open"
+    );
+
+  if (blockedCircuits.length !== uniquePlatforms.length) {
+    return undefined;
+  }
+
+  return blockedCircuits
+    .flatMap((state) => [state.retryAfterAt, state.probeLeaseUntil])
+    .filter((value): value is number => typeof value === "number")
+    .reduce<number | undefined>(
+      (latest, value) =>
+        latest === undefined ? value : Math.max(latest, value),
+      undefined
+    );
+}
 
 export type ProspectingBootstrapCompletionReason = Infer<
   typeof prospectingBootstrapCompletionReasonValidator

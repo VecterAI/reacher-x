@@ -8,6 +8,20 @@ export type WorkspaceTargetingSpec = Infer<
 >;
 export type TargetingCriterion = WorkspaceTargetingSpec["criteria"][number];
 export type DiscoveryStage = "strict" | "balanced" | "broad";
+export type DiscoveryPlatform = "twitter" | "linkedin";
+export type TargetingPlatformFallbackPolicy = "strict" | "allow_fallback";
+export type TargetingPlatformScopeSource =
+  | "prompt"
+  | "user_override"
+  | "default";
+export type WorkspacePlatformScope = NonNullable<
+  WorkspaceTargetingSpec["platformScope"]
+>;
+export type PlatformFallbackOffer = {
+  primaryPlatform: DiscoveryPlatform;
+  suggestedPlatform: DiscoveryPlatform;
+  reason: "low_matches" | "provider_unavailable";
+};
 export type ResolvedDiscoverySearchFilters = NonNullable<
   WorkspaceTargetingSpec["searchFilters"]
 >;
@@ -18,6 +32,292 @@ export type RequiredDiscoverySearchFilterFlags = {
   linkedinPeopleProfileLanguage: boolean;
   linkedinPeopleExcludeLocations: boolean;
 };
+
+export const DEFAULT_DISCOVERY_PLATFORMS: readonly DiscoveryPlatform[] = [
+  "twitter",
+  "linkedin",
+];
+
+export const DEFAULT_PLATFORM_SCOPE: WorkspacePlatformScope = {
+  platforms: ["twitter", "linkedin"],
+  fallbackPolicy: "allow_fallback",
+  source: "default",
+};
+
+const PLATFORM_CANONICAL_ORDER: readonly DiscoveryPlatform[] = [
+  "twitter",
+  "linkedin",
+];
+
+const DEFAULT_MIN_CYCLES_BEFORE_FALLBACK_OFFER = 2;
+const DEFAULT_LOW_MATCH_FALLBACK_THRESHOLD = 3;
+
+// Platform intent patterns avoid false positives on "ReacherX", "10x", "Gen X",
+// or "Series X" by requiring platform context around standalone "X".
+const EXPLICIT_TWITTER_MENTION_PATTERN =
+  /\b(?:twitter|x\/twitter|twitter\/x|tweet(?:s|ing)?)\b|\b(?:on|from|via|search(?:ing)?|only\s+on|using|active\s+on|post(?:ing|s)?\s+on|find(?:\s+[\w-]+){0,5}\s+on)\s+x\b|\b(?:both\s+)?x\s+(?:and|&|or)\s+linked\s*in\b|\blinked\s*in\s+(?:and|&|or)\s+x\b|\bx\s+(?:only|profiles?|accounts?|users?|posts?)\b/i;
+const EXPLICIT_LINKEDIN_MENTION_PATTERN = /\blinked\s*in\b/i;
+const EXCLUDE_LINKEDIN_PATTERN =
+  /\b(?:no|not\s+on|exclude|excluding|without|skip|ignore|never(?:\s+search)?|don'?t\s+(?:search|use|include|pull\s+from))\s+linked\s*in\b/i;
+const EXCLUDE_TWITTER_PATTERN =
+  /\b(?:no|not\s+on|exclude|excluding|without|skip|ignore|never(?:\s+search)?|don'?t\s+(?:search|use|include|pull\s+from))\s+(?:twitter|x\/twitter|twitter\/x|x)\b/i;
+const STRICT_TWITTER_ONLY_PATTERN =
+  /\b(?:only(?:\s+on)?\s+(?:twitter|x\/twitter|twitter\/x|x)|(?:twitter|x\/twitter|twitter\/x|x)\s+only|exclusively\s+(?:on\s+)?(?:twitter|x))\b/i;
+const STRICT_LINKEDIN_ONLY_PATTERN =
+  /\b(?:only(?:\s+on)?\s+linked\s*in|linked\s*in\s+only|exclusively\s+(?:on\s+)?linked\s*in)\b/i;
+
+export function normalizePlatformList(
+  platforms: readonly string[] | undefined | null
+): DiscoveryPlatform[] {
+  if (!platforms?.length) return [];
+  const selected = new Set<DiscoveryPlatform>();
+  for (const raw of platforms) {
+    const normalized = raw.trim().toLowerCase();
+    if (normalized === "twitter" || normalized === "x") {
+      selected.add("twitter");
+    } else if (normalized === "linkedin") {
+      selected.add("linkedin");
+    }
+  }
+  return PLATFORM_CANONICAL_ORDER.filter((platform) => selected.has(platform));
+}
+
+export function validateExplicitDiscoveryPlatforms(
+  platforms: readonly string[]
+): DiscoveryPlatform[] {
+  const valid = new Set<DiscoveryPlatform>();
+  for (const raw of platforms) {
+    if (raw !== "twitter" && raw !== "linkedin") {
+      throw new Error("Unsupported discovery platform selected.");
+    }
+    valid.add(raw);
+  }
+  const ordered = PLATFORM_CANONICAL_ORDER.filter((platform) =>
+    valid.has(platform)
+  );
+  if (ordered.length === 0) {
+    throw new Error("Select at least one discovery platform.");
+  }
+  return ordered;
+}
+
+export function normalizePlatformScope(
+  scope?: Partial<WorkspacePlatformScope> | null
+): WorkspacePlatformScope {
+  const platforms = normalizePlatformList(scope?.platforms);
+  if (platforms.length === 0) {
+    return {
+      platforms: [...DEFAULT_DISCOVERY_PLATFORMS],
+      fallbackPolicy: "allow_fallback",
+      source: "default",
+    };
+  }
+  const fallbackPolicy: TargetingPlatformFallbackPolicy =
+    scope?.fallbackPolicy === "strict" ? "strict" : "allow_fallback";
+  const source: TargetingPlatformScopeSource =
+    scope?.source === "prompt" ||
+    scope?.source === "user_override" ||
+    scope?.source === "default"
+      ? scope.source
+      : "default";
+
+  return {
+    platforms,
+    fallbackPolicy,
+    source,
+  };
+}
+
+export function resolveWorkspacePlatformScope(
+  spec?: Pick<WorkspaceTargetingSpec, "platformScope"> | null
+): WorkspacePlatformScope {
+  if (!spec?.platformScope) {
+    return {
+      platforms: [...DEFAULT_DISCOVERY_PLATFORMS],
+      fallbackPolicy: "allow_fallback",
+      source: "default",
+    };
+  }
+  return normalizePlatformScope(spec.platformScope);
+}
+
+export function inferPlatformScopeFromPrompt(
+  text?: string | null
+): WorkspacePlatformScope | undefined {
+  const normalized = text?.trim();
+  if (!normalized) return undefined;
+
+  const excludesLinkedIn = EXCLUDE_LINKEDIN_PATTERN.test(normalized);
+  const excludesTwitter = EXCLUDE_TWITTER_PATTERN.test(normalized);
+  const strictTwitterOnly = STRICT_TWITTER_ONLY_PATTERN.test(normalized);
+  const strictLinkedInOnly = STRICT_LINKEDIN_ONLY_PATTERN.test(normalized);
+  const mentionsTwitter = EXPLICIT_TWITTER_MENTION_PATTERN.test(normalized);
+  const mentionsLinkedIn = EXPLICIT_LINKEDIN_MENTION_PATTERN.test(normalized);
+
+  if (
+    (excludesLinkedIn || strictTwitterOnly) &&
+    !excludesTwitter &&
+    !strictLinkedInOnly
+  ) {
+    return {
+      platforms: ["twitter"],
+      fallbackPolicy: "strict",
+      source: "prompt",
+    };
+  }
+
+  if (
+    (excludesTwitter || strictLinkedInOnly) &&
+    !excludesLinkedIn &&
+    !strictTwitterOnly
+  ) {
+    return {
+      platforms: ["linkedin"],
+      fallbackPolicy: "strict",
+      source: "prompt",
+    };
+  }
+
+  if (mentionsTwitter && !mentionsLinkedIn) {
+    return {
+      platforms: ["twitter"],
+      fallbackPolicy: "allow_fallback",
+      source: "prompt",
+    };
+  }
+
+  if (mentionsLinkedIn && !mentionsTwitter) {
+    return {
+      platforms: ["linkedin"],
+      fallbackPolicy: "allow_fallback",
+      source: "prompt",
+    };
+  }
+
+  if (mentionsTwitter && mentionsLinkedIn) {
+    return {
+      platforms: ["twitter", "linkedin"],
+      fallbackPolicy: "allow_fallback",
+      source: "prompt",
+    };
+  }
+
+  return undefined;
+}
+
+/**
+ * Reconciles model-extracted platform scope with user prompt text and any
+ * prior user override. Explicit user overrides survive subsequent setup
+ * revisions unless the revision feedback itself changes platform intent.
+ */
+export function reconcilePlatformScope(args: {
+  modelScope?: WorkspacePlatformScope;
+  promptText?: string | null;
+  previousScope?: WorkspacePlatformScope;
+  revisionFeedback?: string | null;
+}): WorkspacePlatformScope | undefined {
+  const feedbackScope = inferPlatformScopeFromPrompt(args.revisionFeedback);
+  const normalizedPrevious = args.previousScope
+    ? normalizePlatformScope(args.previousScope)
+    : undefined;
+
+  if (normalizedPrevious?.source === "user_override") {
+    if (feedbackScope) {
+      return feedbackScope;
+    }
+    return normalizedPrevious;
+  }
+
+  if (feedbackScope) {
+    return feedbackScope;
+  }
+
+  const promptScope = inferPlatformScopeFromPrompt(args.promptText);
+  const normalizedModel = args.modelScope
+    ? normalizePlatformScope(args.modelScope)
+    : undefined;
+
+  // Never allow model output to weaken an explicit strict exclusion from the prompt.
+  if (
+    promptScope?.fallbackPolicy === "strict" &&
+    promptScope.platforms.length === 1
+  ) {
+    return promptScope;
+  }
+
+  if (normalizedModel) {
+    if (
+      promptScope &&
+      promptScope.platforms.length === 1 &&
+      normalizedModel.platforms.length === 2 &&
+      normalizedModel.source === "default"
+    ) {
+      return promptScope;
+    }
+    return normalizedModel;
+  }
+
+  if (promptScope) {
+    return promptScope;
+  }
+
+  if (normalizedPrevious && normalizedPrevious.source !== "default") {
+    return normalizedPrevious;
+  }
+
+  return undefined;
+}
+
+export function evaluatePlatformFallbackOffer(args: {
+  platformScope: WorkspacePlatformScope;
+  readyCount: number;
+  bootstrapCycleCount: number;
+  bootstrapCompletedAt?: number;
+  primaryProviderUnavailable: boolean;
+  dismissed?: boolean;
+  minCyclesBeforeLowMatchOffer?: number;
+  lowMatchThreshold?: number;
+}): PlatformFallbackOffer | null {
+  const scope = normalizePlatformScope(args.platformScope);
+  if (
+    args.dismissed ||
+    scope.fallbackPolicy !== "allow_fallback" ||
+    scope.platforms.length !== 1
+  ) {
+    return null;
+  }
+
+  const primaryPlatform = scope.platforms[0]!;
+  const suggestedPlatform: DiscoveryPlatform =
+    primaryPlatform === "twitter" ? "linkedin" : "twitter";
+
+  if (args.primaryProviderUnavailable) {
+    return {
+      primaryPlatform,
+      suggestedPlatform,
+      reason: "provider_unavailable",
+    };
+  }
+
+  const minCycles =
+    args.minCyclesBeforeLowMatchOffer ??
+    DEFAULT_MIN_CYCLES_BEFORE_FALLBACK_OFFER;
+  const threshold =
+    args.lowMatchThreshold ?? DEFAULT_LOW_MATCH_FALLBACK_THRESHOLD;
+  const hasEnoughCycles =
+    args.bootstrapCycleCount >= minCycles ||
+    args.bootstrapCompletedAt !== undefined;
+
+  if (hasEnoughCycles && args.readyCount < threshold) {
+    return {
+      primaryPlatform,
+      suggestedPlatform,
+      reason: "low_matches",
+    };
+  }
+
+  return null;
+}
 
 const MAX_CRITERIA = 12;
 const MAX_TERMS_PER_CRITERION = 12;
@@ -431,6 +731,9 @@ export function normalizeWorkspaceTargetingSpec(
         datePosted: spec.searchFilters?.linkedinPosts.datePosted,
       },
     },
+    ...(spec.platformScope
+      ? { platformScope: normalizePlatformScope(spec.platformScope) }
+      : {}),
   };
 }
 

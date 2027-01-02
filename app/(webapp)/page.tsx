@@ -74,6 +74,7 @@ import {
   type ProspectListRow,
 } from "@/features/prospects/lib/prospectListResults";
 import { WorkspaceSystemStatusFeedBar } from "@/features/webapp/ui/components/WorkspaceSystemStatusFeedBar";
+import { DiscoveryPlatformFallbackBanner } from "@/features/webapp/ui/components/DiscoveryPlatformFallbackBanner";
 import { buildSetupHref } from "@/shared/lib/urls/setupHref";
 
 const getProspectKey = (prospect: ProspectListRow) => prospect._id;
@@ -236,6 +237,10 @@ export default function ProspectsPage() {
   );
   const workspaceId =
     setupStatus?.status === "complete" ? setupStatus.workspace.id : null;
+  const discoveryScopeStatus = useQuery(
+    api.workspaces.getWorkspaceDiscoveryScopeStatus,
+    isConvexReady && workspaceId ? { workspaceId } : "skip"
+  );
   const setupFitScoreMin =
     setupStatus?.status === "complete"
       ? setupStatus.workspace.fitScoreMin
@@ -1060,6 +1065,16 @@ export default function ProspectsPage() {
                 />
 
                 <div className="flex flex-col gap-4 px-4 pt-4 pb-4">
+                  {!showWaitingState &&
+                  workspaceId &&
+                  discoveryScopeStatus?.fallbackOffer ? (
+                    <div className="w-full md:max-w-lg">
+                      <DiscoveryPlatformFallbackBanner
+                        workspaceId={workspaceId}
+                        offer={discoveryScopeStatus.fallbackOffer}
+                      />
+                    </div>
+                  ) : null}
                   {!showWaitingState &&
                   ((showPendingBar && feedState) ||
                     (showAgentStatusBar &&

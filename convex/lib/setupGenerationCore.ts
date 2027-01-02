@@ -15,6 +15,8 @@ import {
 import { extractUsage, getRoutingTelemetry, robustGenerateObject } from "./ai";
 import {
   normalizeWorkspaceTargetingSpec,
+  reconcilePlatformScope,
+  type WorkspacePlatformScope,
   type WorkspaceTargetingSpec,
 } from "./targetingSpecCore";
 
@@ -105,6 +107,27 @@ const workspaceTargetingSpecSchema = z.strictObject({
         .optional(),
     }),
   }),
+  platformScope: z
+    .strictObject({
+      platforms: z
+        .array(z.enum(["twitter", "linkedin"]))
+        .min(1)
+        .max(2)
+        .describe(
+          "Discovery platforms requested by the user. Include only the named platform(s) when the user asks for one platform; default to ['twitter', 'linkedin'] when unspecified."
+        ),
+      fallbackPolicy: z
+        .enum(["strict", "allow_fallback"])
+        .describe(
+          "Use 'strict' when the user explicitly restricts or excludes a platform (e.g. 'only on X', 'no LinkedIn'); use 'allow_fallback' when a platform is preferred without prohibiting the other."
+        ),
+      source: z
+        .enum(["prompt", "user_override", "default"])
+        .describe(
+          "Use 'prompt' when platform intent came from the user's words, or 'default' when no platform was specified."
+        ),
+    })
+    .optional(),
 });
 
 const improvedDescriptionAndIcpsSchema = z.strictObject({
@@ -158,6 +181,7 @@ export type SetupProfileRevision = {
 };
 
 export type GenerateSetupDraftArgs = {
+  currentPlatformScope?: WorkspacePlatformScope | null;
   currentProfiles?: Array<{
     channels: string[];
     description: string;
@@ -180,6 +204,7 @@ export type GenerateSetupDraftArgs = {
 export type GenerateSetupProfileRevisionArgs = Pick<
   GenerateSetupDraftArgs,
   | "currentImprovedDescription"
+  | "currentPlatformScope"
   | "currentProfiles"
   | "operation"
   | "seedDescription"
@@ -332,10 +357,20 @@ export async function generateInitialSetupDraft(
   );
 
   validateSyntheticProfileExamples(object.icps);
+  const reconciledPlatformScope = reconcilePlatformScope({
+    modelScope: object.targetingSpec.platformScope,
+    promptText: args.seedDescription,
+    previousScope: args.currentPlatformScope ?? undefined,
+  });
   return {
     improvedDescription: object.improvedDescription,
     icps: object.icps,
-    targetingSpec: normalizeWorkspaceTargetingSpec(object.targetingSpec),
+    targetingSpec: normalizeWorkspaceTargetingSpec({
+      ...object.targetingSpec,
+      ...(reconciledPlatformScope
+        ? { platformScope: reconciledPlatformScope }
+        : {}),
+    }),
     telemetry: buildTelemetry({
       model,
       providerMetadata: providerMetadata as ProviderMetadata | undefined,
@@ -376,7 +411,17 @@ ${JSON.stringify(args.currentTargetingSpec ?? null)}`,
     temperature: 0.2,
     maxRetries: 2,
   });
-  return normalizeWorkspaceTargetingSpec(object);
+  const reconciledPlatformScope = reconcilePlatformScope({
+    modelScope: object.platformScope,
+    promptText: args.description,
+    previousScope: args.currentTargetingSpec?.platformScope,
+  });
+  return normalizeWorkspaceTargetingSpec({
+    ...object,
+    ...(reconciledPlatformScope
+      ? { platformScope: reconciledPlatformScope }
+      : {}),
+  });
 }
 
 /**
@@ -404,9 +449,20 @@ export async function generateSetupProfileRevision(
   );
 
   validateSyntheticProfileExamples(object.icps);
+  const reconciledPlatformScope = reconcilePlatformScope({
+    modelScope: object.targetingSpec.platformScope,
+    promptText: args.seedDescription,
+    previousScope: args.currentPlatformScope ?? undefined,
+    revisionFeedback: args.revisionFeedback,
+  });
   return {
     icps: object.icps,
-    targetingSpec: normalizeWorkspaceTargetingSpec(object.targetingSpec),
+    targetingSpec: normalizeWorkspaceTargetingSpec({
+      ...object.targetingSpec,
+      ...(reconciledPlatformScope
+        ? { platformScope: reconciledPlatformScope }
+        : {}),
+    }),
     telemetry: buildTelemetry({
       model,
       providerMetadata: providerMetadata as ProviderMetadata | undefined,
@@ -436,6 +492,7 @@ export async function generateSetupDraft(
 
   const revision = await generateSetupProfileRevision({
     currentImprovedDescription: args.currentImprovedDescription,
+    currentPlatformScope: args.currentPlatformScope,
     currentProfiles: args.currentProfiles,
     operation: args.operation,
     revisionFeedback,
