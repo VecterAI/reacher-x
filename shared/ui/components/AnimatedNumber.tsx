@@ -77,7 +77,9 @@ export default function AnimatedNumber({
     if (animate && active && !animateOnMount && !hasValueChanged) {
       if (rounded !== initialRounded) {
         setHasValueChanged(true);
+        return;
       }
+      setDisplay(rounded);
       return;
     }
     setDisplay(rounded);
