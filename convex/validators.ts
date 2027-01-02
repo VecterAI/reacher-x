@@ -3239,7 +3239,11 @@ const accountConnectionSnapshotFields = {
   connectedAt: v.optional(v.number()),
   missingScopes: v.optional(v.array(v.string())),
   styleSyncIssue: v.optional(
-    v.object({ key: v.string(), lastError: v.optional(v.string()) })
+    v.object({
+      key: v.string(),
+      lastError: v.optional(v.string()),
+      hasExistingStyle: v.optional(v.boolean()),
+    })
   ),
 };
 export const accountConnectionSnapshotValidator = v.union(

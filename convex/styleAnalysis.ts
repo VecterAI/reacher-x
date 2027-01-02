@@ -601,6 +601,8 @@ export const updateWorkspaceStyleStatus = internalMutation({
     promotedMemoryId: v.optional(v.string()),
     lastError: v.optional(v.string()),
     lastErrorAt: v.optional(v.number()),
+    waitingForSamples: v.optional(v.boolean()),
+    resetStatusUpdatedAt: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const workspace = await ctx.db.get(args.workspaceId);
@@ -633,6 +635,8 @@ export const updateWorkspaceStyleStatus = internalMutation({
         typeof args.lastError === "string" && args.lastError.trim().length > 0
           ? (args.lastErrorAt ?? getCurrentUTCTimestamp())
           : undefined,
+      waitingForSamples: args.waitingForSamples,
+      resetStatusUpdatedAt: args.resetStatusUpdatedAt,
     });
   },
 });
@@ -699,6 +703,8 @@ export const updateUserWorkspaceStyleStatus = internalMutation({
     sourceVersion: v.optional(v.number()),
     sourceExternalUserId: v.optional(v.string()),
     lastError: v.optional(v.string()),
+    waitingForSamples: v.optional(v.boolean()),
+    resetStatusUpdatedAt: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const now = getCurrentUTCTimestamp();
@@ -738,6 +744,8 @@ export const updateUserWorkspaceStyleStatus = internalMutation({
           promotedMemoryId: existing.promotedMemoryId,
           lastError: nextLastError,
           lastErrorAt: nextLastError ? now : undefined,
+          waitingForSamples: undefined,
+          resetStatusUpdatedAt: args.resetStatusUpdatedAt,
         });
         continue;
       }
@@ -762,6 +770,8 @@ export const updateUserWorkspaceStyleStatus = internalMutation({
         promotedMemoryId: existing?.promotedMemoryId,
         lastError: nextLastError,
         lastErrorAt: nextLastError ? now : undefined,
+        waitingForSamples: args.waitingForSamples,
+        resetStatusUpdatedAt: args.resetStatusUpdatedAt,
       });
     }
   },

@@ -1123,7 +1123,7 @@ export const buildStyleAnalysisPlan = internalAction({
       usableSamples.length < BATCH_ANALYSIS_THRESHOLD &&
       editDiffs.length === 0
     ) {
-      // Update workspace to "collecting" state
+      // Update workspace to "collecting" state while waiting for more samples
       await ctx.runMutation(internal.styleAnalysis.updateWorkspaceStyleStatus, {
         workspaceId: event.workspaceId,
         platform: source.platform,
@@ -1131,6 +1131,7 @@ export const buildStyleAnalysisPlan = internalAction({
         sourceKey: source.sourceKey,
         sourceVersion: source.sourceVersion,
         sourceExternalUserId: source.sourceExternalUserId,
+        waitingForSamples: true,
       });
       return {
         status: "ignored" as const,
@@ -1168,6 +1169,7 @@ export const buildStyleAnalysisPlan = internalAction({
       sourceKey: source.sourceKey,
       sourceVersion: source.sourceVersion,
       sourceExternalUserId: source.sourceExternalUserId,
+      resetStatusUpdatedAt: true,
     });
 
     // 6. Load existing profile for incremental refinement

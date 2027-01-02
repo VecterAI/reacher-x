@@ -230,6 +230,7 @@ export type LinkedInConnectionStatus = {
   styleSyncIssue?: {
     key: string;
     lastError?: string;
+    hasExistingStyle?: boolean;
   };
 };
 
@@ -907,6 +908,7 @@ async function attachLinkedInStyleSyncIssue(
     styleSyncIssue: {
       key: issue.key,
       lastError: issue.lastError,
+      hasExistingStyle: issue.hasExistingStyle,
     },
   };
 }
@@ -2583,6 +2585,8 @@ async function scheduleLinkedInStyleBackfillIfNeeded(
     sourceVersion,
     sourceExternalUserId,
     lastError: undefined,
+    waitingForSamples: false,
+    resetStatusUpdatedAt: true,
   });
   await ctx.scheduler.runAfter(
     0,
@@ -3520,6 +3524,55 @@ export const getLinkedInConnectLink = action({
     });
 
     return { redirectUrl: hosted.url };
+  },
+});
+
+export const retryLinkedInStyleSync = action({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getCurrentUserId(ctx);
+    const account = await ctx.runQuery(
+      internalLinkedInStore.getLinkedInAccountForUserInternal,
+      { userId }
+    );
+    const sourceVersion =
+      typeof account?.styleSourceVersion === "number"
+        ? account.styleSourceVersion
+        : null;
+    const sourceExternalUserId = account?.providerId ?? account?.accountId;
+    if (
+      !account ||
+      account.status !== "connected" ||
+      !sourceVersion ||
+      !sourceExternalUserId
+    ) {
+      throwAppError(
+        "ACCOUNT_NOT_CONNECTED",
+        "Connect your LinkedIn account before retrying style sync."
+      );
+    }
+
+    await ctx.runMutation(
+      internal.styleAnalysis.updateUserWorkspaceStyleStatus,
+      {
+        userId,
+        platform: "linkedin",
+        status: "collecting",
+        sourceKey: account.styleSourceKey,
+        sourceVersion,
+        sourceExternalUserId,
+        lastError: undefined,
+        waitingForSamples: false,
+        resetStatusUpdatedAt: true,
+      }
+    );
+    await ctx.scheduler.runAfter(
+      0,
+      internal.styleAnalysisActions.backfillLinkedInProfilePosts,
+      { userId }
+    );
+
+    return { scheduled: true as const };
   },
 });
 

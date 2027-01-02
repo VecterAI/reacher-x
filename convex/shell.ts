@@ -67,7 +67,10 @@ async function getWorkspaceActiveStyleProfileState(
       ): profile is (typeof profiles)[number] & {
         platform: "twitter" | "linkedin";
         status: "collecting" | "analyzing";
-      } => profile.status === "collecting" || profile.status === "analyzing"
+      } =>
+        (profile.status === "collecting" &&
+          profile.waitingForSamples !== true) ||
+        profile.status === "analyzing"
     )
     .sort((left, right) => {
       const rankDelta = rank[right.status] - rank[left.status];

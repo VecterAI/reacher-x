@@ -16,7 +16,41 @@ import {
 export const BATCH_ANALYSIS_THRESHOLD = 5;
 export const STYLE_MEMORY_RECOVERY_MAX_ATTEMPTS = 3;
 export const STYLE_MEMORY_RECOVERY_WINDOW_MS = 6 * 60 * 60 * 1_000;
+export const STYLE_SYNC_COLLECTING_STALE_MS = 15 * 60 * 1_000;
+export const STYLE_SYNC_ANALYZING_STALE_MS = 15 * 60 * 1_000;
+export const STYLE_SYNC_TIMEOUT_ERROR = "Writing style sync timed out";
 const STYLE_MEMORY_RECOVERY_EVENT_SCAN_LIMIT = 100;
+
+/** Resolves whether an in-progress style profile row is stale and what status it should recover to. */
+export function resolveStaleStyleSyncRecovery(
+  profile: Pick<
+    WorkspaceStyleProfileDoc,
+    | "status"
+    | "version"
+    | "statusUpdatedAt"
+    | "waitingForSamples"
+    | "_creationTime"
+  >,
+  now: number
+): { nextStatus: "ready" | "failed" } | null {
+  if (profile.status !== "collecting" && profile.status !== "analyzing") {
+    return null;
+  }
+  if (profile.status === "collecting" && profile.waitingForSamples === true) {
+    return null;
+  }
+  const staleAfterMs =
+    profile.status === "collecting"
+      ? STYLE_SYNC_COLLECTING_STALE_MS
+      : STYLE_SYNC_ANALYZING_STALE_MS;
+  const effectiveUpdatedAt = profile.statusUpdatedAt ?? profile._creationTime;
+  if (now - effectiveUpdatedAt < staleAfterMs) {
+    return null;
+  }
+  return {
+    nextStatus: profile.version > 0 ? "ready" : "failed",
+  };
+}
 
 type WorkspaceStyleProfileDoc = Doc<"workspaceStyleProfiles">;
 type ActiveStyleBootstrapSource = {
@@ -151,12 +185,31 @@ export async function upsertWorkspaceStyleProfileOnDb(
     promotedMemoryId?: string;
     lastError?: string;
     lastErrorAt?: number;
+    waitingForSamples?: boolean;
+    resetStatusUpdatedAt?: boolean;
   }
 ) {
   const existing = await getWorkspaceStyleProfileRow(db, {
     workspaceId: args.workspaceId,
     platform: args.platform,
   });
+  const statusUpdatedAt =
+    args.resetStatusUpdatedAt ||
+    !existing ||
+    existing.status !== args.status ||
+    existing.statusUpdatedAt === undefined
+      ? getCurrentUTCTimestamp()
+      : existing.statusUpdatedAt;
+  const waitingForSamples =
+    args.status !== "collecting"
+      ? undefined
+      : args.waitingForSamples !== undefined
+        ? args.waitingForSamples
+          ? true
+          : undefined
+        : args.resetStatusUpdatedAt
+          ? undefined
+          : existing?.waitingForSamples;
   const payload = {
     workspaceId: args.workspaceId,
     userId: args.userId,
@@ -172,6 +225,8 @@ export async function upsertWorkspaceStyleProfileOnDb(
     promotedMemoryId: args.promotedMemoryId,
     lastError: args.lastError,
     lastErrorAt: args.lastErrorAt,
+    waitingForSamples,
+    statusUpdatedAt,
   };
 
   if (existing) {
@@ -470,6 +525,8 @@ export async function bootstrapWorkspaceStyleProfileForPlatformOnDb(
     promotedMemoryId: existingProfile?.promotedMemoryId,
     lastError: undefined,
     lastErrorAt: isRepairAttempt ? existingProfile?.lastErrorAt : undefined,
+    waitingForSamples: false,
+    resetStatusUpdatedAt: true,
   });
 
   await recordMemoryWorkflowEvent(ctx, {
