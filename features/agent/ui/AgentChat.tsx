@@ -1809,6 +1809,13 @@ export const ChatMessage = memo(function ChatMessage(props: ChatMessageProps) {
     // eslint-disable-next-line react-hooks/refs
     previousMessageTextRef.current.length === 0 &&
     messageText.length > 0;
+  // Lock whether this message instance uses the smooth-text wrapper on mount
+  // so transitioning from "streaming" -> "success" keeps the same component
+  // subtree mounted (preserving open disclosures like SourceChips and focus),
+  // while settled historical messages never mount useSmoothText.
+  const [useSmoothWrapper] = useState(
+    () => isAssistant && (isStreaming || isPending)
+  );
 
   useEffect(() => {
     previousMessageTextRef.current = messageText;
@@ -1816,10 +1823,7 @@ export const ChatMessage = memo(function ChatMessage(props: ChatMessageProps) {
 
   if (!isUser && !isAssistant) return null;
 
-  if (
-    isAssistant &&
-    (isStreaming || isPending || shouldStartVisibleTextStreaming)
-  ) {
+  if (useSmoothWrapper) {
     return (
       <StreamingChatMessageBody
         {...props}
