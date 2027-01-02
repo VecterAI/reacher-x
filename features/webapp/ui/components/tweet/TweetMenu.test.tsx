@@ -61,4 +61,34 @@ describe("TweetMenu lazy mounting", () => {
     expect(menu?.textContent).toContain("Open on X/Twitter");
     expect(menu?.textContent).toContain("Copy post text");
   });
+
+  test("focuses the first enabled menu item on first keyboard activation", () => {
+    act(() => {
+      root.render(
+        <TweetMenu
+          tweetUrl="https://x.com/alice/status/12345"
+          profileUrl="https://x.com/alice"
+          screenName="alice"
+          tweet={sampleTweet}
+        />
+      );
+    });
+
+    const trigger = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="More options"]'
+    );
+    expect(trigger).not.toBeNull();
+
+    act(() => {
+      trigger?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })
+      );
+    });
+
+    const firstItem = document.querySelector<HTMLElement>(
+      '[role="menuitem"]:not([data-disabled])'
+    );
+    expect(firstItem).not.toBeNull();
+    expect(document.activeElement).toBe(firstItem);
+  });
 });
