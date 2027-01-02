@@ -308,14 +308,19 @@ const NotificationCard = React.memo(function NotificationCard({
   onSelect,
   onDismiss,
 }: NotificationCardProps) {
+  const rowNotifications = React.useMemo(
+    () =>
+      groupedNotifications.length > 0 ? groupedNotifications : [notification],
+    [groupedNotifications, notification]
+  );
   const threadNotifications = React.useMemo(
     () =>
-      [...groupedNotifications].sort(
+      [...rowNotifications].sort(
         (a, b) =>
           getOutreachNotificationEventTimestamp(a) -
           getOutreachNotificationEventTimestamp(b)
       ),
-    [groupedNotifications]
+    [rowNotifications]
   );
   const hasThread = threadNotifications.length > 1;
   const notificationEventTimestamp =
@@ -348,11 +353,8 @@ const NotificationCard = React.memo(function NotificationCard({
     [notification]
   );
   const handleSelect = React.useCallback(() => {
-    onSelect(
-      notification,
-      groupedNotifications.length > 0 ? groupedNotifications : [notification]
-    );
-  }, [groupedNotifications, notification, onSelect]);
+    onSelect(notification, rowNotifications);
+  }, [notification, onSelect, rowNotifications]);
   const handleDismiss = React.useCallback(() => {
     onDismiss(notification._id);
   }, [notification._id, onDismiss]);
